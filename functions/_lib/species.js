@@ -66,7 +66,7 @@ const TIER_BY_CATEGORY = {
   '민어·조기류': 2, '홍어·가오리류': 2, '양태·삼세기류': 2, '갈치류': 2, '옥돔류': 2,
   '임연수어류': 2, '성대류': 2,
   '바리류': 3, '다랑어·참치류': 3, '아열대·손님고기': 3, '달고기류': 3,
-  '메기·쏠종개류': 2, '독어종·기타': 3,
+  '메기·쏠종개류': 2, '독어종·기타': 3, '아귀·독돔류': 2,
   // 민물
   '붕어·잉어류': 1, '피라미·버들치류': 1, '황어·끄리류': 1, '모래무지·참마자류': 1,
   '동사리류': 1, '살치·치리류': 1, '망둑·밀어류': 1, '납자루류': 1, '종개·미꾸리류': 1,
@@ -85,11 +85,15 @@ const TIER3_SLUGS = new Set([
   'hwang-da-rang-eo', 'beom-gajami', 'jaba-ri', 'dak-sae-u', 'hong-eo', 'ki-jo-gae',
   'eoreum-chi', 'miho-jonggae', 'buan-jonggae', 'kkochi-dongjagae', 'ganeun-dol-gogi',
   'ssugi-mi',
+  // 2026-12-29 0009 추가분 중 대물·희귀
+  'dot-dom', 'moktak-suguri',
 ]);
 
 const TIER2_SLUGS = new Set([
   'jwi-noraemi', 'nong-eo', 'bang-eo', 'busiri', 'godeung-eo', 'samchi',
   'cham-dom', 'gamseong-dom', 'ojingeo', 'gab-ojingeo', 'kkotge', 'sancheon-eo', 'mujigae-song-eo',
+  // 2026-12-29 0009 추가분 중 중급(유료터 대물·손님고기)
+  'chan-nel-dongjagae', 'yeok-dom', 'hwangjul-kkamjeong-i', 'eoreng-nollae-gi',
 ]);
 
 const TIER1_SLUGS = new Set(['gwang-eo']);
@@ -189,7 +193,8 @@ export function inferSilhouetteKey({ category = '', name_ko = '' } = {}) {
   if (/대구|명태|도루묵/.test(c)) return 'cod';
   if (/철갑상어/.test(c)) return 'sturgeon';
   if (/송어|산천어|열목어|연어|은어/.test(c)) return 'trout';
-  if (/잉어|붕어|향어|백련어|초어/.test(c)) return 'carp';
+  if (/잉어|붕어|향어|백련어|초어|대두어/.test(c)) return 'carp';
+  if (/아귀/.test(c)) return 'flathead';
   if (/돔|벵에|달고기|망상어/.test(c)) return 'bream';
   if (/우럭|볼락|바리|양태|삼세기|성대|감펭|쏨뱅이|미역치|쑤기미/.test(c)) return 'rockfish';
   if (/피라미|버들치|살치|치리|송사리|빙어|누치|모래무지|마자|몰개|돌고기/.test(c)) return 'minnow';

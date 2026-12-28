@@ -1,4 +1,4 @@
-// 어종 컬러 일러스트 — 해부학적 체형 35종 × 어종별 팔레트 210종
+// 어종 컬러 일러스트 — 해부학적 체형 36종 × 어종별 팔레트 233종
 // 2026-12-29 전면 개편: 기존 10개 체형(돌려 쓰기)을 폐기하고 국내 어종의 실제 체형(해부학적 실루엣)으로 교체.
 //   좌안 넙치·우안 가자미·서대·망둑어·종개/미꾸리·장어·양태·볼락·돔·고등어류(꼬리자루 지느러미)·갈치·복어·쥐치·
 //   학공치/꽁치·청어/전어·오징어·갑오징어·문어·게·새우·조개·전복·소라·멍게·해삼·잉어/붕어·쏘가리/배스·메기/동자개·
@@ -239,6 +239,29 @@ const PALETTES = {
   // ── 2026-12-29 0008 추가 (바다 독어종) ──
   'ssol-jong-gae': P('#2E261E', '#4A3C2C', '#E6DCC2', '#3A2E22', '#1E1812', 'twin-lateral', '#E8C23F', '#E8C23F', { patOpacity: 0.95, patWidth: 3.8, patGap: 10 }),  // 쏠종개: 진한 갈색 바탕에 연노란 세로줄무늬 2줄
   'ssugi-mi': P('#5A3A30', '#8E5A48', '#E9CBB8', '#6E4234', '#3A2018', 'mottle', '#3E2A20', '#D9A441', { patOpacity: 0.6 }),  // 쑤기미: 적갈색 얼룩 위장
+
+  // ── 2026-12-29 0009 추가 (낚시카페·유료터·생활·선상·갯바위 대표 어종 21종) ──
+  'hwangjul-kkamjeong-i': P('#6E7A5A', '#B8BA8E', '#F4F0D8', '#8A8A5E', '#4E5236', 'lateral', '#E8C23F', '#E8C23F', { patOpacity: 0.85, patWidth: 4.6 }),  // 황줄깜정이: 은회색 바탕에 노란 가로줄
+  'dok-dom': P('#5A5048', '#8E8072', '#EDE6D6', '#6E6254', '#3A322A', 'spots', '#3A3028', '#C58B2A', { patSize: 2.4, patOpacity: 0.45 }),  // 독돔: 회갈색 잔점
+  'a-gwi': P('#6A5A3E', '#9A8660', '#EDE4CC', '#7E6C4A', '#3E321E', 'mottle', '#4A3A24', '#C58B2A', { patOpacity: 0.6 }),  // 아귀: 모래 바닥 위장 얼룩
+  'nol-lae-gi': P('#4A5E4A', '#7E9270', '#EEF0DE', '#5E7256', '#2A3A2A', 'lateral', '#C8844A', '#E0A441', { patOpacity: 0.55 }),  // 놀래기: 초록빛 몸 + 옆줄
+  'eoreng-nollae-gi': P('#3E3A50', '#6A627C', '#E6DEE4', '#4E4864', '#221E30', 'bars', '#B8C27A', '#E8C23F', { patOpacity: 0.5 }),  // 어렝놀래기: 수컷 흑자색 + 황록 물결
+  'jeong-eo-ri': P('#2E5A7A', '#6E9AB4', '#F0F4F4', '#3E6E8A', '#1C405A', 'spots', '#1C3A52', '#DCE6EA', { patSize: 2.2, patOpacity: 0.5 }),  // 정어리: 푸른 등 + 옆구리 검은 점
+  'bok-seom': P('#3E5A42', '#7A9474', '#F4F2E4', '#55704E', '#243824', 'spots', '#F0EEDC', '#E8C23F', { patSize: 2.4, patOpacity: 0.8 }),  // 복섬: 녹갈색 등 + 흰 점
+  'geom-bok': P('#3A3238', '#6A5A60', '#F4F0EA', '#4E4048', '#221C22', 'spots', '#221A22', '#E8C23F', { patSize: 2.4, patOpacity: 0.6 }),  // 검복: 짙은 자갈색 + 검은 점
+  'dot-dom': P('#2E2C2A', '#4A423A', '#C8C0B2', '#3A342E', '#1A1614', 'none', '', '#C8A24A'),  // 돗돔: 성어 검은 갈색
+  'gom-chi': P('#5A4A2E', '#8E7A4A', '#E8E0C2', '#6E5C38', '#2E2412', 'tiger', '#2E2412', '#D9B23F', { patOpacity: 0.6 }),  // 곰치: 황갈색 + 흑갈색 벌레 무늬
+  'moktak-suguri': P('#4A5A68', '#788896', '#E8ECEE', '#5A6A78', '#26323C', 'spots', '#EEF2F4', '#C58B2A', { patSize: 2.6, patOpacity: 0.8 }),  // 목탁수구리: 청회색 + 흰 반점
+  'gaet-gajae': P('#5A5A4A', '#8E8A70', '#EDE8D6', '#6E6A56', '#2E2C20', 'none', '', '#C58B2A'),  // 갯가재: 회갈색 갑각
+  'kkot-sae-u': P('#C87A6E', '#E8A892', '#FBEDE4', '#D88E80', '#8E4A40', 'spots', '#A8524A', '#FFFFFF', { patSize: 2, patOpacity: 0.5 }),  // 꽃새우: 연분홍
+  'bori-sae-u': P('#6E7A6A', '#A8B49C', '#F2F2E8', '#8A947E', '#3E4A3A', 'none', '', '#FFFFFF'),  // 보리새우: 청회록 반투명
+  'jang-chi': P('#7A6A62', '#A8948A', '#F0E8E0', '#8E7A70', '#4A3E38', 'none', '', '#C58B2A'),  // 장치: 연한 회갈색 물컹한 몸
+  'goedo-rachi': P('#8A7A3A', '#C2A84E', '#F2E8BE', '#A08A42', '#4E421C', 'mottle', '#5E4E22', '#E8C23F', { patOpacity: 0.55 }),  // 괴도라치: 노란 바탕 + 갈색 구름무늬
+  'hyang-bung-eo': P('#6E5A32', '#B08C48', '#F0DFB8', '#92743A', '#4E3A1C', 'scales', '#6E5628', '#E8C23F', { patOpacity: 0.45 }),  // 향붕어: 붕어빛 비늘
+  'yeok-dom': P('#3E4A48', '#76847E', '#EEF0EA', '#52605A', '#222C2A', 'bars', '#2A3432', '#C88A6A', { patOpacity: 0.3 }),  // 역돔(틸라피아): 청회색 몸 + 옅은 세로띠
+  'chan-nel-dongjagae': P('#3A444E', '#66727E', '#E6E9EA', '#4A5662', '#1E262E', 'spots', '#1E2630', '#C58B2A', { patSize: 2.4, patOpacity: 0.45 }),  // 찬넬동자개: 흑청색 몸 + 어린 개체 점무늬
+  'daedueo': P('#3E4A4A', '#74807A', '#E8ECE4', '#56625C', '#262E2C', 'mottle', '#2A3432', '#C58B2A', { patOpacity: 0.45 }),  // 대두어: 회청색 얼룩
+  'bidan-ing-eo': P('#D86A3A', '#F0A868', '#FBF0E0', '#E88A4A', '#8A3E1E', 'spots', '#F8F4EC', '#E8C23F', { patSize: 4, patOpacity: 0.8 }),  // 비단잉어: 붉은·흰 무늬
 };
 
 /* ───────────────────────── 체형별 기본 팔레트 (알 수 없는 slug) ───────────────────────── */

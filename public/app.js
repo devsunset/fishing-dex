@@ -1,7 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261229b';
-import { readExifFromFile } from './exif.js?v=20261229b';
-import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261229b';
+import { renderSilhouette } from './silhouettes.js?v=20261229c';
+import { readExifFromFile } from './exif.js?v=20261229c';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261229c';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -13,6 +13,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
 ));
 
 const WATER_LABEL = { sea: '바다', fresh: '민물' };
+
+/* 기수·회유어 — 바다와 민물을 오가는 어종(황어·은어·연어·뱀장어)에 '기수·회유어' 태그를 표시한다 */
+const MIGRATORY_TAG = '기수·회유어';
+const MIGRATORY_SLUGS = new Set(['hwang-eo', 'eun-eo', 'yeon-eo', 'baemjang-eo']);
+const isMigratory = (sp) => !!(sp && MIGRATORY_SLUGS.has(sp.slug));
+const spWaterBadge = (sp) => `<span class="sp-water-badge ${sp.water_type}">${WATER_LABEL[sp.water_type] || ''}</span>`;
+const spMigratoryTag = (sp) => (isMigratory(sp) ? `<span class="sp-tag is-migratory">${MIGRATORY_TAG}</span>` : '');
 
 /* 레이드(프라이빗 낚시 내기방) 3기준 */
 const RAID_METRICS = [
@@ -865,6 +872,32 @@ function speciesArtHtml(sp, { thumb = false } = {}) {
   return renderSilhouette(sp.silhouette_key, sp.slug);
 }
 
+/* 도감 어종 카드 — crossWater 를 주면 반대 수역 카드로 보고 수역 배지(민물/바다)를 붙인다 */
+function speciesCardHtml(sp, { crossWater = false } = {}) {
+  const cls = `species-card ${sp.water_type} ${sp.caught ? 'is-caught' : 'is-uncaught'}`;
+  const meta = sp.caught
+    ? `${sp.pb_cm != null ? `PB ${fmtCm(sp.pb_cm)}cm · ` : ''}${sp.catch_count}마리`
+    : '';
+  const cat = [sp.category, sp.is_custom ? '직접 추가' : ''].filter(Boolean).join(' · ');
+  const bannedNow = isBannedNow(sp);
+  const marks = [];
+  if (crossWater) marks.push(`<span class="sp-water-badge ${sp.water_type}">${WATER_LABEL[sp.water_type] || ''}</span>`);
+  if (bannedNow) marks.push('<span class="sp-tag is-banned">금어기</span>');
+  if (isMigratory(sp)) marks.push(`<span class="sp-tag is-migratory">${MIGRATORY_TAG}</span>`);
+  return `
+      <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기" data-banned="${bannedNow ? '1' : '0'}"${crossWater ? ` data-cross-water="${sp.water_type}"` : ''}>
+        <div class="species-art">${speciesArtHtml(sp)}</div>
+        <div class="species-info">
+          <div class="species-title-row">
+            <span class="species-name">${esc(sp.name_ko)}</span>
+            <span class="species-marks">${marks.join('')}</span>
+          </div>
+          <span class="species-cat">${esc(cat)}</span>
+          ${meta ? `<span class="species-meta num">${esc(meta)}</span>` : ''}
+        </div>
+      </button>`;
+}
+
 /* 로그인 화면 커버 콜라주 — 멀티컬러 어종 일러스트 */
 const LOGIN_COLLAGE = [
   { key: 'bream', slug: 'cham-dom', water: 'sea' },
@@ -1022,6 +1055,17 @@ function mountDex() {
     updateDexView();
   });
 
+  $('#dex-cross-hint', view).addEventListener('click', (e) => {
+    const btn = e.target.closest('#dex-cross-btn');
+    if (!btn) return;
+    const w = btn.dataset.crossWater;
+    if (w !== 'sea' && w !== 'fresh') return;
+    state.dex.water = w;
+    state.dex.status = 'all';
+    state.dex.category = '';
+    updateDexView();
+  });
+
   $('#dex-grid', view).addEventListener('click', (e) => {
     const card = e.target.closest('.species-card');
     if (card) openDrawer(card.dataset.slug);
@@ -1109,36 +1153,50 @@ function updateDexView() {
   if (state.dex.q.trim()) items = items.filter((s) => matchesSpeciesQuery(s, state.dex.q));
 
   const caughtInView = items.filter((s) => s.caught).length;
-  $('#dex-count', view).textContent = `${items.length}종 표시 중 · 잡은 어종 ${caughtInView}종`;
 
-  // 반대 수역(바다↔민물)에 일치하는 어종이 있고 현재 탭 결과가 없거나 더 적으면 교차 검색 안내
+  // 반대 수역(바다↔민물) 교차 검색 — 현재 탭 0건이면 '없습니다' 대신 반대 탭 카드를 그대로 보여 주고,
+  // 양쪽 모두 결과가 있으면 자연스러운 안내 링크만 띄운다.
   const query = state.dex.q.trim();
   const otherWater = water === 'sea' ? 'fresh' : 'sea';
+  const otherLabel = WATER_LABEL[otherWater];
   const crossList = query ? state.species.filter((s) => s.water_type === otherWater && matchesSpeciesQuery(s, query)) : [];
   const crossEl = $('#dex-cross-hint', view);
-  const showCross = !!query && crossList.length > 0 && (items.length === 0 || crossList.length > items.length);
+  const showCrossCards = !!query && items.length === 0 && crossList.length > 0;
+  const showCrossLink = !!query && items.length > 0 && crossList.length > 0;
   if (crossEl) {
-    crossEl.hidden = !showCross;
-    if (showCross) {
-      const otherLabel = WATER_LABEL[otherWater];
+    crossEl.hidden = !(showCrossCards || showCrossLink);
+    crossEl.classList.toggle('is-section', showCrossCards);
+    if (showCrossCards) {
+      crossEl.dataset.crossWater = otherWater;
+      crossEl.innerHTML = `<div class="cw-head">
+        <span class="cw-title"><b>${otherLabel} 도감</b>에 ${crossList.length}종이 있습니다</span>
+        <button type="button" class="cw-go-btn" id="dex-cross-btn" data-cross-water="${otherWater}">${otherLabel} 탭으로 전환 →</button>
+      </div>`;
+    } else if (showCrossLink) {
+      crossEl.dataset.crossWater = otherWater;
+      const cwText = crossList.length === 1
+        ? `<b>${otherLabel} 도감</b>에 "${esc(crossList[0].name_ko)}" 1종`
+        : `<b>${otherLabel} 도감</b>에서도 ${crossList.length}종 발견`;
       crossEl.innerHTML = `<button type="button" class="cross-water-btn" id="dex-cross-btn" data-cross-water="${otherWater}">
-        <span class="cw-text"><b>${otherLabel} 탭</b>에 "${esc(crossList[0].name_ko)}" 외 ${crossList.length - 1}종이 있습니다.</span>
-        <span class="cw-go">${otherLabel}에서 보기 →</span>
+        <span class="cw-text">${cwText}</span>
+        <span class="cw-go">보기 →</span>
       </button>`;
-      crossEl.querySelector('#dex-cross-btn').addEventListener('click', () => {
-        state.dex.water = otherWater;
-        state.dex.status = 'all';
-        state.dex.category = '';
-        updateDexView();
-      });
     } else {
+      delete crossEl.dataset.crossWater;
       crossEl.innerHTML = '';
     }
   }
 
   const grid = $('#dex-grid', view);
   const empty = $('#dex-empty', view);
-  if (!items.length) {
+  const renderList = showCrossCards ? crossList : items;
+  if (showCrossCards) {
+    const crossCaught = crossList.filter((s) => s.caught).length;
+    $('#dex-count', view).textContent = `${otherLabel} 도감 ${crossList.length}종 표시 중 · 잡은 어종 ${crossCaught}종`;
+  } else {
+    $('#dex-count', view).textContent = `${items.length}종 표시 중 · 잡은 어종 ${caughtInView}종`;
+  }
+  if (!renderList.length) {
     grid.innerHTML = '';
     empty.hidden = false;
     const q = state.dex.q.trim();
@@ -1149,28 +1207,7 @@ function updateDexView() {
     return;
   }
   empty.hidden = true;
-  grid.innerHTML = items.map((sp) => {
-    const cls = `species-card ${sp.water_type} ${sp.caught ? 'is-caught' : 'is-uncaught'}`;
-    const meta = sp.caught
-      ? `${sp.pb_cm != null ? `PB ${fmtCm(sp.pb_cm)}cm · ` : ''}${sp.catch_count}마리`
-      : '';
-    const cat = [sp.category, sp.is_custom ? '직접 추가' : ''].filter(Boolean).join(' · ');
-    const bannedNow = isBannedNow(sp);
-    const marks = [];
-    if (bannedNow) marks.push('<span class="sp-tag is-banned">금어기</span>');
-    return `
-      <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기" data-banned="${bannedNow ? '1' : '0'}">
-        <div class="species-art">${speciesArtHtml(sp)}</div>
-        <div class="species-info">
-          <div class="species-title-row">
-            <span class="species-name">${esc(sp.name_ko)}</span>
-            <span class="species-marks">${marks.join('')}</span>
-          </div>
-          <span class="species-cat">${esc(cat)}</span>
-          ${meta ? `<span class="species-meta num">${esc(meta)}</span>` : ''}
-        </div>
-      </button>`;
-  }).join('');
+  grid.innerHTML = renderList.map((sp) => speciesCardHtml(sp, { crossWater: showCrossCards })).join('');
 }
 
 /* 어종 상세 드로어 */
@@ -1259,7 +1296,7 @@ function renderDrawer(sp) {
     </div>
     <div class="drawer-body">
       <div class="drawer-titleblock">
-        <p class="eyebrow">${WATER_LABEL[sp.water_type]} · ${esc(sp.category)}${sp.is_custom ? ' · 직접 추가' : ''}</p>
+        <p class="eyebrow">${WATER_LABEL[sp.water_type]} · ${esc(sp.category)}${sp.is_custom ? ' · 직접 추가' : ''}${isMigratory(sp) ? ` · ${MIGRATORY_TAG}` : ''}</p>
         <h2 class="drawer-title">${esc(sp.name_ko)}<span class="drawer-en">${esc(sp.name_en || '')}</span></h2>
       </div>
       <p class="drawer-desc">${esc(sp.description || '')}</p>
@@ -2267,7 +2304,7 @@ function renderSelectedSpecies() {
   sel.innerHTML = `
     <div class="ss-art">${art}</div>
     <div class="ss-info">
-      <span class="ss-name">${esc(sp.name_ko)}</span>
+      <span class="ss-name">${esc(sp.name_ko)}${spMigratoryTag(sp)}</span>
       <span class="ss-meta">${meta}</span>
     </div>
     <button type="button" class="ss-change" id="species-change-btn">변경</button>`;
@@ -2310,42 +2347,58 @@ function renderFormSpeciesResults() {
   const list = q ? waterList.filter((s) => matchesSpeciesQuery(s, q)) : waterList;
   const waterLabel = WATER_LABEL[form.water];
   const otherWater = form.water === 'sea' ? 'fresh' : 'sea';
+  const otherLabel = WATER_LABEL[otherWater];
   const otherList = q ? state.species.filter((s) => s.water_type === otherWater && matchesSpeciesQuery(s, q)) : [];
-  const showCross = !!q && otherList.length > 0 && (list.length === 0 || otherList.length > list.length);
+  // 현재 수역 0건 + 반대 수역에 일치 → 반대 수역 어종을 바로 선택 버튼으로(클릭 시 수역 자동 전환 + 선택 완료)
+  // 양쪽 모두 결과 있음 → 자연스러운 전환 링크만 띄운다
+  const crossPick = !!q && list.length === 0 && otherList.length > 0;
+  const crossLink = !!q && list.length > 0 && otherList.length > 0;
   if (crossEl) {
-    crossEl.hidden = !showCross;
-    if (showCross) {
-      const otherLabel = WATER_LABEL[otherWater];
-      crossEl.innerHTML = `<button type="button" class="cross-water-btn" id="species-cross-btn" data-cross-water="${otherWater}">
-        <span class="cw-text"><b>${otherLabel} 탭</b>에 "${esc(otherList[0].name_ko)}" 외 ${otherList.length - 1}종이 있습니다.</span>
-        <span class="cw-go">${otherLabel}에서 보기 →</span>
-      </button>`;
-      crossEl.querySelector('#species-cross-btn').addEventListener('click', () => {
-        const view = $('#view-add');
-        form.water = otherWater;
-        form.pbContext = null;
-        if (view) {
-          view.classList.toggle('accent-sea', otherWater === 'sea');
-          view.classList.toggle('accent-fresh', otherWater === 'fresh');
-          $$('.water-btn', view).forEach((b) => b.classList.toggle('is-active', b.dataset.water === otherWater));
-        }
-        renderSelectedSpecies();
-        renderAiIdentifyCard();
-        renderFormSpeciesResults();
-        updateLegalBanner();
-        updateAddSummary();
-      });
+    crossEl.hidden = !(crossPick || crossLink);
+    crossEl.classList.toggle('is-section', crossPick);
+    if (crossPick || crossLink) {
+      crossEl.dataset.crossWater = otherWater;
+      if (crossPick) {
+        crossEl.innerHTML = `<div class="cw-head">
+          <span class="cw-title"><b>${otherLabel} 도감</b>에 ${otherList.length}종이 있습니다 · 바로 선택</span>
+        </div>
+        <div class="cw-list">${otherList.map((s) => {
+          const art = s.caught && s.photo_url ? `<img src="${esc(s.photo_url)}" alt="" loading="lazy">` : renderSilhouette(s.silhouette_key, s.slug);
+          return `<button type="button" class="cross-species-btn" data-cross-id="${s.id}" role="option" aria-label="${esc(s.name_ko)} 바로 선택">
+            <span class="cs-art ${s.caught ? 'is-caught' : ''}">${art}</span>
+            <span class="cs-info">
+              <span class="cs-name">${esc(s.name_ko)}<span class="sp-water-badge ${s.water_type}">${otherLabel}</span>${spMigratoryTag(s)}</span>
+              <span class="cs-meta">${esc(s.category)}${s.name_en ? ` · ${esc(s.name_en)}` : ''}</span>
+            </span>
+            <span class="cs-pick">선택</span>
+          </button>`;
+        }).join('')}</div>`;
+      } else {
+        const cwText = otherList.length === 1
+          ? `<b>${otherLabel} 도감</b>에 "${esc(otherList[0].name_ko)}" 1종`
+          : `<b>${otherLabel} 도감</b>에서도 ${otherList.length}종 발견`;
+        crossEl.innerHTML = `<button type="button" class="cross-water-btn" id="species-cross-btn" data-cross-water="${otherWater}">
+          <span class="cw-text">${cwText}</span>
+          <span class="cw-go">보기 →</span>
+        </button>`;
+      }
     } else {
       crossEl.innerHTML = '';
+      delete crossEl.dataset.crossWater;
     }
   }
   if (hint) {
     hint.hidden = false;
     hint.textContent = q
-      ? `검색 결과 ${list.length}종 · ${waterLabel} 전체 ${waterList.length}종`
+      ? `검색 결과 ${list.length}종 · ${waterLabel} 전체 ${waterList.length}종${crossPick ? ` · ${otherLabel}에 ${otherList.length}종` : ''}`
       : `${waterLabel} ${waterList.length}종 전체 · 스크롤하거나 검색하세요`;
   }
 
+  if (crossPick) {
+    ul.innerHTML = '';
+    ul.hidden = true;
+    return;
+  }
   if (!list.length) {
     ul.innerHTML = `<li class="species-results-empty">‘${esc(q)}’와 맞는 ${WATER_LABEL[form.water]} 어종이 없습니다. 초성(예: ㄱㅇ)이나 다른 이름으로 검색해 보세요.</li>`;
     return;
@@ -2355,7 +2408,7 @@ function renderFormSpeciesResults() {
     return `<li><button type="button" class="species-result" role="option" data-id="${s.id}">
       <span class="sr-art ${s.caught ? 'is-caught' : ''}">${art}</span>
       <span class="sr-info">
-        <span class="sr-name">${esc(s.name_ko)}</span>
+        <span class="sr-name">${esc(s.name_ko)}${spMigratoryTag(s)}</span>
         <span class="sr-meta">${esc(s.category)}${s.name_en ? ` · ${esc(s.name_en)}` : ''}</span>
       </span>
       ${s.caught ? `<span class="sr-pb num">${s.pb_cm != null ? `PB ${fmtCm(s.pb_cm)}cm` : `${s.catch_count}마리`}</span>` : ''}
@@ -2766,6 +2819,25 @@ function bindAddEvents() {
     const btn = e.target.closest('.species-result');
     if (btn) selectFormSpeciesById(Number(btn.dataset.id));
   });
+  // 반대 수역 교차 검색 — 바로 선택 버튼(수역 자동 전환 + 선택 완료) · 전환 링크
+  $('#species-cross-hint', view).addEventListener('click', (e) => {
+    const pick = e.target.closest('[data-cross-id]');
+    if (pick) { selectFormSpeciesById(Number(pick.dataset.crossId)); return; }
+    const go = e.target.closest('#species-cross-btn');
+    if (!go) return;
+    const w = go.dataset.crossWater;
+    if (w !== 'sea' && w !== 'fresh') return;
+    form.water = w;
+    form.pbContext = null;
+    view.classList.toggle('accent-sea', w === 'sea');
+    view.classList.toggle('accent-fresh', w === 'fresh');
+    $$('.water-btn', view).forEach((b) => b.classList.toggle('is-active', b.dataset.water === w));
+    renderSelectedSpecies();
+    renderAiIdentifyCard();
+    renderFormSpeciesResults();
+    updateLegalBanner();
+    updateAddSummary();
+  });
   const addCustomBtn = $('#species-add-custom', view);
   if (addCustomBtn) addCustomBtn.addEventListener('click', () => {
     openNewSpeciesModal({
@@ -2905,7 +2977,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261229b';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261229c';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
