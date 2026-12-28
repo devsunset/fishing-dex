@@ -60,11 +60,57 @@ function decodeBase64Image(raw) {
   }
 }
 
+/* ───────────────────────── 다시 판별 제외 목록 ───────────────────────── */
+
+// exclude_ids — JSON 배열("[2,1]") · 콤마 구분("2,1") · 반복 필드 · JSON 본문 배열 모두 허용
+function parseIdList(values) {
+  const out = new Set();
+  const push = (v) => {
+    if (v == null) return;
+    if (Array.isArray(v)) { v.forEach(push); return; }
+    if (typeof v === 'number') { if (Number.isInteger(v) && v > 0) out.add(v); return; }
+    if (typeof v !== 'string') return;
+    const s = v.trim();
+    if (!s) return;
+    if (s.startsWith('[')) {
+      try { const arr = JSON.parse(s); if (Array.isArray(arr)) { arr.forEach(push); return; } } catch { /* fall through */ }
+    }
+    s.split(/[\s,;]+/).forEach((t) => { const n = Number(t); if (Number.isInteger(n) && n > 0) out.add(n); });
+  };
+  (Array.isArray(values) ? values : [values]).forEach(push);
+  return [...out].slice(0, 50);
+}
+
+// exclude_names — JSON 배열("[\"우럭\",\"광어\"]") · 콤마 구분 · 반복 필드 · JSON 본문 배열 모두 허용
+function parseNameList(values) {
+  const out = [];
+  const seen = new Set();
+  const push = (v) => {
+    if (v == null) return;
+    if (Array.isArray(v)) { v.forEach(push); return; }
+    if (typeof v !== 'string') return;
+    const s = v.trim();
+    if (!s) return;
+    if (s.startsWith('[')) {
+      try { const arr = JSON.parse(s); if (Array.isArray(arr)) { arr.forEach(push); return; } } catch { /* fall through */ }
+    }
+    s.split(/[,;|]/).forEach((t) => {
+      const nm = cleanText(t, 40);
+      const k = compactName(nm);
+      if (nm && k && !seen.has(k)) { seen.add(k); out.push(nm); }
+    });
+  };
+  (Array.isArray(values) ? values : [values]).forEach(push);
+  return out.slice(0, 50);
+}
+
 async function readIdentifyInput(request) {
   const contentType = (request.headers.get('content-type') || '').toLowerCase();
   let bytes = null;
   let declaredMime = '';
   let water = '';
+  let excludeIds = [];
+  let excludeNames = [];
 
   if (contentType.startsWith('multipart/form-data')) {
     let form;
@@ -81,6 +127,8 @@ async function readIdentifyInput(request) {
     if (declaredMime === 'image/jpg') declaredMime = 'image/jpeg';
     const waterField = form.get('water');
     water = typeof waterField === 'string' ? waterField.trim().toLowerCase() : '';
+    excludeIds = parseIdList(form.getAll('exclude_ids'));
+    excludeNames = parseNameList(form.getAll('exclude_names'));
     if (file.size > MAX_IMAGE_BYTES) {
       return { ok: false, status: 413, error: '사진 용량이 너무 큽니다. (최대 1.5MB)' };
     }
@@ -98,6 +146,8 @@ async function readIdentifyInput(request) {
     declaredMime = String(body.mimeType || '').toLowerCase();
     if (declaredMime === 'image/jpg') declaredMime = 'image/jpeg';
     water = typeof body.water === 'string' ? body.water.trim().toLowerCase() : '';
+    excludeIds = parseIdList(body.exclude_ids != null ? body.exclude_ids : []);
+    excludeNames = parseNameList(body.exclude_names != null ? body.exclude_names : []);
     const dec = decodeBase64Image(body.imageBase64);
     if (!dec) return { ok: false, status: 400, error: '이미지(imageBase64)가 필요합니다.' };
     if (dec.tooLarge) return { ok: false, status: 413, error: '사진 용량이 너무 큽니다. (최대 1.5MB)' };
@@ -119,7 +169,7 @@ async function readIdentifyInput(request) {
     }
     return { ok: false, status: 400, error: '이미지 파일(JPG · PNG · WebP)이 필요합니다.' };
   }
-  return { ok: true, bytes, mime: sniffed, water: water === 'sea' || water === 'fresh' ? water : '' };
+  return { ok: true, bytes, mime: sniffed, water: water === 'sea' || water === 'fresh' ? water : '', excludeIds, excludeNames };
 }
 
 function bytesToBase64(bytes) {
@@ -133,9 +183,10 @@ function bytesToBase64(bytes) {
 
 /* ───────────────────────── 프롬프트 · 스키마 ───────────────────────── */
 
-function buildPrompt(rows, water) {
+function buildPrompt(rows, water, excludeNames = []) {
   const waterHint = water === 'sea' ? '바다(해수)' : water === 'fresh' ? '민물(담수)' : '없음 (사진으로 판단)';
   const list = rows.map((r) => `${r.id}: ${r.name_ko} · ${r.water_type === 'sea' ? '바다' : '민물'} · ${r.category}`).join('\n');
+  const excluded = (Array.isArray(excludeNames) ? excludeNames : []).map((n) => cleanText(n, 40)).filter(Boolean);
   return [
     '당신은 한국 낚시 어종 감별 전문가입니다. 사진 속 수산 생물(물고기·오징어·문어·낙지·게·자라)의 어종을 아래 "한국 낚시 도감" 목록에서만 골라 판별하세요.',
     '',
@@ -148,6 +199,9 @@ function buildPrompt(rows, water) {
     '6. 확신이 없으면 후보를 억지로 채우지 말고 confidence를 낮추세요. 목록에 없는 species_id를 만들어 내지 마세요.',
     `7. 사용자가 고른 수역 힌트: ${waterHint}. 힌트와 사진이 다르면 사진을 우선하세요.`,
     '8. 반드시 지정된 JSON 스키마에 맞는 JSON만 출력하고 다른 설명은 쓰지 마세요.',
+    ...(excluded.length ? [
+      `9. 사용자가 이미 다음 후보들은 아니라고 확인했습니다: ${excluded.join(', ')}. 이 어종들은 절대 다시 추천하지 말고, 도감 내 다른 가능성이 높은 어종 최대 3개를 새로 추천해 주세요.`,
+    ] : []),
     '',
     `[한국 낚시 도감 ${rows.length}종 — 번호: 이름 · 수역 · 분류]`,
     list,
@@ -219,13 +273,24 @@ function parseModelJson(text) {
   }
 }
 
-export function normalizeIdentifyResult(raw, rows) {
+export function normalizeIdentifyResult(raw, rows, opts = {}) {
   const byId = new Map();
   const byName = new Map();
   for (const r of rows || []) {
     byId.set(Number(r.id), r);
     byName.set(compactName(r.name_ko), r);
   }
+  // 사용자가 '다시 판별'로 제외한 후보 — species_id 집합 + 이름 집합(도감 이름은 해당 id 로도 변환)
+  const excludedIds = new Set((Array.isArray(opts.excludeIds) ? opts.excludeIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0));
+  const excludedNames = new Set();
+  for (const nm of (Array.isArray(opts.excludeNames) ? opts.excludeNames : [])) {
+    const k = compactName(nm);
+    if (!k) continue;
+    excludedNames.add(k);
+    const row = byName.get(k);
+    if (row) excludedIds.add(Number(row.id));
+  }
+  const isExcluded = (row) => !row || excludedIds.has(Number(row.id)) || excludedNames.has(compactName(row.name_ko));
   const empty = { detected_fish: false, candidates: [], not_in_dex_name: null };
   if (!raw || typeof raw !== 'object') return empty;
   if (raw.detected_fish === false) return empty;
@@ -241,6 +306,7 @@ export function normalizeIdentifyResult(raw, rows) {
       if (byNameHit) row = byNameHit;
     }
     if (!row) continue; // 도감에 없는 id — 버린다
+    if (isExcluded(row)) continue; // 사용자가 제외한 후보 — Gemini 가 섞어 보내도 100% 걸러낸다
     const conf = clampConfidence(c.confidence);
     const prev = picked.get(row.id);
     if (prev && prev.confidence >= conf) continue;
@@ -256,8 +322,8 @@ export function normalizeIdentifyResult(raw, rows) {
 
   let notInDex = cleanText(raw.not_in_dex_name, MAX_NOT_IN_DEX_CHARS) || null;
   if (notInDex) {
-    // 이미 도감에 있는 이름이면 not_in_dex 에서 제외
-    if (byName.has(compactName(notInDex)) || candidates.some((c) => compactName(c.name_ko) === compactName(notInDex))) {
+    // 이미 도감에 있는 이름이거나 제외한 이름이면 not_in_dex 에서 제외
+    if (byName.has(compactName(notInDex)) || excludedNames.has(compactName(notInDex)) || candidates.some((c) => compactName(c.name_ko) === compactName(notInDex))) {
       notInDex = null;
     }
   }
@@ -313,6 +379,23 @@ export async function onRequestPost(context) {
   }
   if (!rows.length) return fail(503, MESSAGES.upstream, { code: 'AI_UPSTREAM' });
 
+  // 제외 목록을 프롬프트용 이름으로 변환 — id 는 도감의 name_ko 로, 이름은 그대로 더한다(중복 제거).
+  const excludedNamesForPrompt = [];
+  {
+    const seenEx = new Set();
+    const excludedIdSet = new Set(input.excludeIds);
+    for (const r of rows) {
+      if (excludedIdSet.has(Number(r.id))) {
+        const k = compactName(r.name_ko);
+        if (!seenEx.has(k)) { seenEx.add(k); excludedNamesForPrompt.push(r.name_ko); }
+      }
+    }
+    for (const nm of input.excludeNames) {
+      const k = compactName(nm);
+      if (k && !seenEx.has(k)) { seenEx.add(k); excludedNamesForPrompt.push(nm); }
+    }
+  }
+
   const apiBase = (typeof env.GEMINI_API_BASE === 'string' && env.GEMINI_API_BASE.trim()
     ? env.GEMINI_API_BASE.trim()
     : DEFAULT_API_BASE).replace(/\/+$/, '');
@@ -325,7 +408,7 @@ export async function onRequestPost(context) {
     contents: [{
       role: 'user',
       parts: [
-        { text: buildPrompt(rows, input.water) },
+        { text: buildPrompt(rows, input.water, excludedNamesForPrompt) },
         { inlineData: { mimeType: input.mime, data: bytesToBase64(input.bytes) } },
       ],
     }],
@@ -374,6 +457,6 @@ export async function onRequestPost(context) {
   if (!parsed) {
     return fail(502, MESSAGES.upstream, { code: 'AI_BAD_RESPONSE' });
   }
-  const result = normalizeIdentifyResult(parsed, rows);
+  const result = normalizeIdentifyResult(parsed, rows, { excludeIds: input.excludeIds, excludeNames: input.excludeNames });
   return json({ ok: true, model: usedModel, ...result });
 }

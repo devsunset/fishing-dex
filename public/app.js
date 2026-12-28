@@ -1,7 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261228h';
-import { readExifFromFile } from './exif.js?v=20261228h';
-import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228h';
+import { renderSilhouette } from './silhouettes.js?v=20261228i';
+import { readExifFromFile } from './exif.js?v=20261228i';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228i';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -820,7 +820,7 @@ function parseRoute() {
     tab = 'raids';
     const segs = path.split('/').filter(Boolean);
     if (segs.length <= 1) raidRoute = { kind: 'list' };
-    else if (segs[1] === 'join') raidRoute = { kind: 'join', code: String(segs[2] || '').toUpperCase() };
+    else if (segs[1] === 'join') raidRoute = { kind: 'join', code: sanitizeRaidCode(decodeURIComponent(segs[2] || '')) };
     else raidRoute = { kind: 'detail', id: Number(segs[1]) };
   }
   return { tab, params, path, raidRoute };
@@ -1805,6 +1805,119 @@ function openDateTimePicker({ initial = '', onApply = null, onCancel = null } = 
 
 /* ───────────────────────── 조과 등록 폼 ───────────────────────── */
 
+/* ── 숫자 입력 정제(체장·무게·위도·경도) — 문자·한글·특수문자·중복 소수점·중간 '-' 즉시 차단 ── */
+
+// raw 문자열에서 숫자와 (허용 시) 맨 앞 '-' 1개, 소수점 1개만 남긴다.
+// - allowNegative: 맨 앞 '-' 만 허용(중간 '-' 는 제거). '-' 만 남은 입력 중 상태는 '-' 로 유지하고 blur 에서 비운다.
+// - maxDecimals: 소수부 최대 자릿수 — 넘는 자리는 즉시 잘라낸다 (32.567 → 32.5 · 0.859 → 0.85 · -37.1234567 → -37.123456).
+// - 두 번째 소수점부터는 제거 (12.3.4 → 12.3). 전각 숫자·전각 소수점은 NFKC 로 반각 변환.
+function sanitizeDecimalInput(raw, { allowNegative = false, maxDecimals = 1 } = {}) {
+  let s = String(raw == null ? '' : raw);
+  try { s = s.normalize('NFKC'); } catch { /* 구형 브라우저 */ }
+  const neg = allowNegative && /^\s*-/.test(s);
+  s = s.replace(/[^0-9.]/g, '');
+  const firstDot = s.indexOf('.');
+  if (firstDot !== -1) {
+    s = s.slice(0, firstDot + 1) + s.slice(firstDot + 1).replace(/\./g, '');
+  }
+  let [intPart, fracPart] = s.split('.');
+  intPart = intPart.replace(/^0+(?=\d)/, ''); // 007 → 7 · 00 → 0
+  if (intPart === '' && fracPart !== undefined && fracPart !== '') intPart = '0'; // .5 → 0.5
+  if (fracPart !== undefined && maxDecimals != null) fracPart = fracPart.slice(0, Math.max(0, maxDecimals));
+  let out = intPart;
+  if (fracPart !== undefined) out += '.' + fracPart;
+  if (neg) out = '-' + out;
+  return out;
+}
+
+// 입력값을 숫자로 해석한다. 빈 값·'-'·'.' 같은 입력 중 상태는 null.
+function parseDecimalInput(value) {
+  const s = String(value == null ? '' : value).trim();
+  if (!s || s === '-' || s === '.' || s === '-.') return null;
+  const n = Number(s.endsWith('.') ? s.slice(0, -1) : s);
+  return Number.isFinite(n) ? n : null;
+}
+
+// 숫자 입력 필드 1개에 실시간 정제(input·paste·compositionend·beforeinput) · blur 정리 · 범위 안내를 붙인다.
+function attachDecimalInput(input, opts = {}) {
+  if (!input) return null;
+  const { allowNegative = false, maxDecimals = 1, min = null, max = null, rangeMessage = '', errorEl = null, onInput = null } = opts;
+
+  const setError = (msg) => {
+    if (errorEl) {
+      errorEl.textContent = msg || '';
+      errorEl.hidden = !msg;
+    }
+    if (msg) {
+      input.classList.add('is-invalid');
+      input.setAttribute('aria-invalid', 'true');
+    } else {
+      input.classList.remove('is-invalid');
+      input.removeAttribute('aria-invalid');
+    }
+  };
+
+  const checkRange = (clean, { live = false } = {}) => {
+    const num = parseDecimalInput(clean);
+    let msg = '';
+    if (num != null) {
+      // 입력 중에는 0 을 오류로 보지 않는다(0.8·0.5 처럼 0 뒤에 소수가 이어지는 중간 상태).
+      const tooLow = min != null && num < min && !(live && num === 0);
+      const tooHigh = max != null && num > max;
+      if (tooLow || tooHigh) msg = rangeMessage;
+    }
+    setError(msg);
+  };
+
+  const apply = (raw, { live = true } = {}) => {
+    const clean = sanitizeDecimalInput(raw, { allowNegative, maxDecimals });
+    if (input.value !== clean) input.value = clean;
+    if (onInput) onInput(clean);
+    checkRange(clean, { live });
+    return clean;
+  };
+
+  // beforeinput(지원 브라우저): 숫자·소수점(·맨 앞 '-') 외 문자는 아예 들어오지 못하게 차단
+  input.addEventListener('beforeinput', (e) => {
+    if (!e.inputType || !e.inputType.startsWith('insert')) return;
+    if (e.inputType === 'insertCompositionText' || e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') return;
+    if (typeof e.data === 'string' && e.data) {
+      const ok = allowNegative ? /^[0-9.\-]+$/ : /^[0-9.]+$/;
+      if (!ok.test(e.data)) e.preventDefault();
+    }
+  });
+  input.addEventListener('input', () => apply(input.value));
+  input.addEventListener('compositionend', () => apply(input.value));
+  input.addEventListener('paste', (e) => {
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const text = cd.getData('text/plain');
+    e.preventDefault();
+    const start = input.selectionStart == null ? input.value.length : input.selectionStart;
+    const end = input.selectionEnd == null ? input.value.length : input.selectionEnd;
+    apply(input.value.slice(0, start) + text + input.value.slice(end));
+    try { const pos = input.value.length; input.setSelectionRange(pos, pos); } catch { /* ignore */ }
+  });
+  input.addEventListener('blur', () => {
+    let v = input.value;
+    if (v.endsWith('.')) v = v.slice(0, -1); // 12. → 12 · -. → - · . → ''
+    if (allowNegative && v === '-') v = '';
+    if (input.value !== v) input.value = v;
+    apply(v, { live: false });
+  });
+
+  input.__decimalApply = (val) => apply(val == null ? '' : String(val), { live: false });
+  return { apply };
+}
+
+// 지오로케이션·EXIF 등 코드에서 채운 값도 같은 정제 규칙을 거쳐 넣는다.
+function setDecimalFieldValue(sel, value) {
+  const el = typeof sel === 'string' ? $(sel) : sel;
+  if (!el) return;
+  if (typeof el.__decimalApply === 'function') el.__decimalApply(value);
+  else el.value = value == null ? '' : String(value);
+}
+
 function newFormState({ species = null, water = null, editId = null } = {}) {
   const w = species ? species.water_type : (water || state.lastWater || 'sea');
   return {
@@ -1831,6 +1944,8 @@ function newFormState({ species = null, water = null, editId = null } = {}) {
     photoMeta: null,
     pbContext: null,
     ai: initialAiState(),
+    aiExcludedIds: [],
+    aiExcludedNames: [],
   };
 }
 
@@ -1885,6 +2000,41 @@ function initialAiState() {
 let aiRequestSeq = 0;
 let aiAvailableCache = null; // null: 미확인 · true/false
 
+// AI 자동 판별 ON/OFF — localStorage['fdx_ai_auto'] (기본 '1' = ON). OFF 면 사진을 올려도 자동 호출하지 않는다.
+const AI_AUTO_KEY = 'fdx_ai_auto';
+function isAiAutoEnabled() {
+  try { return localStorage.getItem(AI_AUTO_KEY) !== '0'; } catch { return true; }
+}
+function setAiAutoEnabled(on) {
+  try { localStorage.setItem(AI_AUTO_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+}
+
+// '다시 판별' 직전에 지금까지 보여 준 후보를 제외 목록에 누적한다 (species_id + name_ko).
+function collectAiExcludedFromResult(form) {
+  const res = form && form.ai && form.ai.result;
+  const cands = res && Array.isArray(res.candidates) ? res.candidates : [];
+  if (!cands.length) return;
+  const ids = new Set((form.aiExcludedIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0));
+  const names = new Set((form.aiExcludedNames || []).map((n) => String(n || '').trim()).filter(Boolean));
+  cands.forEach((c) => {
+    const id = Number(c.species_id);
+    if (Number.isInteger(id) && id > 0) ids.add(id);
+    const nm = String(c.name_ko || '').trim();
+    if (nm) names.add(nm);
+  });
+  form.aiExcludedIds = [...ids];
+  form.aiExcludedNames = [...names];
+}
+
+function aiExcludedRowHtml(form) {
+  const names = Array.isArray(form && form.aiExcludedNames) ? form.aiExcludedNames.filter(Boolean) : [];
+  if (!names.length) return '';
+  return `<div class="ai-excluded" id="ai-excluded">
+    <span class="ai-excluded-text">제외한 후보: <b>${esc(names.join(' · '))}</b></span>
+    <button type="button" class="ai-excluded-reset" data-ai-action="reset-excluded">제외 초기화</button>
+  </div>`;
+}
+
 async function ensureAiAvailable() {
   if (aiAvailableCache != null) return aiAvailableCache;
   try {
@@ -1899,7 +2049,11 @@ async function ensureAiAvailable() {
 
 function resetAiIdentify() {
   aiRequestSeq += 1;
-  if (state.form) state.form.ai = initialAiState();
+  if (state.form) {
+    state.form.ai = initialAiState();
+    state.form.aiExcludedIds = [];
+    state.form.aiExcludedNames = [];
+  }
   renderAiIdentifyCard();
 }
 
@@ -1930,9 +2084,10 @@ function renderAiIdentifyCard() {
   const ai = form.ai || initialAiState();
   box.hidden = false;
   if (tip) tip.hidden = true;
+  const excl = aiExcludedRowHtml(form);
 
   if (ai.status === 'idle') {
-    box.innerHTML = `<div class="ai-card is-muted" id="ai-card"><p class="ai-note">사진에서 어종을 분석할 준비를 하는 중…</p></div>`;
+    box.innerHTML = `<div class="ai-card is-muted" id="ai-card"><p class="ai-note">사진에서 어종을 분석할 준비를 하는 중…</p>${excl}</div>`;
     return;
   }
 
@@ -1943,6 +2098,17 @@ function renderAiIdentifyCard() {
         <span class="ai-card-meta">사진을 분석하는 중…</span>
       </div>
       <div class="ai-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+      ${excl}
+    </div>`;
+    return;
+  }
+
+  // 자동 판별 OFF — 사진을 올려도 자동 호출하지 않고 수동 판별 버튼만 둔다 (무료 한도 절약)
+  if (ai.status === 'paused') {
+    box.innerHTML = `<div class="ai-card is-paused" id="ai-card">
+      <p class="ai-note">자동 판별이 꺼져 있습니다. 아래에서 직접 선택하거나 <b>AI로 판별하기</b>를 눌러 주세요.</p>
+      <button type="button" class="btn btn-outline btn-sm ai-manual-btn" data-ai-action="retry">AI로 판별하기</button>
+      ${excl}
     </div>`;
     return;
   }
@@ -1950,6 +2116,7 @@ function renderAiIdentifyCard() {
   if (ai.status === 'off') {
     box.innerHTML = `<div class="ai-card is-muted" id="ai-card">
       <p class="ai-note">AI 어종 판별은 아직 준비 중입니다. 사진의 특징을 보고 직접 어종을 선택해 주세요.</p>
+      ${excl}
     </div>`;
     return;
   }
@@ -1961,6 +2128,7 @@ function renderAiIdentifyCard() {
         <button type="button" class="ai-retry" data-ai-action="retry">다시 판별</button>
       </div>
       <p class="ai-note">${esc(ai.error || '지금은 AI 판별을 사용할 수 없습니다. 잠시 후 다시 시도하거나 직접 어종을 선택해 주세요.')}</p>
+      ${excl}
     </div>`;
     return;
   }
@@ -1991,6 +2159,7 @@ function renderAiIdentifyCard() {
         <p class="ai-card-lead">가장 비슷한 어종이에요. 탭 한 번으로 바다/민물과 어종이 자동 선택됩니다.</p>
         <div class="ai-cands" role="listbox" aria-label="AI 어종 후보">${cards}</div>
         ${notInDex ? aiNotInDexRow(notInDex) : ''}
+        ${excl}
       </div>`;
       return;
     }
@@ -2002,6 +2171,7 @@ function renderAiIdentifyCard() {
         </div>
         <p class="ai-card-lead">도감 135종 밖의 어종으로 보여요.</p>
         ${aiNotInDexRow(notInDex, { primary: true })}
+        ${excl}
       </div>`;
       return;
     }
@@ -2010,7 +2180,8 @@ function renderAiIdentifyCard() {
         <span class="ai-card-title">AI 어종 판별</span>
         <button type="button" class="ai-retry" data-ai-action="retry">다시 판별</button>
       </div>
-      <p class="ai-note">사진에서 물고기를 또렷하게 찾지 못했어요. 물고기가 크게 보이는 다른 사진으로 다시 시도하거나 직접 어종을 선택해 주세요.</p>
+      <p class="ai-note">${excl ? '제외한 후보를 빼고는 다른 어종을 찾지 못했어요. 제외 초기화 후 다시 판별하거나 직접 어종을 선택해 주세요.' : '사진에서 물고기를 또렷하게 찾지 못했어요. 물고기가 크게 보이는 다른 사진으로 다시 시도하거나 직접 어종을 선택해 주세요.'}</p>
+      ${excl}
     </div>`;
     return;
   }
@@ -2039,6 +2210,11 @@ async function startAiIdentify() {
   const ext = form.photoBlob.type === 'image/webp' ? 'webp' : form.photoBlob.type === 'image/png' ? 'png' : 'jpg';
   fd.append('file', form.photoBlob, `identify.${ext}`);
   if (form.water === 'sea' || form.water === 'fresh') fd.append('water', form.water);
+  // '다시 판별' — 지금까지 보여 준 후보는 서버에서 100% 걸러 다시 추천하지 않는다.
+  const exclIds = Array.isArray(form.aiExcludedIds) ? form.aiExcludedIds.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+  const exclNames = Array.isArray(form.aiExcludedNames) ? form.aiExcludedNames.map((n) => String(n || '').trim()).filter(Boolean) : [];
+  if (exclIds.length) fd.append('exclude_ids', JSON.stringify(exclIds));
+  if (exclNames.length) fd.append('exclude_names', JSON.stringify(exclNames));
   try {
     const res = await api('/api/identify', { method: 'POST', body: fd });
     if (seq !== aiRequestSeq || state.form !== form) return;
@@ -2196,7 +2372,7 @@ function updateLegalBanner() {
   if (!sp) { el.hidden = true; el.innerHTML = ''; return; }
   const dateVal = form.caughtAt || '';
   const lenRaw = $('#f-length') ? $('#f-length').value : form.lengthCm;
-  const len = lenRaw === '' || lenRaw == null ? null : Number(lenRaw);
+  const len = parseDecimalInput(lenRaw);
   const ev = evaluateLegal(sp, dateVal, len);
 
   const items = [];
@@ -2258,7 +2434,14 @@ function addViewSkeleton() {
       <section class="add-card ai-card-wrap${form.photoBlob ? '' : ' is-tip-only'}" aria-label="AI 어종 판별">
         <div class="add-card-head">
           <span class="section-label">AI 어종 판별</span>
-          <span class="add-step">AI</span>
+          <span class="add-card-head-right">
+            <label class="switch ai-auto-switch" title="사진을 고르면 AI가 자동으로 어종을 판별합니다">
+              <span class="ai-auto-label">자동 판별</span>
+              <input id="ai-auto-toggle" type="checkbox" role="switch" aria-label="AI 자동 판별" aria-checked="${isAiAutoEnabled() ? 'true' : 'false'}" ${isAiAutoEnabled() ? 'checked' : ''}>
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+            <span class="add-step">AI</span>
+          </span>
         </div>
         <div id="ai-identify" class="ai-identify" hidden></div>
         <p id="ai-identify-tip" class="ai-tip">사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.</p>
@@ -2305,11 +2488,13 @@ function addViewSkeleton() {
         <div class="field-grid two">
           <div class="field">
             <label class="section-label sub-label" for="f-length">체장 (cm)</label>
-            <input id="f-length" class="input num" type="number" inputmode="decimal" step="0.1" min="0" max="300" placeholder="예: 32.5" value="${esc(form.lengthCm)}">
+            <input id="f-length" class="input num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="예: 32.5" aria-describedby="f-length-error" value="${esc(form.lengthCm)}">
+            <p id="f-length-error" class="field-error" role="alert" hidden></p>
           </div>
           <div class="field">
             <label class="section-label sub-label" for="f-weight">무게 (kg) <span class="optional">선택</span></label>
-            <input id="f-weight" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="500" placeholder="예: 0.8" value="${esc(form.weightKg)}">
+            <input id="f-weight" class="input num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="예: 0.8" aria-describedby="f-weight-error" value="${esc(form.weightKg)}">
+            <p id="f-weight-error" class="field-error" role="alert" hidden></p>
           </div>
         </div>
       </section>
@@ -2337,13 +2522,19 @@ function addViewSkeleton() {
           <span class="section-label sub-label">좌표 <span class="optional">선택 · EXIF 또는 현재 위치</span></span>
           <div class="coords-block">
             <div class="coords-inputs">
-              <input id="f-lat" class="input num" type="number" step="0.000001" min="-90" max="90" inputmode="decimal" placeholder="위도 (lat)" aria-label="위도" value="${form.lat != null ? esc(form.lat) : ''}">
-              <input id="f-lng" class="input num" type="number" step="0.000001" min="-180" max="180" inputmode="decimal" placeholder="경도 (lng)" aria-label="경도" value="${form.lng != null ? esc(form.lng) : ''}">
+              <div class="field">
+                <input id="f-lat" class="input num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="위도 (lat)" aria-label="위도" aria-describedby="f-lat-error" value="${form.lat != null ? esc(form.lat) : ''}">
+                <p id="f-lat-error" class="field-error" role="alert" hidden></p>
+              </div>
+              <div class="field">
+                <input id="f-lng" class="input num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="경도 (lng)" aria-label="경도" aria-describedby="f-lng-error" value="${form.lng != null ? esc(form.lng) : ''}">
+                <p id="f-lng-error" class="field-error" role="alert" hidden></p>
+              </div>
             </div>
             <div class="coords-row">
-              <button type="button" id="geo-btn" class="btn btn-outline btn-geo">현재 위치 가져오기</button>
-              <button type="button" id="geo-clear" class="btn btn-quiet" ${form.lat != null && form.lng != null ? '' : 'hidden'}>좌표 지우기</button>
+              <button type="button" id="geo-btn" class="btn btn-outline btn-geo" aria-label="현재 위치 가져오기">현재 위치</button>
             </div>
+            <button type="button" id="geo-clear" class="btn btn-quiet geo-clear-btn" ${form.lat != null && form.lng != null ? '' : 'hidden'}>좌표 지우기</button>
           </div>
           <p id="geo-status" class="field-hint" hidden></p>
         </div>
@@ -2387,8 +2578,8 @@ function updateAddSummary() {
   const lenRaw = ($('#f-length') && $('#f-length').value !== undefined) ? $('#f-length').value : form.lengthCm;
   const weightRaw = ($('#f-weight') && $('#f-weight').value !== undefined) ? $('#f-weight').value : form.weightKg;
   const spotRaw = ($('#f-spot') && $('#f-spot').value !== undefined) ? $('#f-spot').value : form.spotName;
-  const lenNum = lenRaw === '' || lenRaw == null ? null : Number(lenRaw);
-  const wtNum = weightRaw === '' || weightRaw == null ? null : Number(weightRaw);
+  const lenNum = parseDecimalInput(lenRaw);
+  const wtNum = parseDecimalInput(weightRaw);
   const lenTxt = lenNum != null && Number.isFinite(lenNum) && lenNum > 0 ? `${fmtCm(lenNum)}cm` : '<span class="sum-empty">—</span>';
   const wtTxt = wtNum != null && Number.isFinite(wtNum) && wtNum > 0 ? ` · ${fmtKg(wtNum)}kg` : '';
   const spotTxt = String(spotRaw || '').trim() ? esc(String(spotRaw).trim()) : '<span class="sum-empty">—</span>';
@@ -2509,11 +2700,25 @@ function bindAddEvents() {
     photoStatus('');
   });
 
-  // AI 어종 판별 카드 — 후보 탭 선택 · 다시 판별 · 새 어종 추가
+  // AI 어종 판별 카드 — 후보 탭 선택 · 다시 판별 · 새 어종 추가 · 제외 초기화
   const aiBox = $('#ai-identify', view);
   if (aiBox) aiBox.addEventListener('click', (e) => {
     const retryBtn = e.target.closest('[data-ai-action="retry"]');
-    if (retryBtn) { if (form.photoBlob) startAiIdentify(); return; }
+    if (retryBtn) {
+      if (!form.photoBlob) return;
+      // '다시 판별' — 지금까지 보여 준 후보를 제외 목록에 누적해 다음 판별에서 다시 추천하지 않게 한다.
+      if (form.ai && form.ai.status === 'done') collectAiExcludedFromResult(form);
+      startAiIdentify();
+      return;
+    }
+    const resetExcl = e.target.closest('[data-ai-action="reset-excluded"]');
+    if (resetExcl) {
+      form.aiExcludedIds = [];
+      form.aiExcludedNames = [];
+      renderAiIdentifyCard();
+      toast('제외한 후보를 초기화했습니다.');
+      return;
+    }
     const addNew = e.target.closest('[data-ai-action="new-species"]');
     if (addNew) {
       openNewSpeciesModal({
@@ -2528,6 +2733,15 @@ function bindAddEvents() {
       const id = Number(cand.dataset.aiCand);
       if (Number.isFinite(id)) selectFormSpeciesById(id);
     }
+  });
+
+  // AI 자동 판별 ON/OFF 토글 — localStorage['fdx_ai_auto'] 에 저장
+  const aiAutoToggle = $('#ai-auto-toggle', view);
+  if (aiAutoToggle) aiAutoToggle.addEventListener('change', () => {
+    const on = !!aiAutoToggle.checked;
+    aiAutoToggle.setAttribute('aria-checked', on ? 'true' : 'false');
+    setAiAutoEnabled(on);
+    if (on && form.photoBlob && form.ai && (form.ai.status === 'paused' || form.ai.status === 'idle')) startAiIdentify();
   });
 
   // water
@@ -2583,8 +2797,19 @@ function bindAddEvents() {
       },
     });
   });
-  $('#f-length', view).addEventListener('input', (e) => { form.lengthCm = e.target.value; updateLegalBanner(); updateAddSummary(); });
-  $('#f-weight', view).addEventListener('input', (e) => { form.weightKg = e.target.value; updateAddSummary(); });
+  // 숫자 입력(체장·무게·위도·경도) — type=text + 실시간 정제(문자·한글·특수문자·중복 소수점·중간 '-' 차단) + 범위 안내
+  attachDecimalInput($('#f-length', view), {
+    allowNegative: false, maxDecimals: 1, min: 0.1, max: 300,
+    rangeMessage: '체장은 0보다 크고 300cm 이하로 입력해 주세요.',
+    errorEl: $('#f-length-error', view),
+    onInput: (v) => { form.lengthCm = v; updateLegalBanner(); updateAddSummary(); },
+  });
+  attachDecimalInput($('#f-weight', view), {
+    allowNegative: false, maxDecimals: 2, min: 0.01, max: 500,
+    rangeMessage: '무게는 0보다 크고 500kg 이하로 입력해 주세요.',
+    errorEl: $('#f-weight-error', view),
+    onInput: (v) => { form.weightKg = v; updateAddSummary(); },
+  });
   $('#f-bait', view).addEventListener('input', (e) => { form.bait = e.target.value; });
   $('#f-spot', view).addEventListener('input', (e) => { form.spotName = e.target.value; updateAddSummary(); });
   $('#f-memo', view).addEventListener('input', (e) => { form.memo = e.target.value; });
@@ -2592,13 +2817,23 @@ function bindAddEvents() {
   // 처분(포획/방생) 선택 UI 는 제거됨 — 저장 시 서버 기본값('kept')으로 저장된다.
 
   // coords
-  $('#f-lat', view).addEventListener('input', (e) => { form.lat = e.target.value === '' ? null : e.target.value; updateGeoButtons(); });
-  $('#f-lng', view).addEventListener('input', (e) => { form.lng = e.target.value === '' ? null : e.target.value; updateGeoButtons(); });
+  attachDecimalInput($('#f-lat', view), {
+    allowNegative: true, maxDecimals: 6, min: -90, max: 90,
+    rangeMessage: '위도는 -90 ~ 90 사이 숫자로 입력해 주세요.',
+    errorEl: $('#f-lat-error', view),
+    onInput: (v) => { form.lat = (v === '' || v === '-') ? null : v; updateGeoButtons(); },
+  });
+  attachDecimalInput($('#f-lng', view), {
+    allowNegative: true, maxDecimals: 6, min: -180, max: 180,
+    rangeMessage: '경도는 -180 ~ 180 사이 숫자로 입력해 주세요.',
+    errorEl: $('#f-lng-error', view),
+    onInput: (v) => { form.lng = (v === '' || v === '-') ? null : v; updateGeoButtons(); },
+  });
   $('#geo-btn', view).addEventListener('click', requestGeolocation);
   $('#geo-clear', view).addEventListener('click', () => {
     form.lat = null; form.lng = null;
-    const la = $('#f-lat'), ln = $('#f-lng');
-    if (la) la.value = ''; if (ln) ln.value = '';
+    setDecimalFieldValue('#f-lat', '');
+    setDecimalFieldValue('#f-lng', '');
     updateGeoButtons();
     geoStatus('');
   });
@@ -2616,9 +2851,8 @@ function requestGeolocation() {
       const lat = Math.round(pos.coords.latitude * 1e6) / 1e6;
       const lng = Math.round(pos.coords.longitude * 1e6) / 1e6;
       form.lat = lat; form.lng = lng;
-      const la = $('#f-lat'), ln = $('#f-lng');
-      if (la) la.value = String(lat);
-      if (ln) ln.value = String(lng);
+      setDecimalFieldValue('#f-lat', lat);
+      setDecimalFieldValue('#f-lng', lng);
       updateGeoButtons();
       geoStatus(`현재 위치를 좌표로 입력했습니다 (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
     },
@@ -2728,7 +2962,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228h';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228i';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
@@ -3005,6 +3239,9 @@ async function handlePhotoFile(file) {
   }
 
   form.ai = initialAiState();
+  // 새 사진으로 바꾸면 제외 후보 목록은 자동 초기화된다.
+  form.aiExcludedIds = [];
+  form.aiExcludedNames = [];
   aiRequestSeq += 1;
   // EXIF 는 HEIC 원본도 포함해 메모리 복사본(exifBlob)에서 읽는다 — content:// 핸들 재사용 방지.
   // JPEG 는 APP1, HEIC 는 ISO BMFF 의 Exif 아이템에서 촬영일시·GPS 를 찾는다 (exif.js).
@@ -3023,9 +3260,8 @@ async function handlePhotoFile(file) {
   if (exif.lat != null && exif.lng != null) {
     form.lat = exif.lat;
     form.lng = exif.lng;
-    const la = $('#f-lat'), ln = $('#f-lng');
-    if (la) la.value = String(exif.lat);
-    if (ln) ln.value = String(exif.lng);
+    setDecimalFieldValue('#f-lat', exif.lat);
+    setDecimalFieldValue('#f-lng', exif.lng);
     updateGeoButtons();
     exifParts.push(`위치 ${exif.lat.toFixed(5)}, ${exif.lng.toFixed(5)}`);
   }
@@ -3057,8 +3293,13 @@ async function handlePhotoFile(file) {
   photoStatus(parts.join(' · '));
   updateLegalBanner();
   updateAddSummary();
-  renderAiIdentifyCard();
-  startAiIdentify();
+  if (isAiAutoEnabled()) {
+    startAiIdentify();
+  } else {
+    // 자동 판별 OFF — 자동 호출 없이 수동 판별 버튼만 보여 준다.
+    form.ai = { status: 'paused', result: null, error: '', code: '' };
+    renderAiIdentifyCard();
+  }
 }
 
 async function uploadPhotoBlob(blob) {
@@ -3173,20 +3414,20 @@ async function onSubmitCatch(e) {
   if (!form.species) { showFormError('어종을 선택해 주세요.', '#species-search'); return; }
   if (!caughtAt) { showFormError('날짜를 입력해 주세요.', '#f-caught-at'); return; }
 
-  const lenNum = lengthRaw === '' || lengthRaw == null ? null : Number(lengthRaw);
+  const lenNum = parseDecimalInput(lengthRaw);
   if (lenNum != null && (!Number.isFinite(lenNum) || lenNum <= 0 || lenNum > 300)) {
     showFormError('체장은 0보다 크고 300cm 이하인 숫자로 입력해 주세요.', '#f-length'); return;
   }
-  const wtNum = weightRaw === '' || weightRaw == null ? null : Number(weightRaw);
+  const wtNum = parseDecimalInput(weightRaw);
   if (wtNum != null && (!Number.isFinite(wtNum) || wtNum <= 0 || wtNum > 500)) {
     showFormError('무게는 0보다 크고 500kg 이하인 숫자로 입력해 주세요.', '#f-weight'); return;
   }
-  const hasLat = latRaw !== '' && latRaw != null;
-  const hasLng = lngRaw !== '' && lngRaw != null;
+  const hasLat = latRaw !== '' && latRaw != null && latRaw !== '-';
+  const hasLng = lngRaw !== '' && lngRaw != null && lngRaw !== '-';
   if (hasLat !== hasLng) { showFormError('위도와 경도는 함께 입력해 주세요.', '#f-lat'); return; }
-  const latNum = hasLat ? Number(latRaw) : null;
-  const lngNum = hasLng ? Number(lngRaw) : null;
-  if (hasLat && (!Number.isFinite(latNum) || latNum < -90 || latNum > 90 || !Number.isFinite(lngNum) || lngNum < -180 || lngNum > 180)) {
+  const latNum = hasLat ? parseDecimalInput(latRaw) : null;
+  const lngNum = hasLng ? parseDecimalInput(lngRaw) : null;
+  if (hasLat && (latNum == null || latNum < -90 || latNum > 90 || lngNum == null || lngNum < -180 || lngNum > 180)) {
     showFormError('좌표 범위가 올바르지 않습니다. (위도 -90~90, 경도 -180~180)', '#f-lat'); return;
   }
 
@@ -4645,6 +4886,11 @@ function openRaidInviteModal(raid, { justCreated = false } = {}) {
   setTimeout(() => $('#raid-invite-copy-link', root)?.focus(), 30);
 }
 
+// 초대 코드는 영문 대문자와 숫자 6자만 허용한다 (소문자는 대문자로 올리고 나머지는 제거).
+function sanitizeRaidCode(raw) {
+  return String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
 function openRaidJoinModal(prefill = '') {
   const root = $('#modal-root');
   if (!root) return;
@@ -4667,11 +4913,28 @@ function openRaidJoinModal(prefill = '') {
   const errEl = $('#raid-join-error', root);
   const btn = $('#raid-join-submit', root);
   const showErr = (m) => { errEl.textContent = m || ''; errEl.hidden = !m; };
-  input.addEventListener('input', () => {
-    const clean = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const applyCode = () => {
+    const clean = sanitizeRaidCode(input.value);
     if (input.value !== clean) input.value = clean;
     showErr('');
+  };
+  input.addEventListener('beforeinput', (e) => {
+    if (e.inputType === 'insertCompositionText') return;
+    if (e.inputType === 'insertText' && typeof e.data === 'string' && e.data && !/^[A-Za-z0-9]+$/.test(e.data)) e.preventDefault();
   });
+  input.addEventListener('input', applyCode);
+  input.addEventListener('compositionend', applyCode);
+  input.addEventListener('paste', (e) => {
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const text = cd.getData('text/plain');
+    e.preventDefault();
+    const start = input.selectionStart == null ? input.value.length : input.selectionStart;
+    const end = input.selectionEnd == null ? input.value.length : input.selectionEnd;
+    input.value = sanitizeRaidCode(input.value.slice(0, start) + text + input.value.slice(end));
+    showErr('');
+  });
+  input.addEventListener('blur', applyCode);
   $('#raid-join-cancel', root).addEventListener('click', closeModal);
   const submit = async () => {
     const code = input.value.trim().toUpperCase();

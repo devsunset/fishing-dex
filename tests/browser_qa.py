@@ -11,6 +11,7 @@
 """
 import base64
 import io
+import json
 import os
 import re
 import struct
@@ -133,12 +134,12 @@ def run_source_checks(R):
     R.check('[source] index.html 에 favicon.svg 참조 없음', 'favicon.svg' not in html and not (ROOT / 'public' / 'favicon.svg').exists())
     R.check('[source] index.html 새 아이콘 링크 5종 + manifest + theme-color #0E1B26 + 헤더 아이콘 img',
             all(k in html for k in [
-                '/favicon.ico?v=20261228h', '/favicon-32.png?v=20261228h', '/favicon-16.png?v=20261228h',
-                '/apple-touch-icon.png?v=20261228h', '/manifest.webmanifest?v=20261228h',
+                '/favicon.ico?v=20261228i', '/favicon-32.png?v=20261228i', '/favicon-16.png?v=20261228i',
+                '/apple-touch-icon.png?v=20261228i', '/manifest.webmanifest?v=20261228i',
                 '<meta name="theme-color" content="#0E1B26">',
-                '<img src="/icons/icon-192.png?v=20261228h"',
+                '<img src="/icons/icon-192.png?v=20261228i"',
             ]))
-    R.check('[source] 버전 20261228h 통일 (c·d·e·f·g 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e', '20261228f', '20261228g']) and '?v=20261228h' in html)
+    R.check('[source] 버전 20261228i 통일 (c·d·e·f·g·h 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e', '20261228f', '20261228g', '20261228h']) and '?v=20261228i' in html)
     R.check('[source] 사진 단일 메모리 읽기: handlePhotoFile file.arrayBuffer() 1회 → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in js
             and 'await readExifFromFile(exifBlob)' in js
@@ -196,6 +197,27 @@ def run_source_checks(R):
                                        '.sum-row {', '.ai-card-wrap.is-tip-only', '.add-summary-card',
                                        '.add-form .species-results { max-height: 280px; }'])
             and all(bad not in css for bad in ['0.94fr', 'add-col-media', 'add-col-fields', 'max-height: calc(100dvh - 94px)', 'display: contents']))
+    R.check('[source] 숫자 입력 4필드 type=text + inputmode=decimal + autocomplete=off · type="number" 0건',
+            all(f'id="{fid}" class="input num" type="text" inputmode="decimal" autocomplete="off"' in js
+                for fid in ['f-length', 'f-weight', 'f-lat', 'f-lng'])
+            and 'type="number"' not in src)
+    R.check('[source] 숫자 정제 유틸: sanitizeDecimalInput 실시간 차단(input·paste·compositionend·beforeinput) + blur 정리 + 초대 코드 정제',
+            all(k in js for k in ['function sanitizeDecimalInput', 'function parseDecimalInput', 'function attachDecimalInput',
+                                  "addEventListener('beforeinput'", "addEventListener('compositionend'", "addEventListener('paste'",
+                                  "addEventListener('blur'", 'function setDecimalFieldValue', 'function sanitizeRaidCode',
+                                  'is-invalid', 'allowNegative', 'maxDecimals'])
+            and all(f'id="{fid}-error" class="field-error"' in js for fid in ['f-length', 'f-weight', 'f-lat', 'f-lng']))
+    R.check('[source] AI 자동 판별 토글(localStorage fdx_ai_auto 기본 ON) · OFF 수동 버튼 · 다시 판별 제외 목록(exclude_ids/exclude_names · 제외 초기화)',
+            all(k in js for k in ['fdx_ai_auto', 'isAiAutoEnabled', 'setAiAutoEnabled', 'id="ai-auto-toggle"', 'ai-auto-switch',
+                                  "status: 'paused'", '자동 판별이 꺼져 있습니다', 'AI로 판별하기',
+                                  'aiExcludedIds', 'aiExcludedNames', 'collectAiExcludedFromResult',
+                                  "fd.append('exclude_ids'", "fd.append('exclude_names'", 'data-ai-action="reset-excluded"',
+                                  '제외 초기화', '제외한 후보:']) and all(k in css for k in ['.ai-auto-switch', '.ai-excluded', '.ai-excluded-reset']))
+    R.check('[source] 좌표 1줄(데스크톱 ≥520px grid 1fr 1fr auto · align-items stretch) · 모바일 <520px 2행 유지',
+            all(k in css for k in ['@media (min-width: 520px)', '.add-form .coords-block { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: stretch; }',
+                                   '.add-form .coords-inputs { grid-column: 1 / 3; grid-row: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }',
+                                   '.add-form .coords-row { grid-column: 3; grid-row: 1; display: flex; align-items: stretch; }'])
+            and 'aria-label="현재 위치 가져오기">현재 위치</button>' in js)
 
 
 def png_info(path):
@@ -361,7 +383,7 @@ def run_desktop_flow(R, browser, base):
     # 새 앱 아이콘(2번) · 파비콘 · manifest · 헤더 로고
     icon_paths = ['/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                   '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']
-    icon_res = {p: requests.get(f'{base}{p}?v=20261228h', timeout=10) for p in icon_paths}
+    icon_res = {p: requests.get(f'{base}{p}?v=20261228i', timeout=10) for p in icon_paths}
     R.check('[desktop] 새 아이콘·파비콘·manifest HTTP 200 (7종)', all(r.status_code == 200 for r in icon_res.values()),
             str({p: r.status_code for p, r in icon_res.items()}))
     R.check('[desktop] PNG 크기 검증(512/192/180/32/16) + ICO 멀티(16·32)',
@@ -381,7 +403,7 @@ def run_desktop_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: r.width, h: r.height, nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[desktop] 헤더 로고 = 2번 아이콘 img(28×28) 정상 로드',
-            logo and 'icons/icon-192.png?v=20261228h' in logo['src'] and logo['complete'] and logo['nw'] > 0
+            logo and 'icons/icon-192.png?v=20261228i' in logo['src'] and logo['complete'] and logo['nw'] > 0
             and round(logo['w']) == 28 and round(logo['h']) == 28, str(logo))
     check_no_overflow(R, page, 'desktop 도감 바다')
     R.check('[desktop] 도감 헤드: 바다 90 활성 탭 + 수집률 0 / 90', '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'))
@@ -1168,7 +1190,7 @@ def run_mobile_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: Math.round(r.width), h: Math.round(r.height), nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[mobile-390] 헤더 로고 = 2번 아이콘 img(26×26) 정상 로드',
-            logo_m and 'icons/icon-192.png?v=20261228h' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
+            logo_m and 'icons/icon-192.png?v=20261228i' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
             and logo_m['w'] == 26 and logo_m['h'] == 26, str(logo_m))
     check_no_overflow(R, page, '390 도감 바다')
     fold = page.evaluate("""() => {
@@ -1612,10 +1634,10 @@ def run_photo_decode_check(R, browser, base):
     r = requests.get(base + '/')
     html = r.text
     R.check('[cache] / HTML Cache-Control: no-cache', 'no-cache' in (r.headers.get('cache-control') or ''), r.headers.get('cache-control'))
-    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228h',
-            all(q in html for q in ['/styles.css?v=20261228h', '/app.js?v=20261228h', '/favicon.ico?v=20261228h',
-                                    '/favicon-32.png?v=20261228h', '/favicon-16.png?v=20261228h',
-                                    '/apple-touch-icon.png?v=20261228h', '/manifest.webmanifest?v=20261228h']))
+    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228i',
+            all(q in html for q in ['/styles.css?v=20261228i', '/app.js?v=20261228i', '/favicon.ico?v=20261228i',
+                                    '/favicon-32.png?v=20261228i', '/favicon-16.png?v=20261228i',
+                                    '/apple-touch-icon.png?v=20261228i', '/manifest.webmanifest?v=20261228i']))
     for path in ['/styles.css', '/app.js', '/exif.js', '/silhouettes.js', '/vendor/heic-to.csp.js',
                  '/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                  '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']:
@@ -1667,7 +1689,7 @@ def run_photo_decode_check(R, browser, base):
                fit: getComputedStyle(img).objectFit };
     }""")
     R.check('[icon] 헤더 로고: 2번 아이콘 img 정상 로드 · 정사각(26×26) · 둥근 마스크(6px) · object-fit cover',
-            bool(mark) and 'icons/icon-192.png?v=20261228h' in mark['src'] and mark['complete'] and mark['nw'] > 0
+            bool(mark) and 'icons/icon-192.png?v=20261228i' in mark['src'] and mark['complete'] and mark['nw'] > 0
             and abs(mark['w'] - mark['h']) <= 1 and 24 <= mark['w'] <= 30 and mark['radius'] == '6px' and mark['fit'] == 'cover', str(mark))
 
     # #/add 기본 화면: 라벨 정리 · 미등록 반복 배지 제거 · 넘침 없음
@@ -2182,6 +2204,15 @@ def run_ai_identify_check(R, browser, base, mock):
     page.click('#ns-cancel')
     wait_until(lambda: not page.is_visible('#modal-root .species-modal'), 3)
 
+    # 다시 판별이 이전 후보(우럭·광어)를 제외 목록에 누적해 두었으므로 — 제외 초기화 후 다음 응답은 그대로 후보로 보인다
+    R.check('[ai] 다시 판별 누적 제외 — 카드에 "제외한 후보: 우럭 · 광어" + "제외 초기화" 버튼',
+            page.locator('#ai-excluded').count() == 1
+            and '우럭 · 광어' in page.inner_text('#ai-excluded')
+            and norm(page.inner_text('#ai-excluded [data-ai-action="reset-excluded"]')) == '제외 초기화',
+            page.inner_text('#ai-excluded') if page.locator('#ai-excluded').count() else 'none')
+    page.click('#ai-excluded [data-ai-action="reset-excluded"]')
+    R.check('[ai] 제외 초기화 → 제외 행 사라짐', wait_until(lambda: page.locator('#ai-excluded').count() == 0, 3))
+
     # 후보 + 도감 밖 어종 동시
     mock.mode = 'ok_with_extra'
     page.click('#ai-identify [data-ai-action="retry"]')
@@ -2488,7 +2519,7 @@ def run_theme_check(R, browser, base):
     html = requests.get(base + '/').text
     R.check('[theme] FOUC 방지: fdx_theme 인라인 스크립트가 </head> 안 · stylesheet 링크보다 먼저',
             html.index("localStorage.getItem('fdx_theme')") < html.index('</head>')
-            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261228h'), 'order')
+            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261228i'), 'order')
 
     # 로그인 후 도감에서 4개 스킨 전환
     uname = f'qa_theme_{int(time.time()) % 100000}'
@@ -2596,7 +2627,7 @@ def run_heic_exif_check(R, browser, base):
     }
     b64 = {k: base64.b64encode(v).decode() for k, v in files.items()}
     res = page.evaluate("""async (b64s) => {
-      const m = await import('/exif.js?v=20261228h');
+      const m = await import('/exif.js?v=20261228i');
       const out = {};
       for (const [k, s] of Object.entries(b64s)) {
         const bin = atob(s); const u8 = new Uint8Array(bin.length);
@@ -3071,6 +3102,400 @@ def run_raid_check(R, browser, base):
     mctx.close()
 
 
+def run_numeric_input_check(R, browser, base):
+    print('\n═══ 숫자 입력 정제(체장·무게·위도·경도) · 좌표 1줄 레이아웃 점검 ═══')
+    ts = int(time.time()) % 100000
+    uname = f'qa_num_{ts}'
+    cookie = api_cookie(base, uname, 'numpass12', '숫자검증')
+    cookies = {'fdx_session': cookie}
+
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    try:
+        ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=base)
+    except Exception:
+        pass
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    page.goto(base + '/#/add', wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=12000)
+    page.wait_for_selector('#species-results .species-result', timeout=10000)
+
+    # 1) 속성: 4개 숫자 입력 모두 type=text · inputmode=decimal · autocomplete=off · type=number 0건
+    attrs = page.evaluate("""() => ['f-length','f-weight','f-lat','f-lng'].map(id => {
+      const el = document.getElementById(id);
+      const cs = el ? getComputedStyle(el) : null;
+      return { id, type: el ? el.getAttribute('type') : null, inputmode: el ? el.getAttribute('inputmode') : null,
+               autocomplete: el ? el.getAttribute('autocomplete') : null, appearance: cs ? cs.appearance : null };
+    })""")
+    R.check('[numeric] 4개 숫자 입력 type=text · inputmode=decimal · autocomplete=off · type="number" 0건 · 스피너 없음',
+            all(a['type'] == 'text' and a['inputmode'] == 'decimal' and a['autocomplete'] == 'off' for a in attrs)
+            and page.locator('#view-add input[type="number"]').count() == 0, str(attrs))
+
+    def clear_field(sel):
+        page.click(sel)
+        page.evaluate("(s) => { const el = document.querySelector(s); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }", sel)
+
+    def type_field(sel, text):
+        clear_field(sel)
+        page.click(sel)
+        page.keyboard.type(text, delay=8)
+        return page.input_value(sel)
+
+    def paste_field(sel, text):
+        clear_field(sel)
+        page.evaluate("t => navigator.clipboard.writeText(t)", text)
+        page.click(sel)
+        page.keyboard.press('Control+V')
+        time.sleep(0.08)
+        return page.input_value(sel)
+
+    cases = [
+        ('#f-length', 'dsv', ''), ('#f-length', '가나다', ''), ('#f-length', '1e5', '15'),
+        ('#f-length', '-12', '12'), ('#f-length', '32.567', '32.5'), ('#f-length', '12.3.4', '12.3'),
+        ('#f-weight', 'dfsadf', ''), ('#f-weight', '0.859', '0.85'),
+        ('#f-lat', 'adfwefwq', ''), ('#f-lat', '-37.1234567', '-37.123456'),
+        ('#f-lng', 'qfeqwef', ''), ('#f-lng', '126.9876543', '126.987654'),
+    ]
+    for sel, txt, exp in cases:
+        got = type_field(sel, txt)
+        R.check(f'[numeric] 키보드 타이핑 {sel} {txt!r} → {exp!r}', got == exp, f'got={got!r}')
+    for sel, txt, exp in cases:
+        got = paste_field(sel, txt)
+        R.check(f'[numeric] 붙여넣기(Ctrl+V) {sel} {txt!r} → {exp!r}', got == exp, f'got={got!r}')
+
+    # 2) blur 정리 — 12. → 12 · - (lat/lng) → ''
+    clear_field('#f-length'); page.click('#f-length'); page.keyboard.type('12.')
+    before_blur = page.input_value('#f-length')
+    page.click('#f-spot')
+    R.check('[numeric] blur 정리 — #f-length "12." → "12"',
+            before_blur == '12.' and page.input_value('#f-length') == '12',
+            f'{before_blur!r} → {page.input_value("#f-length")!r}')
+    for sel in ('#f-lat', '#f-lng'):
+        clear_field(sel); page.click(sel); page.keyboard.type('-')
+        before = page.input_value(sel)
+        page.click('#f-spot')
+        R.check(f'[numeric] blur 정리 — {sel} "-" → ""',
+                before == '-' and page.input_value(sel) == '', f'{before!r} → {page.input_value(sel)!r}')
+
+    # 3) 범위 초과 인라인 안내 — submit 전에 표시 · 고치면 즉시 사라짐
+    type_field('#f-length', '301'); page.click('#f-spot')
+    err_len = page.is_visible('#f-length-error') and '300' in page.inner_text('#f-length-error')
+    type_field('#f-length', '32.5')
+    R.check('[numeric] 체장 301 → 인라인 안내 표시 · 32.5 로 고치면 즉시 숨김',
+            err_len and page.is_hidden('#f-length-error'), page.inner_text('#f-length-error'))
+    type_field('#f-weight', '500.01'); page.click('#f-spot')
+    err_wt = page.is_visible('#f-weight-error') and '500' in page.inner_text('#f-weight-error')
+    type_field('#f-weight', '0.85')
+    R.check('[numeric] 무게 500.01 → 인라인 안내 표시 · 0.85 로 고치면 즉시 숨김',
+            err_wt and page.is_hidden('#f-weight-error'), page.inner_text('#f-weight-error'))
+    type_field('#f-lat', '95'); page.click('#f-spot')
+    err_lat = page.is_visible('#f-lat-error') and '90' in page.inner_text('#f-lat-error')
+    type_field('#f-lat', '-37.123456')
+    R.check('[numeric] 위도 95 → 인라인 안내 · -37.123456 로 고치면 숨김',
+            err_lat and page.is_hidden('#f-lat-error'), page.inner_text('#f-lat-error'))
+    type_field('#f-lng', '181'); page.click('#f-spot')
+    err_lng = page.is_visible('#f-lng-error') and '180' in page.inner_text('#f-lng-error')
+    type_field('#f-lng', '126.987654')
+    R.check('[numeric] 경도 181 → 인라인 안내 · 126.987654 로 고치면 숨김',
+            err_lng and page.is_hidden('#f-lng-error'), page.inner_text('#f-lng-error'))
+
+    # 4) 등록 요약 실시간 — 정제된 값 기준 (32.5cm · 0.85kg)
+    type_field('#f-length', '32.567')
+    type_field('#f-weight', '0.859')
+    summ = norm(page.inner_text('#add-summary'))
+    R.check('[numeric] 등록 요약 실시간 — 정제된 32.5cm · 0.85kg 반영', '32.5cm' in summ and '0.85kg' in summ, summ)
+    type_field('#f-length', 'dsv')
+    summ2 = norm(page.inner_text('#add-summary'))
+    sum_len_cell = summ2.split('체장')[-1].split('포인트')[0] if '체장' in summ2 else ''
+    R.check('[numeric] 문자만 입력(dsv) → 체장 필드 비워짐 · 요약 체장 칸에 수치 없음',
+            page.input_value('#f-length') == '' and 'cm' not in sum_len_cell, f'{sum_len_cell!r}')
+
+    # 5) 좌표 1줄(데스크톱 ≥520px) — [위도] [경도] [현재 위치] 같은 줄 · 8px 간격 · 버튼 높이 = 인풋 높이
+    type_field('#f-lat', '-37.1234567')
+    type_field('#f-lng', '126.9876543')
+    page.click('#f-spot')
+    cg = page.evaluate("""() => {
+      const q = (s) => document.querySelector(s).getBoundingClientRect();
+      const block = document.querySelector('.coords-block');
+      const cs = getComputedStyle(block);
+      const r = (b) => ({t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right), h: Math.round(b.height), w: Math.round(b.width)});
+      const lat = q('#f-lat'), lng = q('#f-lng'), geo = q('#geo-btn');
+      const clear = document.querySelector('#geo-clear');
+      const cr = clear ? clear.getBoundingClientRect() : null;
+      return { display: cs.display, gap: cs.gap, align: cs.alignItems,
+               lat: r(lat), lng: r(lng), geo: r(geo), blockR: Math.round(block.getBoundingClientRect().right),
+               clearHidden: clear ? clear.hidden : null, clear: cr ? r(cr) : null,
+               geoText: document.querySelector('#geo-btn').textContent.trim(),
+               geoAria: document.querySelector('#geo-btn').getAttribute('aria-label') };
+    }""")
+    R.check('[numeric] 데스크톱 1440 좌표 1줄 — .coords-block grid(1fr 1fr auto · gap 8px · align-items stretch)',
+            cg['display'] == 'grid' and cg['gap'] == '8px' and cg['align'] == 'stretch',
+            f"{cg['display']} {cg['gap']} {cg['align']}")
+    R.check('[numeric] [위도][경도][현재 위치] 같은 줄 · lat < lng < geo · 간격 8px · geo 오른쪽 끝 = 컬럼 끝',
+            abs(cg['lat']['t'] - cg['lng']['t']) <= 1 and abs(cg['lat']['t'] - cg['geo']['t']) <= 1
+            and cg['lat']['l'] < cg['lng']['l'] < cg['geo']['l']
+            and cg['lng']['l'] - cg['lat']['r'] == 8 and cg['geo']['l'] - cg['lng']['r'] == 8
+            and abs(cg['geo']['r'] - cg['blockR']) <= 1,
+            str(cg))
+    R.check('[numeric] 현재 위치 버튼 높이 == 인풋 높이(44px) · 라벨 "현재 위치"(aria-label 현재 위치 가져오기)',
+            cg['geo']['h'] == cg['lat']['h'] == cg['lng']['h'] == 44 and cg['geoText'] == '현재 위치'
+            and cg['geoAria'] == '현재 위치 가져오기',
+            f"geo {cg['geo']['h']} lat {cg['lat']['h']} text {cg['geoText']!r}")
+    R.check('[numeric] 좌표 입력 후 좌표 지우기 버튼 표시 · 다음 줄 왼쪽 정렬(1줄 유지)',
+            cg['clearHidden'] is False and cg['clear'] is not None
+            and cg['clear']['t'] >= cg['lat']['b'] + 6 and abs(cg['clear']['l'] - cg['lat']['l']) <= 1,
+            str(cg['clear']))
+    check_no_overflow(R, page, '1440 숫자 입력')
+
+    # 스크린샷: 좌표 1줄 · 인라인 범위 안내가 보이도록 
+    type_field('#f-length', '301')
+    page.click('#f-spot')
+    page.evaluate("""() => { const el = document.querySelector('.coords-block'); const r = el.getBoundingClientRect();
+      window.scrollTo({ top: Math.max(0, window.scrollY + r.top - 300), behavior: 'instant' }); }""")
+    time.sleep(0.2)
+    page.screenshot(path=str(EXTRAS / 'desktop-numeric-fix-local.png'))
+    shot = png_info(EXTRAS / 'desktop-numeric-fix-local.png')
+    R.check('[numeric] 스크린샷 desktop-numeric-fix-local.png (1440×900 · 좌표 1줄 · 체장 범위 안내)',
+            shot and shot.get('w') == 1440 and shot.get('h') == 900, str(shot))
+
+    # 6) 범위 초과 제출 차단 → 정제값으로 실제 등록 완료 · 서버 저장값 검증
+    before_count = len(requests.get(f'{base}/api/catches?limit=50', cookies=cookies, timeout=15).json().get('items', []))
+    page.locator('#species-results .species-result').first.click()
+    page.click('#catch-submit')
+    R.check('[numeric] 범위 초과(체장 301) 제출 차단 → #form-error 안내 · 기록 미생성',
+            wait_until(lambda: page.is_visible('#form-error') and '300' in page.inner_text('#form-error'), 4)
+            and '체장은 0보다 크고 300cm' in page.inner_text('#form-error')
+            and len(requests.get(f'{base}/api/catches?limit=50', cookies=cookies, timeout=15).json().get('items', [])) == before_count,
+            page.inner_text('#form-error') if page.is_visible('#form-error') else 'no error')
+    type_field('#f-length', '32.567')
+    type_field('#f-weight', '0.859')
+    type_field('#f-lat', '-37.1234567')
+    type_field('#f-lng', '126.9876543')
+    vals = (page.input_value('#f-length'), page.input_value('#f-weight'), page.input_value('#f-lat'), page.input_value('#f-lng'))
+    R.check('[numeric] 제출 직전 정제값 — 32.5 · 0.85 · -37.123456 · 126.987654',
+            vals == ('32.5', '0.85', '-37.123456', '126.987654'), str(vals))
+    page.click('#catch-submit')
+    page.wait_for_selector('#modal-root .result-modal', timeout=10000)
+    items = requests.get(f'{base}/api/catches?limit=50', cookies=cookies, timeout=15).json().get('items', [])
+    saved = items[0] if items else {}
+    R.check('[numeric] 정제된 값으로 실제 등록 완료 → 서버 저장 length 32.5 · weight 0.85 · lat -37.123456 · lng 126.987654',
+            len(items) == before_count + 1 and saved.get('length_cm') == 32.5 and saved.get('weight_kg') == 0.85
+            and abs(float(saved.get('lat') or 0) - (-37.123456)) < 1e-9 and abs(float(saved.get('lng') or 0) - 126.987654) < 1e-9,
+            str({k: saved.get(k) for k in ('length_cm', 'weight_kg', 'lat', 'lng')}))
+    page.click('#modal-root [data-result="records"]')
+    wait_until(lambda: page.locator('#modal-root .modal-card').count() == 0, 4)
+    R.check('[numeric] 등록 완료 후 결과 모달 → 기록 보기로 이동', page.url.endswith('#/records'))
+
+    # 7) 초대 코드 입력 모달 — 영문 대문자·숫자 6자만 허용
+    page.goto(base + '/#/raids', wait_until='networkidle')
+    page.wait_for_selector('#raid-join-btn', timeout=8000)
+    page.click('#raid-join-btn')
+    page.wait_for_selector('#raid-join-modal', timeout=5000)
+
+    def clear_code():
+        page.click('#raid-join-code')
+        page.evaluate("() => { const el = document.querySelector('#raid-join-code'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }")
+
+    clear_code(); page.click('#raid-join-code'); page.keyboard.type('k7-m3 p9가나', delay=8)
+    typed_code = page.input_value('#raid-join-code')
+    clear_code()
+    page.evaluate("t => navigator.clipboard.writeText(t)", 'ab12-cd가나!!')
+    page.click('#raid-join-code'); page.keyboard.press('Control+V'); time.sleep(0.08)
+    pasted_code = page.input_value('#raid-join-code')
+    clear_code(); page.click('#raid-join-code'); page.keyboard.type('한글', delay=8)
+    korean_code = page.input_value('#raid-join-code')
+    R.check('[numeric] 초대 코드 입력 — 영문 대문자·숫자 6자만 (타이핑 k7-m3 p9가나 → K7M3P9 · 붙여넣기 ab12-cd가나!! → AB12CD · 한글 → "")',
+            typed_code == 'K7M3P9' and pasted_code == 'AB12CD' and korean_code == '',
+            f'{typed_code!r} {pasted_code!r} {korean_code!r}')
+    page.click('#raid-join-cancel')
+    R.check('[numeric] 데스크톱 콘솔 오류 0건 · pageerror 0건',
+            len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
+    ctx.close()
+
+    # 8) 모바일 390 (<520px) — 기존 2행 유지(위도·경도 같은 줄 · 현재 위치 버튼 아래 줄)
+    mctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                               locale='ko-KR', timezone_id='Asia/Seoul')
+    mctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    mp = mctx.new_page()
+    mstore = {'console': [], 'pageerrors': []}
+    attach_listeners(mp, mstore)
+    mp.goto(base + '/#/add', wait_until='networkidle')
+    mp.wait_for_selector('#catch-form', timeout=12000)
+    mp.wait_for_selector('#species-results .species-result', timeout=10000)
+    mg = mp.evaluate("""() => {
+      const q = (s) => document.querySelector(s).getBoundingClientRect();
+      const r = (b) => ({t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right), h: Math.round(b.height), w: Math.round(b.width)});
+      return { display: getComputedStyle(document.querySelector('.coords-block')).display,
+               lat: r(q('#f-lat')), lng: r(q('#f-lng')), geo: r(q('#geo-btn')) };
+    }""")
+    R.check('[numeric] 모바일 390(<520px) 2행 유지 — 위도·경도 같은 줄 · 현재 위치 버튼 아래 줄 · flex column',
+            mg['display'] == 'flex' and mg['lat']['t'] == mg['lng']['t'] and mg['lat']['l'] < mg['lng']['l']
+            and mg['geo']['t'] > mg['lat']['b'], str(mg))
+    mp.click('#f-length'); mp.keyboard.type('dsv가나다1e5', delay=8)
+    R.check('[numeric] 모바일 390 타이핑 검증 — #f-length "dsv가나다1e5" → "15" · 콘솔 오류 0건',
+            mp.input_value('#f-length') == '15' and len(mstore['console']) == 0 and len(mstore['pageerrors']) == 0,
+            f'{mp.input_value("#f-length")!r}')
+    mctx.close()
+
+
+def run_ai_toggle_check(R, browser, base, mock):
+    print('\n═══ AI 자동 판별 토글 · 다시 판별 제외 목록 점검 ═══')
+    ts = int(time.time()) % 100000
+    uname = f'qa_ait_{ts}'
+    cookie = api_cookie(base, uname, 'aitpass12', '토글검증')
+
+    ctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                              locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    # /api/identify 에 실제로 실린 FormData 필드를 관찰하기 위한 fetch 래퍼 (파일은 이름만 기록)
+    page.add_init_script("""(() => {
+      window.__identifyPosts = [];
+      const orig = window.fetch;
+      window.fetch = function (input, init) {
+        try {
+          const url = typeof input === 'string' ? input : (input && input.url) || '';
+          if (url.includes('/api/identify') && init && init.body instanceof FormData) {
+            const obj = {};
+            for (const [k, v] of init.body.entries()) obj[k] = typeof v === 'string' ? v : '[file]';
+            window.__identifyPosts.push(obj);
+          }
+        } catch (e) { /* ignore */ }
+        return orig.apply(this, arguments);
+      };
+    })();""")
+    identify_reqs = []
+
+    def on_identify_req(req):
+        if '/api/identify' not in req.url or req.method != 'POST':
+            return
+        try:
+            buf = req.post_data_buffer
+            post = buf.decode('utf-8', 'ignore') if buf else (req.post_data or '')
+        except Exception:
+            post = req.post_data or ''
+        identify_reqs.append({'url': req.url, 'post': post})
+
+    page.on('request', on_identify_req)
+    mock.mode = 'ok'
+    page.goto(base + '/#/add', wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=12000)
+    page.wait_for_selector('#species-results .species-result', timeout=10000)
+
+    # 1) 토글 기본 ON · AI 카드 헤더 우측 · 라벨 '자동 판별'
+    R.check('[ai-toggle] AI 카드 헤더 우측 커스텀 토글 스위치(자동 판별) — 기본 ON · aria-checked true',
+            page.locator('.ai-card-wrap .add-card-head #ai-auto-toggle').count() == 1
+            and page.is_checked('#ai-auto-toggle')
+            and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'true'
+            and '자동 판별' in page.inner_text('.ai-card-wrap .add-card-head')
+            and page.evaluate("() => localStorage.getItem('fdx_ai_auto')") in (None, '1'))
+    sw = page.evaluate("""() => { const i = document.querySelector('#ai-auto-toggle'); const t = i.nextElementSibling;
+      const cs = getComputedStyle(i); const tr = t.getBoundingClientRect();
+      return { op: cs.opacity, track: t.className, trW: Math.round(tr.width), trH: Math.round(tr.height),
+               inHeader: !!i.closest('.ai-card-wrap .add-card-head') }; }""")
+    R.check('[ai-toggle] 스위치 — 숨긴 체크박스(opacity 0) + 커스텀 트랙(38×22) · AI 카드 헤더 안',
+            sw['op'] == '0' and 'switch-track' in sw['track'] and sw['trW'] == 38 and sw['trH'] == 22 and sw['inHeader'], str(sw))
+
+    # 2) OFF → localStorage '0' · 새로고침 유지 · 사진 업로드해도 /api/identify 호출 0건 · 수동 버튼만
+    page.click('#ai-auto-toggle')
+    R.check('[ai-toggle] OFF 전환 → localStorage fdx_ai_auto="0" · aria-checked false',
+            not page.is_checked('#ai-auto-toggle') and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'false'
+            and page.evaluate("() => localStorage.getItem('fdx_ai_auto')") == '0')
+    page.reload(wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=12000)
+    R.check('[ai-toggle] 새로고침 후에도 OFF 유지(localStorage)',
+            not page.is_checked('#ai-auto-toggle') and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'false')
+    identify_reqs.clear()
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_exif.jpg'))
+    page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
+    time.sleep(1.3)
+    R.check('[ai-toggle] OFF 상태 사진 업로드 → /api/identify 호출 0건 · EXIF 자동 입력은 정상(위도 37.353472)',
+            len(identify_reqs) == 0 and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056',
+            f'calls={len(identify_reqs)} lat={page.input_value("#f-lat")}')
+    R.check('[ai-toggle] OFF 안내 문구 + AI로 판별하기 버튼만 표시 · 후보·스피너 0건',
+            wait_until(lambda: '자동 판별이 꺼져 있습니다' in page.inner_text('#ai-identify'), 4)
+            and page.locator('#ai-identify .ai-manual-btn').count() == 1
+            and norm(page.inner_text('#ai-identify .ai-manual-btn')) == 'AI로 판별하기'
+            and '직접 선택' in page.inner_text('#ai-identify')
+            and page.locator('#ai-identify .ai-cand').count() == 0
+            and page.locator('#ai-identify .ai-spinner').count() == 0,
+            page.inner_text('#ai-identify')[:160])
+    check_no_overflow(R, page, '390 AI 자동 판별 OFF')
+
+    # 3) 수동 'AI로 판별하기' → 호출 1건 · exclude 없음 · 후보 2개(우럭 88% · 광어 41%)
+    def identify_posts():
+        return page.evaluate("() => window.__identifyPosts || []")
+
+    page.click('#ai-identify .ai-manual-btn')
+    ok_done = wait_until(lambda: page.locator('#ai-identify .ai-card.is-done .ai-cand').count() == 2, 15)
+    posts = identify_posts()
+    R.check('[ai-toggle] AI로 판별하기 클릭 → /api/identify 호출 1건 · exclude_ids 미전송 · 후보 우럭 88% · 광어 41%',
+            ok_done and len(identify_reqs) == 1 and len(posts) == 1 and 'exclude_ids' not in posts[0]
+            and 'exclude_names' not in posts[0]
+            and '우럭' in page.inner_text('#ai-identify') and '88%' in page.inner_text('#ai-identify')
+            and '광어' in page.inner_text('#ai-identify'),
+            f'calls={len(identify_reqs)} posts={posts} {page.inner_text("#ai-identify")[:120]}')
+    R.check('[ai-toggle] 첫 판별에는 제외한 후보 행 없음', page.locator('#ai-excluded').count() == 0)
+
+    # 4) '다시 판별' → 우럭·광어 누적 제외 · exclude_ids=[2,1] + exclude_names 전송 · 서버 필터로 볼락만
+    mock.mode = 'exclude_retry'
+    page.click('#ai-identify [data-ai-action="retry"]')
+    sent_ok = wait_until(lambda: len(identify_posts()) == 2, 8)
+    posts = identify_posts()
+    p2 = posts[1] if len(posts) > 1 else {}
+    R.check('[ai-toggle] 다시 판별 → 2번째 호출에 exclude_ids=[2,1] · exclude_names(우럭·광어) 전송',
+            sent_ok and p2.get('exclude_ids') == '[2,1]'
+            and json.loads(p2.get('exclude_names') or '[]') == ['우럭', '광어']
+            and 'water' in p2,
+            str(p2))
+    R.check('[ai-toggle] 제외 후보(우럭·광어)는 100% 제거 → 새 후보 볼락 1개만 표시',
+            wait_until(lambda: page.locator('#ai-identify .ai-card.is-done .ai-cand').count() == 1, 15)
+            and norm(page.inner_text('#ai-identify .ai-cand')).startswith('볼락')
+            and '우럭' not in page.inner_text('#ai-identify .ai-cands')
+            and '광어' not in page.inner_text('#ai-identify .ai-cands'),
+            page.inner_text('#ai-identify')[:200])
+    R.check('[ai-toggle] 카드에 작게 "제외한 후보: 우럭 · 광어" + "제외 초기화" 버튼 표시',
+            page.locator('#ai-excluded').count() == 1
+            and '제외한 후보' in page.inner_text('#ai-excluded') and '우럭 · 광어' in page.inner_text('#ai-excluded')
+            and norm(page.inner_text('#ai-excluded [data-ai-action="reset-excluded"]')) == '제외 초기화',
+            page.inner_text('#ai-excluded') if page.locator('#ai-excluded').count() else 'none')
+    check_no_overflow(R, page, '390 AI 제외 표시')
+
+    # 5) 새 사진으로 바꾸면 제외 목록 자동 초기화 (OFF 이므로 자동 판별 없음 · paused)
+    mock.mode = 'ok'
+    identify_reqs.clear()
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_plain.jpg'))
+    R.check('[ai-toggle] 새 사진으로 바꾸면 제외 목록 자동 초기화 — 제외 행 0건 · 후보 0건 · paused 안내 · 호출 0건(자동 판별 OFF)',
+            wait_until(lambda: '자동 판별이 꺼져 있습니다' in page.inner_text('#ai-identify'), 8)
+            and page.locator('#ai-excluded').count() == 0 and page.locator('#ai-identify .ai-cand').count() == 0
+            and len(identify_reqs) == 0,
+            f'calls={len(identify_reqs)} {page.inner_text("#ai-identify")[:120]}')
+
+    # 6) ON 으로 전환 → paused 상태에서 자동으로 판별 시작 · exclude 없음 · 후보 2개 · localStorage '1'
+    page.click('#ai-auto-toggle')
+    posts3 = identify_posts()
+    R.check('[ai-toggle] OFF→ON 전환 → localStorage fdx_ai_auto="1" · 자동으로 /api/identify 호출(exclude 없음) → 후보 우럭·광어 표시',
+            wait_until(lambda: len(identify_posts()) == 3, 10)
+            and page.evaluate("() => localStorage.getItem('fdx_ai_auto')") == '1'
+            and page.is_checked('#ai-auto-toggle')
+            and 'exclude_ids' not in identify_posts()[2] and 'exclude_names' not in identify_posts()[2]
+            and wait_until(lambda: page.locator('#ai-identify .ai-card.is-done .ai-cand').count() == 2, 15)
+            and '우럭' in page.inner_text('#ai-identify .ai-cands'),
+            f'calls={len(identify_reqs)} posts={identify_posts()} {page.inner_text("#ai-identify")[:120]}')
+    page.reload(wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=12000)
+    R.check('[ai-toggle] 새로고침 후 ON 유지(localStorage) — 토글 checked · aria-checked true',
+            page.is_checked('#ai-auto-toggle') and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'true')
+
+    R.check('[ai-toggle] 콘솔 오류 0건 · pageerror 0건',
+            len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
+    ctx.close()
+
+
 def main():
     port = 8789
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -3114,6 +3539,12 @@ def main():
                     run_raid_check(R, browser, base)
                 if want('heicexif'):
                     run_heic_exif_check(R, browser, base)
+                if want('numeric'):
+                    mock.mode = 'ok'
+                    run_numeric_input_check(R, browser, base)
+                if want('aitoggle'):
+                    mock.mode = 'ok'
+                    run_ai_toggle_check(R, browser, base, mock)
             finally:
                 browser.close()
     finally:

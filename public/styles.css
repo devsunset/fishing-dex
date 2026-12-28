@@ -2334,3 +2334,38 @@ img { max-width: 100%; display: block; }
   .raid-invite-card { padding: 20px 16px 16px; }
   .raid-invite-title { font-size: 20px; }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   숫자 입력 정제(체장·무게·위도·경도) — type=text + 인라인 범위 안내 · 2026-12-28i
+   ═══════════════════════════════════════════════════════════════ */
+.add-form #f-length, .add-form #f-weight, .add-form #f-lat, .add-form #f-lng { font-variant-numeric: tabular-nums lining-nums; }
+.add-form .field-grid .field-error { margin-top: 5px; font-size: 11.5px; line-height: 1.4; }
+.add-form .coords-inputs .field { min-width: 0; }
+.add-form .coords-inputs .field-error { margin-top: 4px; font-size: 11px; line-height: 1.4; }
+.add-form .coords-block > #geo-clear { align-self: flex-start; }
+
+/* AI 자동 판별 ON/OFF 토글 · 다시 판별 제외 목록 */
+.add-card-head-right { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+.ai-auto-switch { gap: 7px; min-height: 30px; }
+.ai-auto-label { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.ai-auto-switch .switch-track { width: 38px; height: 22px; }
+.ai-auto-switch .switch-track::after { top: 3px; left: 3px; width: 16px; height: 16px; }
+.ai-auto-switch input:checked + .switch-track { background: var(--sea); }
+.ai-auto-switch input:checked + .switch-track::after { transform: translateX(16px); }
+.ai-auto-switch input:focus-visible + .switch-track { outline: 2px solid var(--sea); outline-offset: 2px; }
+.ai-manual-btn { align-self: flex-start; }
+.ai-excluded { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 9px; border-top: 1px dashed var(--line); }
+.ai-excluded-text { font-size: 12px; color: var(--muted); line-height: 1.4; min-width: 0; }
+.ai-excluded-text b { color: var(--ink-2); font-weight: 700; }
+.ai-excluded-reset { flex: none; min-height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); color: var(--ink-2); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ai-excluded-reset:hover { background: var(--bg); border-color: var(--line-strong); color: var(--ink); }
+
+/* 좌표 1줄(데스크톱 ≥520px): [위도] [경도] [현재 위치] · 모바일 <520px 은 기존 2행 유지 */
+@media (min-width: 520px) {
+  .add-form .coords-block { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: stretch; }
+  .add-form .coords-inputs { grid-column: 1 / 3; grid-row: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .add-form .coords-row { grid-column: 3; grid-row: 1; display: flex; align-items: stretch; }
+  .add-form .btn-geo { min-height: 44px; padding: 0 16px; font-size: 13.5px; white-space: nowrap; }
+  .add-form .coords-block > #geo-clear { grid-column: 1 / -1; justify-self: start; }
+}
+
