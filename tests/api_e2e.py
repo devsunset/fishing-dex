@@ -151,13 +151,13 @@ def run_all(R, B):
     r = anon.get(f'{B}/app.js')
     R.check('app.js 200 (rankings + share card)', r.status_code == 200 and 'renderSilhouette' in r.text
             and 'mountRankings' in r.text and 'buildShareCardCanvas' in r.text)
-    app_js_e = anon.get(f'{B}/app.js?v=20261229c')
+    app_js_e = anon.get(f'{B}/app.js?v=20261229d')
     app_js = app_js_e.text
-    R.check('app.js?v=20261229c 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
+    R.check('app.js?v=20261229d 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
     html_root = anon.get(f'{B}/').text
-    R.check('index.html ?v=20261229c 통일 (styles/app/아이콘/manifest)',
-            all(q in html_root for q in ['/styles.css?v=20261229c', '/app.js?v=20261229c', '/favicon.ico?v=20261229c',
-                                         '/apple-touch-icon.png?v=20261229c', '/manifest.webmanifest?v=20261229c']),
+    R.check('index.html ?v=20261229d 통일 (styles/app/아이콘/manifest)',
+            all(q in html_root for q in ['/styles.css?v=20261229d', '/app.js?v=20261229d', '/favicon.ico?v=20261229d',
+                                         '/apple-touch-icon.png?v=20261229d', '/manifest.webmanifest?v=20261229d']),
             html_root[:120])
     R.check('app.js 회귀: 단일 메모리 읽기(file.arrayBuffer 1회) → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in app_js
@@ -543,8 +543,12 @@ def run_all(R, B):
             str({k: by['hwang-eo'].get(k) for k in ('water_type', 'description', 'aliases')}))
     r_sea_h = s.get(f'{B}/api/species', params={'q': '황어', 'water': 'sea'}).json()['items']
     r_fresh_h = s.get(f'{B}/api/species', params={'q': '황어', 'water': 'fresh'}).json()['items']
-    R.check('황어 = 민물 전용(바다 탭 0건 · 민물 탭 1건) → 화면 교차 검색 안내로 연결', len(r_sea_h) == 0 and len(r_fresh_h) == 1 and r_fresh_h[0]['name_ko'] == '황어',
+    R.check('황어 = 민물 전용 — 수역 조건 엄격 필터(바다 0건 · 민물 1건, 교차 노출 없음)', len(r_sea_h) == 0 and len(r_fresh_h) == 1 and r_fresh_h[0]['name_ko'] == '황어',
             f'{len(r_sea_h)}/{len(r_fresh_h)}')
+    r_fresh_s = s.get(f'{B}/api/species', params={'q': '쏠종개', 'water': 'fresh'}).json()['items']
+    r_sea_s = s.get(f'{B}/api/species', params={'q': '쏠종개', 'water': 'sea'}).json()['items']
+    R.check('쏠종개 = 바다 전용 — 수역 조건 엄격 필터(민물 0건 · 바다 1건)', len(r_fresh_s) == 0 and len(r_sea_s) == 1 and r_sea_s[0]['name_ko'] == '쏠종개',
+            f'{len(r_fresh_s)}/{len(r_sea_s)}')
     r_ssol = s.get(f'{B}/api/species', params={'q': '씉종개'}).json()['items']
     R.check('"씉종개" 검색 → 쏠종개 최상단 HIT (바다)', r_ssol and r_ssol[0]['name_ko'] == '쏠종개' and r_ssol[0]['water_type'] == 'sea', str(r_ssol[:2]))
     # ── 2-3. 0009 추가: 낚시카페·유료터·생활·선상·갯바위 대표 어종 21종 + 이명 보강 + 회유성 설명 ──
@@ -1143,6 +1147,10 @@ def run_all(R, B):
     R.check('bigfish water=fresh → 55.0 잉어', r.json()['top'][0]['value'] == 55.0 and r.json()['top'][0]['detail']['species_name'] == '잉어')
     r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'water': 'sea'})
     R.check('bigfish water=sea → 45.5 광어', r.json()['top'][0]['value'] == 45.5 and r.json()['top'][0]['detail']['species_name'] == '광어', str(r.json()['top']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'species_id': 1, 'water': 'sea'})
+    R.check('bigfish species=광어 + water=sea → AND 일치 45.5 광어', len(r.json()['top']) == 1 and r.json()['top'][0]['value'] == 45.5, str(r.json()['top'])[:160])
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'species_id': 1, 'water': 'fresh'})
+    R.check('bigfish species=광어(바다) + water=fresh → 불일치 0건 (어종 선택 시 수역 필터 무시 금지)', r.json()['top'] == [] and r.json()['me']['rank'] is None, str(r.json())[:160])
 
     r = s.get(f'{B}/api/rankings', params={'type': 'count'})
     R.check('count all → A 7마리', r.json()['top'][0]['value'] == 7 and r.json()['unit'] == '마리', str(r.json()['top']))
@@ -1790,8 +1798,8 @@ def run_raid_checks(R, B):
             and H.get(f'{B}/api/catches/{HC1}').status_code == 200)
 
     # (14) 소스/정적 검증 — 레이드 UI · 커스텀 컨트롤 0건
-    js = requests.get(f'{B}/app.js?v=20261229c').text
-    css = requests.get(f'{B}/styles.css?v=20261229c').text
+    js = requests.get(f'{B}/app.js?v=20261229d').text
+    css = requests.get(f'{B}/styles.css?v=20261229d').text
     html = requests.get(f'{B}/').text
     R.check('raid: 프런트 소스에 레이드 라우트·화면·결과 카드·API 연계 · 상/하단 레이드 단독 메뉴 포함',
             all(k in js for k in ['mountRaids', 'mountRaidDetail', 'mountRaidJoin', 'openRaidCreateModal', 'openRaidJoinModal',
@@ -1803,8 +1811,8 @@ def run_raid_checks(R, B):
             and html.count('data-tab="raids"') == 2 and 'rankSubnav' not in js and '.rank-subnav' not in css)
     R.check('raid: 네이티브 컨트롤 0건 규칙 유지 (<select·datetime-local·date·time·datalist·alert/confirm/prompt)',
             all(p not in (html + '\n' + js) for p in ['<select', 'type="datetime-local"', 'type="date"', 'type="time"', '<datalist', 'alert(', 'confirm(', 'prompt(']))
-    R.check('raid: index.html 캐시 버스팅 ?v=20261229c · 이전 g 잔존 0건',
-            '/app.js?v=20261229c' in html and '/styles.css?v=20261229c' in html and '20261228g' not in html and '20261228h' not in html)
+    R.check('raid: index.html 캐시 버스팅 ?v=20261229d · 이전 g 잔존 0건',
+            '/app.js?v=20261229d' in html and '/styles.css?v=20261229d' in html and '20261228g' not in html and '20261228h' not in html)
 
 
 def run_identify_checks(R, port_a=8792, port_b=8793):
@@ -1843,13 +1851,13 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
 
         # 정적: 스킨 · AI 카드 · 2열 등록 · CSP 해시
         html = requests.get(f'{B}/').text
-        css = requests.get(f'{B}/styles.css?v=20261229c').text
-        js = requests.get(f'{B}/app.js?v=20261229c').text
-        exif_js = requests.get(f'{B}/exif.js?v=20261229c').text
+        css = requests.get(f'{B}/styles.css?v=20261229d').text
+        js = requests.get(f'{B}/app.js?v=20261229d').text
+        exif_js = requests.get(f'{B}/exif.js?v=20261229d').text
         csp = requests.get(f'{B}/').headers.get('content-security-policy', '')
-        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261229c',
+        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261229d',
                 "localStorage.getItem('fdx_theme')" in html and 'id="login-theme-btn"' in html
-                and '/styles.css?v=20261229c' in html and '/app.js?v=20261229c' in html and '20261228g' not in html and '20261228h' not in html)
+                and '/styles.css?v=20261229d' in html and '/app.js?v=20261229d' in html and '20261228g' not in html and '20261228h' not in html)
         R.check('theme: CSP script-src 에 인라인 테마 스크립트 sha256 해시 포함',
                 "script-src 'self' 'sha256-" in csp, csp[:160])
         R.check('theme: CSS 스킨 4종 토큰(light·ivory·dark·ocean 배경/포인트)',
