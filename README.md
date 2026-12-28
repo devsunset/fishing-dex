@@ -62,12 +62,13 @@ fishing-dex/
 │       └── photos/[key].js        # GET(본인 · 공개 대표 PB 사진) · DELETE(본인·미연결만)
 ├── public/                        # 정적 프런트 (빌드 없음)
 │   ├── index.html · styles.css · app.js  # 해시 라우팅 (#/dex, #/add, #/records, #/rankings, #/stats)
-│   ├── exif.js · silhouettes.js · badges.js · favicon.svg · _headers
+│   ├── exif.js · silhouettes.js · badges.js · manifest.webmanifest · _headers
+│   ├── favicon.ico · favicon-16.png · favicon-32.png · apple-touch-icon.png · icons/icon-192.png · icons/icon-512.png
 │   ├── vendor/heic-to.csp.js      # heic-to 1.6.7 CSP 빌드(LGPL-3.0, libheif asm.js) — HEIC 선택 시에만 지연 import
 │   └── fonts/PretendardVariable.woff2
 ├── scripts/build_seed.py · dev.sh
 ├── tests/
-│   ├── _server.py · api_e2e.py (348 checks) · browser_qa.py (299 checks) · make_fixtures.py · fixtures/
+│   ├── _server.py · api_e2e.py (348 checks) · browser_qa.py (366 checks) · make_fixtures.py · fixtures/
 ├── wrangler.toml · .dev.vars.example · .gitignore
 ```
 
@@ -182,11 +183,11 @@ wrangler pages deploy public --project-name fishing-dex --branch main
 python3 tests/api_e2e.py        # 348 PASS / 0 FAIL
 
 # 2) 실브라우저 QA (Playwright Chromium, 1440×900 · 390×660 · 360×620)
-python3 tests/browser_qa.py     # 299 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
+python3 tests/browser_qa.py     # 366 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
 ```
 
 - API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 400일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, **세션 슬라이딩 갱신(신규 400일 쿠키는 재발급 안 함 · 기존 30일 토큰은 `me` 호출 시 400일로 즉시 승격 · 남은 351일/349일 경계 · 없는 사용자/만료/위조 토큰은 갱신 안 함 · 승격 후 로그아웃 `Max-Age=0`)**, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, **업적 뱃지 18종(키·목표·티어·필드, 신규 사용자 0/18, 미인증 401, `newly_earned_badges` — 첫 조과 60cm+사진으로 2종 동시 획득, disposition 미전송 기본 kept, 135종 완주 → 18종 전부 획득·중복 없음, 반복 조회 earned_at 불변, 타인 격리, 랭킹 `badge_count`, 삭제 후 이력 보존·진행률 재계산)**, 로그아웃, 브루트포스 8회→429(IP 기준)
-- 브라우저 QA가 검증하는 것: 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글·**모바일 390×660 로그인 폼 전체+버튼 스크롤 없이 노출**, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달 새 뱃지 획득 쇼케이스·`기록 수정`/`방금 기록 삭제` 링크**, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, **기록 헤어라인 리스트(포획/방생 UI·배지 없음, 모바일 수정/삭제 레드 버튼 ≥44px 노출)**, **통계 KPI 4칸 · 뱃지 진열장 18종(필터 전체/획득/미획득 · 상세 모달 · 전용 SVG 엠블럼)**, **삭제 재계산(기록 카드·드로어 히스토리·결과 모달 삭제 → PB·수집률·통계·랭킹 즉시 반영 + 뱃지 이력 영구 보존·진행률만 현재 DB 기준)**, **랭킹(포디엄·리스트 뱃지 수·골드/실버/브론즈·is-me·내 순위 카드·수역/어종별 대물/기간 필터·비공개 상태)**, 통계, 프로필 모달(대표 뱃지 미리보기·전체 뱃지 보기·닉네임 변경·랭킹 공개 OFF/ON·비밀번호 오류/변경·로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, **모바일 사진 디코드(JPEG·PNG·WebP·빈 MIME JPEG·4000×3000 대형 JPEG·실제 HEIC 변환)·가짜 HEIC 매직바이트 감지·손상 JPEG 진단 메시지·사진 없이 등록·캐시 버스팅(`?v=20261228c`)·`_headers` Cache-Control·새 파비콘/헤더 엠블럼**, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
+- 브라우저 QA가 검증하는 것: 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글·**모바일 390×660 로그인 폼 전체+버튼 스크롤 없이 노출**, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달 새 뱃지 획득 쇼케이스·`기록 수정`/`방금 기록 삭제` 링크**, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, **기록 헤어라인 리스트(포획/방생 UI·배지 없음, 모바일 수정/삭제 레드 버튼 ≥44px 노출)**, **통계 KPI 4칸 · 뱃지 진열장 18종(필터 전체/획득/미획득 · 상세 모달 · 전용 SVG 엠블럼)**, **삭제 재계산(기록 카드·드로어 히스토리·결과 모달 삭제 → PB·수집률·통계·랭킹 즉시 반영 + 뱃지 이력 영구 보존·진행률만 현재 DB 기준)**, **랭킹(포디엄·리스트 뱃지 수·골드/실버/브론즈·is-me·내 순위 카드·수역/어종별 대물/기간 필터·비공개 상태)**, 통계, 프로필 모달(대표 뱃지 미리보기·전체 뱃지 보기·닉네임 변경·랭킹 공개 OFF/ON·비밀번호 오류/변경·로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, **모바일 사진 디코드(JPEG·PNG·WebP·빈 MIME JPEG·4000×3000 대형 JPEG·실제 HEIC 변환)·가짜 HEIC 매직바이트 감지·손상 JPEG 진단 메시지·사진 없이 등록·캐시 버스팅(`?v=20261228d`)·`_headers` Cache-Control·**2번 앱 아이콘(파비콘 6종·manifest·헤더 로고 img)·어종 전체 목록(바다 90/민물 45)·커스텀 드롭다운(`#rec-spot`·검색 가능한 `#rank-species`)·커스텀 날짜·시간 피커·인라인 추천 칩(미끼/포인트/분류)·네이티브 select/datalist/datetime-local 0건**, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
 - 의도한 네트워크 오류(틀린 로그인 401, 비밀번호 변경 401, 중복 어종 409)만 분리 집계하고, 그 외 콘솔 오류·`pageerror`는 0건이어야 통과합니다.
 - 헤드리스 환경에서 Chromium 라이브러리가 필요하면 `LD_LIBRARY_PATH` 를 지정하세요. (예: `/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu`)
 
@@ -194,6 +195,9 @@ python3 tests/browser_qa.py     # 299 PASS / 0 FAIL, 스크린샷 → /workspace
 
 | 파일 | 내용 |
 | --- | --- |
+| `mobile-custom-datetime.png` | 390×660 커스텀 날짜·시간 피커(달력·시/분·지금·취소/적용) |
+| `mobile-add-custom.png` | 390×660 등록 폼 — 바다 90종 전체 목록 + 안내 문구 + 커스텀 날짜 버튼 |
+| `mobile-icon-check.png` | 390×660 라이브 도감 헤더의 2번 앱 아이콘 로고 |
 | `desktop-badges.png` | 1440×900 통계 — KPI 4칸 + 내 뱃지 진열장 18종(획득 1 / 18, 그레이스케일 잠금 + 진행률) |
 | `mobile-badges.png` | 390×660 통계 + 뱃지 진열장 |
 | `mobile-dex-sea.png` | 390×660 도감 (하단 5탭) |
@@ -214,5 +218,5 @@ python3 tests/browser_qa.py     # 299 PASS / 0 FAIL, 스크린샷 → /workspace
 - 랭킹은 `show_in_ranking=1` 사용자의 표시 이름과 집계 수치만 공개하며, 아이디(`username`)·좌표·포인트명·메모·비밀번호는 반환하지 않습니다. 포인트명은 랭킹 응답에 포함하지 않았습니다(옵션 미사용).
 - 타인의 사진은 랭킹 공개 사용자의 해당 어종 PB 사진만 볼 수 있습니다(비공개 전환 시 즉시 403). 사진 응답은 `Cache-Control: private`.
 - `_headers` 로 CSP(`default-src 'self'`, `script-src 'self'` — `unsafe-eval` 없음 · HEIC 변환 워커용 `worker-src 'self' blob:`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin` 을 설정합니다. 외부 지도 링크는 새 탭(`rel="noopener noreferrer"`)으로 엽니다.
-- 정적 자산 캐시: HTML(`/`·`/*.html`)은 `no-cache`, CSS/JS/파비콘/HEIC 변환기는 `public, max-age=0, must-revalidate`, 폰트만 1년 immutable. `index.html` 은 `styles.css?v=`, `app.js?v=`, `favicon.svg?v=` 쿼리 스트링으로 배포 즉시 새 자산을 받습니다.
+- 정적 자산 캐시: HTML(`/`·`/*.html`)은 `no-cache`, CSS/JS/파비콘/아이콘/manifest/HEIC 변환기는 `public, max-age=0, must-revalidate`, 폰트만 1년 immutable. `index.html` 은 `styles.css?v=`, `app.js?v=`, 파비콘·아이콘·manifest `?v=` 쿼리 스트링으로 배포 즉시 새 자산을 받습니다.
 - 금어기·금지체장은 **참고용**입니다. 법적 판단은 지자체·해양수산부 최신 고시를 확인하세요.

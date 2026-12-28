@@ -1,7 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261228c';
-import { readExifFromFile } from './exif.js?v=20261228c';
-import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228c';
+import { renderSilhouette } from './silhouettes.js?v=20261228d';
+import { readExifFromFile } from './exif.js?v=20261228d';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228d';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -955,8 +955,6 @@ function updateDexView() {
   view.classList.toggle('accent-sea', water === 'sea');
   view.classList.toggle('accent-fresh', water === 'fresh');
 
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', water === 'fresh' ? '#1B6148' : '#0B5A7A');
-
   const sum = state.summary || { sea: { total: 90, caught: 0 }, fresh: { total: 45, caught: 0 } };
   const cur = sum[water] || { total: 0, caught: 0 };
 
@@ -1212,6 +1210,504 @@ function renderDrawer(sp) {
   });
 }
 
+/* ───────────────────────── 커스텀 드롭다운 (네이티브 select 대체) ───────────────────────── */
+
+let activeDropdownCloser = null;
+function closeActiveDropdown() {
+  if (activeDropdownCloser) {
+    const fn = activeDropdownCloser;
+    activeDropdownCloser = null;
+    try { fn(); } catch { /* ignore */ }
+  }
+}
+
+function createDropdown(cfg) {
+  const {
+    root, trigger, pop, list, labelEl = null, searchInput = null, countEl = null,
+    render, getValue, label, onSelect, minWidth = 220, maxHeight = 340,
+  } = cfg;
+  let isOpen = false;
+  let docPointer = null;
+  let docKey = null;
+
+  function refreshLabel() {
+    if (!labelEl) return;
+    const text = label(getValue());
+    labelEl.textContent = text;
+    trigger.title = text;
+  }
+
+  function visibleOptions() {
+    return Array.from(list.querySelectorAll('.cdrop-option'));
+  }
+
+  function scrollOptionIntoList(el) {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const lr = list.getBoundingClientRect();
+    if (r.top < lr.top + 4) list.scrollTop -= (lr.top + 4 - r.top);
+    else if (r.bottom > lr.bottom - 4) list.scrollTop += (r.bottom - (lr.bottom - 4));
+  }
+
+  function paint(query = '') {
+    const out = render(query, getValue());
+    list.innerHTML = out.html;
+    if (countEl) {
+      countEl.textContent = out.countText || '';
+      countEl.hidden = !out.countText;
+    }
+    const sel = list.querySelector('.cdrop-option[aria-selected="true"]') || list.querySelector('.cdrop-option');
+    scrollOptionIntoList(sel);
+  }
+
+  function position() {
+    const r = trigger.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 12;
+    const gap = 6;
+    const width = Math.min(vw - margin * 2, Math.max(r.width, minWidth));
+    const left = Math.min(Math.max(margin, r.left), Math.max(margin, vw - width - margin));
+    const below = vh - r.bottom - gap - margin;
+    const above = r.top - gap - margin;
+    const openUp = below < Math.min(220, maxHeight) && above > below;
+    pop.style.width = `${width}px`;
+    pop.style.left = `${left}px`;
+    if (openUp) {
+      pop.style.top = 'auto';
+      pop.style.bottom = `${vh - r.top + gap}px`;
+      pop.style.maxHeight = `${Math.max(140, Math.min(maxHeight, above))}px`;
+    } else {
+      pop.style.bottom = 'auto';
+      pop.style.top = `${r.bottom + gap}px`;
+      pop.style.maxHeight = `${Math.max(140, Math.min(maxHeight, below))}px`;
+    }
+  }
+
+  function onDocPointer(e) {
+    if (root.contains(e.target)) return;
+    close(false);
+  }
+  function onDocKey(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close(true);
+    }
+  }
+  function onResize() { if (isOpen) position(); }
+  function onScroll(e) {
+    if (!isOpen) return;
+    if (e.target && e.target !== document && pop.contains(e.target)) return;
+    position();
+  }
+
+  function open() {
+    if (isOpen) return;
+    closeActiveDropdown();
+    isOpen = true;
+    activeDropdownCloser = closer;
+    if (searchInput) searchInput.value = '';
+    paint('');
+    trigger.setAttribute('aria-expanded', 'true');
+    pop.hidden = false;
+    position();
+    requestAnimationFrame(() => {
+      if (!isOpen) return;
+      if (searchInput) {
+        searchInput.focus({ preventScroll: true });
+      } else {
+        const sel = list.querySelector('.cdrop-option[aria-selected="true"]') || list.querySelector('.cdrop-option');
+        if (sel) sel.focus({ preventScroll: true });
+      }
+    });
+    docPointer = onDocPointer;
+    docKey = onDocKey;
+    document.addEventListener('pointerdown', docPointer, true);
+    document.addEventListener('keydown', docKey, true);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
+  }
+
+  function close(focusTrigger = false) {
+    if (!isOpen) return;
+    const hadFocus = pop.contains(document.activeElement);
+    isOpen = false;
+    if (activeDropdownCloser === closer) activeDropdownCloser = null;
+    pop.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (docPointer) document.removeEventListener('pointerdown', docPointer, true);
+    if (docKey) document.removeEventListener('keydown', docKey, true);
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('scroll', onScroll, true);
+    docPointer = null;
+    docKey = null;
+    if (focusTrigger || hadFocus) trigger.focus({ preventScroll: true });
+  }
+  const closer = () => { if (isOpen) close(false); };
+
+  trigger.addEventListener('click', () => { if (isOpen) close(true); else open(); });
+  trigger.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen) open();
+      else if (!searchInput) {
+        const opts = visibleOptions();
+        if (opts.length) opts[e.key === 'ArrowDown' ? 0 : opts.length - 1].focus();
+      }
+    }
+  });
+  list.addEventListener('click', (e) => {
+    const btn = e.target.closest('.cdrop-option');
+    if (!btn) return;
+    const value = btn.dataset.value;
+    close(false);
+    onSelect(value);
+    refreshLabel();
+  });
+  list.addEventListener('keydown', (e) => {
+    const opts = visibleOptions();
+    const idx = opts.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (opts.length) opts[Math.min(opts.length - 1, idx + 1)].focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (idx <= 0) {
+        if (searchInput) searchInput.focus();
+        else if (opts.length) opts[opts.length - 1].focus();
+      } else opts[idx - 1].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      if (opts.length) opts[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      if (opts.length) opts[opts.length - 1].focus();
+    } else if (e.key === 'Tab') {
+      close(false);
+    }
+  });
+  if (searchInput) {
+    searchInput.addEventListener('input', () => paint(searchInput.value));
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const first = list.querySelector('.cdrop-option');
+        if (first) first.focus();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const first = list.querySelector('.cdrop-option');
+        if (first) first.click();
+      }
+    });
+  }
+
+  function refresh() {
+    refreshLabel();
+    if (isOpen) paint(searchInput ? searchInput.value : '');
+  }
+
+  refreshLabel();
+  return { open, close: () => close(false), refresh, trigger, pop, list, isOpen: () => isOpen };
+}
+
+/* ───────────────────────── 인라인 추천 칩 (datalist 대체) ───────────────────────── */
+
+let activeInlineSuggestCloser = null;
+
+function attachInlineSuggest({ input, panel, getItems }) {
+  if (!input || !panel) return { refresh() {}, close() {} };
+  const wrapper = input.closest('.suggest-field') || input.parentElement;
+  let isOpen = false;
+  let applying = false;
+  let skipFocusOpen = false;
+  let docPointer = null;
+  let docKey = null;
+
+  function onDocPointer(e) {
+    if (wrapper.contains(e.target)) return;
+    close(false);
+  }
+  function onDocKey(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close(true);
+    }
+  }
+
+  function close(restoreFocus = false) {
+    if (!isOpen) return;
+    isOpen = false;
+    if (activeInlineSuggestCloser === closer) activeInlineSuggestCloser = null;
+    panel.hidden = true;
+    panel.innerHTML = '';
+    if (docPointer) document.removeEventListener('pointerdown', docPointer, true);
+    if (docKey) document.removeEventListener('keydown', docKey, true);
+    docPointer = null;
+    docKey = null;
+    if (restoreFocus) {
+      skipFocusOpen = true;
+      input.focus({ preventScroll: true });
+      skipFocusOpen = false;
+    }
+  }
+  const closer = () => { if (isOpen) close(false); };
+
+  function paint() {
+    if (!input.isConnected) { close(false); return; }
+    const q = compact(input.value);
+    let items = Array.from(new Set((getItems() || []).filter((v) => typeof v === 'string' && v.trim())));
+    if (q) items = items.filter((v) => compact(v).includes(q));
+    if (!items.length) {
+      if (!q) { close(false); return; }
+      panel.innerHTML = '<span class="inline-suggest-empty">추천할 항목이 없습니다. 입력한 값은 그대로 유지됩니다.</span>';
+    } else {
+      panel.innerHTML = items.map((v) => `<button type="button" class="isuggest-chip" role="option" data-value="${esc(v)}">${esc(v)}</button>`).join('');
+    }
+    if (!isOpen) {
+      if (activeInlineSuggestCloser && activeInlineSuggestCloser !== closer) activeInlineSuggestCloser();
+      isOpen = true;
+      activeInlineSuggestCloser = closer;
+      panel.hidden = false;
+      docPointer = onDocPointer;
+      docKey = onDocKey;
+      document.addEventListener('pointerdown', docPointer, true);
+      document.addEventListener('keydown', docKey, true);
+    }
+  }
+
+  input.addEventListener('focus', () => { if (!skipFocusOpen) paint(); });
+  input.addEventListener('click', () => paint());
+  input.addEventListener('input', () => { if (!applying) paint(); });
+  wrapper.addEventListener('focusout', (e) => {
+    if (!wrapper.contains(e.relatedTarget)) close(false);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isOpen) paint();
+      const first = panel.querySelector('.isuggest-chip');
+      if (first) first.focus();
+    } else if (e.key === 'Tab') {
+      close(false);
+    }
+  });
+  panel.addEventListener('click', (e) => {
+    const chip = e.target.closest('.isuggest-chip');
+    if (!chip) return;
+    applying = true;
+    input.value = chip.dataset.value || '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    applying = false;
+    close(true);
+  });
+  panel.addEventListener('keydown', (e) => {
+    const chips = Array.from(panel.querySelectorAll('.isuggest-chip'));
+    const idx = chips.indexOf(document.activeElement);
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (chips.length) chips[Math.min(chips.length - 1, idx + 1)].focus();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (idx <= 0) input.focus();
+      else chips[idx - 1].focus();
+    } else if (e.key === 'Tab') {
+      close(false);
+    }
+  });
+
+  return { refresh() { if (isOpen) paint(); }, close: () => close(false), open: () => paint() };
+}
+
+/* ───────────────────────── 커스텀 날짜·시간 피커 (datetime-local 대체) ───────────────────────── */
+
+const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
+const pad2 = (n) => String(n).padStart(2, '0');
+const CAUGHT_AT_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+function parseCaughtAt(v) {
+  const m = CAUGHT_AT_RE.exec(String(v || ''));
+  if (m) return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]), hh: Number(m[4]), mm: Number(m[5]) };
+  const now = new Date();
+  return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate(), hh: now.getHours(), mm: now.getMinutes() };
+}
+function formatCaughtAtValue({ y, m, d, hh, mm }) {
+  return `${y}-${pad2(m)}-${pad2(d)}T${pad2(hh)}:${pad2(mm)}`;
+}
+function formatCaughtAtDisplay(v) {
+  const m = CAUGHT_AT_RE.exec(String(v || ''));
+  if (!m) return '날짜 · 시간 선택';
+  const dow = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay();
+  return `${m[1]}.${m[2]}.${m[3]} (${WEEKDAYS_KO[dow]}) ${m[4]}:${m[5]}`;
+}
+function updateCaughtAtDisplay() {
+  const form = state.form;
+  const btn = $('#f-caught-at');
+  if (!form || !btn) return;
+  const val = CAUGHT_AT_RE.test(String(form.caughtAt || '')) ? String(form.caughtAt).slice(0, 16) : '';
+  btn.dataset.value = val;
+  const lbl = $('#f-caught-at-label-text', btn) || btn.querySelector('.cdrop-label');
+  const text = val ? formatCaughtAtDisplay(val) : '날짜 · 시간 선택';
+  if (lbl) lbl.textContent = text;
+  btn.title = text;
+}
+
+function openDateTimePicker({ initial = '', onApply = null } = {}) {
+  const root = $('#modal-root');
+  if (!root) return;
+  const base = parseCaughtAt(initial || nowLocalDatetime());
+  const sel = { ...base };
+  let viewY = sel.y;
+  let viewM = sel.m;
+  const now = new Date();
+  const today = { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
+
+  root.innerHTML = `
+    <div class="modal-card dt-modal" id="dt-modal" role="dialog" aria-modal="true" aria-label="날짜 · 시간 선택">
+      <div class="dt-head">
+        <h2 class="dt-title">날짜 · 시간</h2>
+        <button type="button" class="dt-close" id="dt-close" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
+      </div>
+      <div class="dt-summary-row">
+        <strong class="dt-summary num" id="dt-summary"></strong>
+        <button type="button" class="dt-now" id="dt-now">지금</button>
+      </div>
+      <div class="dt-month-nav">
+        <button type="button" class="dt-nav" id="dt-prev" aria-label="이전 달"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <strong class="dt-month-label num" id="dt-month-label"></strong>
+        <button type="button" class="dt-nav" id="dt-next" aria-label="다음 달"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      </div>
+      <div class="dt-weekdays" aria-hidden="true">
+        ${WEEKDAYS_KO.map((w, i) => `<span class="dt-weekday num ${i === 0 ? 'is-sun' : i === 6 ? 'is-sat' : ''}">${w}</span>`).join('')}
+      </div>
+      <div class="dt-grid" id="dt-grid" role="grid" aria-label="날짜 선택"></div>
+      <div class="dt-time">
+        <div class="dt-time-labels"><span>시</span><span>분</span></div>
+        <div class="dt-time-cols">
+          <div class="dt-time-list" id="dt-hours" role="listbox" aria-label="시간 선택">
+            ${Array.from({ length: 24 }, (_, h) => `<button type="button" class="dt-time-opt dt-hour" role="option" data-hour="${pad2(h)}" aria-selected="false">${pad2(h)}시</button>`).join('')}
+          </div>
+          <div class="dt-time-list" id="dt-minutes" role="listbox" aria-label="분 선택">
+            ${Array.from({ length: 60 }, (_, mi) => `<button type="button" class="dt-time-opt dt-minute" role="option" data-min="${pad2(mi)}" aria-selected="false">${pad2(mi)}분</button>`).join('')}
+          </div>
+        </div>
+      </div>
+      <div class="dt-actions">
+        <button type="button" class="btn btn-quiet" id="dt-cancel">취소</button>
+        <button type="button" class="btn btn-primary" id="dt-apply">적용</button>
+      </div>
+    </div>`;
+  root.hidden = false;
+  document.body.classList.add('no-scroll');
+  state.closeModalFn = closeModal;
+
+  const grid = $('#dt-grid', root);
+  const summary = $('#dt-summary', root);
+  const monthLabel = $('#dt-month-label', root);
+  const hoursEl = $('#dt-hours', root);
+  const minutesEl = $('#dt-minutes', root);
+
+  function syncSummary() { summary.textContent = formatCaughtAtDisplay(formatCaughtAtValue(sel)); }
+
+  function scrollIntoList(container, el) {
+    if (!container || !el) return;
+    const r = el.getBoundingClientRect();
+    const cr = container.getBoundingClientRect();
+    if (r.top < cr.top) container.scrollTop -= (cr.top - r.top) + 4;
+    else if (r.bottom > cr.bottom) container.scrollTop += (r.bottom - cr.bottom) + 4;
+  }
+
+  function renderCalendar() {
+    monthLabel.textContent = `${viewY}년 ${viewM}월`;
+    const firstDay = new Date(viewY, viewM - 1, 1).getDay();
+    const daysInMonth = new Date(viewY, viewM, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < firstDay; i++) cells.push('<span class="dt-cell" aria-hidden="true"></span>');
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dow = new Date(viewY, viewM - 1, d).getDay();
+      const isSel = sel.y === viewY && sel.m === viewM && sel.d === d;
+      const isToday = today.y === viewY && today.m === viewM && today.d === d;
+      const cls = ['dt-day', dow === 0 ? 'is-sun' : dow === 6 ? 'is-sat' : '', isSel ? 'is-selected' : '', isToday ? 'is-today' : ''].filter(Boolean).join(' ');
+      cells.push(`<span class="dt-cell"><button type="button" class="${cls}" data-day="${d}" data-date="${viewY}-${pad2(viewM)}-${pad2(d)}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="${viewY}년 ${viewM}월 ${d}일">${d}</button></span>`);
+    }
+    while (cells.length % 7 !== 0) cells.push('<span class="dt-cell" aria-hidden="true"></span>');
+    grid.innerHTML = cells.join('');
+  }
+
+  function syncTime() {
+    $$('.dt-hour', root).forEach((b) => b.setAttribute('aria-selected', Number(b.dataset.hour) === sel.hh ? 'true' : 'false'));
+    $$('.dt-minute', root).forEach((b) => b.setAttribute('aria-selected', Number(b.dataset.min) === sel.mm ? 'true' : 'false'));
+  }
+  function scrollSelectedTime() {
+    scrollIntoList(hoursEl, $(`.dt-hour[data-hour="${pad2(sel.hh)}"]`, root));
+    scrollIntoList(minutesEl, $(`.dt-minute[data-min="${pad2(sel.mm)}"]`, root));
+  }
+  function paintAll() { renderCalendar(); syncTime(); syncSummary(); }
+
+  grid.addEventListener('click', (e) => {
+    const btn = e.target.closest('.dt-day');
+    if (!btn) return;
+    sel.y = viewY;
+    sel.m = viewM;
+    sel.d = Number(btn.dataset.day);
+    renderCalendar();
+    syncSummary();
+  });
+  hoursEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.dt-hour');
+    if (!btn) return;
+    sel.hh = Number(btn.dataset.hour);
+    syncTime();
+    syncSummary();
+  });
+  minutesEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.dt-minute');
+    if (!btn) return;
+    sel.mm = Number(btn.dataset.min);
+    syncTime();
+    syncSummary();
+  });
+  $('#dt-prev', root).addEventListener('click', () => {
+    viewM -= 1;
+    if (viewM < 1) { viewM = 12; viewY -= 1; }
+    renderCalendar();
+  });
+  $('#dt-next', root).addEventListener('click', () => {
+    viewM += 1;
+    if (viewM > 12) { viewM = 1; viewY += 1; }
+    renderCalendar();
+  });
+  $('#dt-now', root).addEventListener('click', () => {
+    const n = new Date();
+    sel.y = n.getFullYear();
+    sel.m = n.getMonth() + 1;
+    sel.d = n.getDate();
+    sel.hh = n.getHours();
+    sel.mm = n.getMinutes();
+    viewY = sel.y;
+    viewM = sel.m;
+    paintAll();
+    scrollSelectedTime();
+  });
+  const cancel = () => closeModal();
+  $('#dt-close', root).addEventListener('click', cancel);
+  $('#dt-cancel', root).addEventListener('click', cancel);
+  root.onclick = (e) => { if (e.target === root) cancel(); };
+  $('#dt-apply', root).addEventListener('click', () => {
+    const val = formatCaughtAtValue(sel);
+    closeModal();
+    if (onApply) onApply(val);
+  });
+
+  paintAll();
+  requestAnimationFrame(() => scrollSelectedTime());
+  setTimeout(() => {
+    const cur = grid.querySelector('.dt-day.is-selected');
+    if (cur) cur.focus({ preventScroll: true });
+  }, 30);
+}
+
 /* ───────────────────────── 조과 등록 폼 ───────────────────────── */
 
 function newFormState({ species = null, water = null, editId = null } = {}) {
@@ -1318,6 +1814,8 @@ function renderSelectedSpecies() {
     <button type="button" class="ss-change" id="species-change-btn">변경</button>`;
   if (searchBox) searchBox.hidden = true;
   if (results) { results.innerHTML = ''; results.hidden = true; }
+  const hintEl = $('#species-results-hint', view);
+  if (hintEl) hintEl.hidden = true;
   if (addBtn) addBtn.hidden = true;
   $('#species-change-btn', sel).addEventListener('click', () => {
     form.species = null;
@@ -1333,13 +1831,25 @@ function renderSelectedSpecies() {
 function renderFormSpeciesResults() {
   const form = state.form;
   const ul = $('#species-results');
+  const hint = $('#species-results-hint');
   if (!form || !ul) return;
-  if (form.species) { ul.innerHTML = ''; return; }
+  if (form.species) {
+    ul.innerHTML = '';
+    ul.hidden = true;
+    if (hint) hint.hidden = true;
+    return;
+  }
   ul.hidden = false;
   const q = (form.speciesQuery || '').trim();
-  let list = state.species.filter((s) => s.water_type === form.water);
-  if (q) list = list.filter((s) => matchesSpeciesQuery(s, q)).slice(0, 12);
-  else list = list.slice(0, 8);
+  const waterList = state.species.filter((s) => s.water_type === form.water);
+  const list = q ? waterList.filter((s) => matchesSpeciesQuery(s, q)) : waterList;
+  const waterLabel = WATER_LABEL[form.water];
+  if (hint) {
+    hint.hidden = false;
+    hint.textContent = q
+      ? `검색 결과 ${list.length}종 · ${waterLabel} 전체 ${waterList.length}종`
+      : `${waterLabel} ${waterList.length}종 전체 · 스크롤하거나 검색하세요`;
+  }
 
   if (!list.length) {
     ul.innerHTML = `<li class="species-results-empty">‘${esc(q)}’와 맞는 ${WATER_LABEL[form.water]} 어종이 없습니다. 초성(예: ㄱㅇ)이나 다른 이름으로 검색해 보세요.</li>`;
@@ -1399,7 +1909,7 @@ function updateLegalBanner() {
   if (!el || !form) return;
   const sp = form.species;
   if (!sp) { el.hidden = true; el.innerHTML = ''; return; }
-  const dateVal = ($('#f-caught-at') && $('#f-caught-at').value) || form.caughtAt || '';
+  const dateVal = form.caughtAt || '';
   const lenRaw = $('#f-length') ? $('#f-length').value : form.lengthCm;
   const len = lenRaw === '' || lenRaw == null ? null : Number(lenRaw);
   const ev = evaluateLegal(sp, dateVal, len);
@@ -1472,6 +1982,7 @@ function addViewSkeleton() {
           <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
           <input id="species-search" class="input search-input" type="search" placeholder="어종명 검색 (초성 가능 · 예: ㄱㅇ)" autocomplete="off" enterkeyhint="search">
         </div>
+        <p id="species-results-hint" class="species-results-hint" hidden></p>
         <ul id="species-results" class="species-results" role="listbox" aria-label="어종 검색 결과"></ul>
         <button type="button" id="species-add-custom" class="species-add-custom" hidden>찾는 어종이 없나요? <b>새 어종 직접 추가</b></button>
       </div>
@@ -1482,7 +1993,10 @@ function addViewSkeleton() {
     <section class="form-section">
       <div class="field">
         <label class="section-label" for="f-caught-at">날짜 · 시간</label>
-        <input id="f-caught-at" class="input num" type="datetime-local" value="${esc(form.caughtAt)}">
+        <button type="button" id="f-caught-at" class="input cdrop-trigger datetime-trigger num" aria-haspopup="dialog" aria-label="날짜 · 시간 선택">
+          <span class="cdrop-label" id="f-caught-at-label-text"></span>
+          <svg class="cdrop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
       </div>
       <div class="field-grid two">
         <div class="field">
@@ -1499,13 +2013,17 @@ function addViewSkeleton() {
     <section class="form-section">
       <div class="field">
         <label class="section-label" for="f-bait">채비 · 미끼</label>
-        <input id="f-bait" class="input" type="text" maxlength="100" placeholder="예: 생새우, 지그헤드" list="bait-suggestions" autocomplete="off" value="${esc(form.bait)}">
-        <datalist id="bait-suggestions"></datalist>
+        <div class="suggest-field">
+          <input id="f-bait" class="input" type="text" maxlength="100" placeholder="예: 생새우, 지그헤드" autocomplete="off" value="${esc(form.bait)}">
+          <div id="f-bait-suggest" class="inline-suggest" role="listbox" aria-label="미끼·채비 추천" hidden></div>
+        </div>
       </div>
       <div class="field">
         <label class="section-label" for="f-spot">포인트명</label>
-        <input id="f-spot" class="input" type="text" maxlength="80" placeholder="예: 시화방조제, 영흥도 진두항" list="spot-suggestions" autocomplete="off" value="${esc(form.spotName)}">
-        <datalist id="spot-suggestions"></datalist>
+        <div class="suggest-field">
+          <input id="f-spot" class="input" type="text" maxlength="80" placeholder="예: 시화방조제, 영흥도 진두항" autocomplete="off" value="${esc(form.spotName)}">
+          <div id="f-spot-suggest" class="inline-suggest" role="listbox" aria-label="포인트 추천" hidden></div>
+        </div>
       </div>
       <div class="field">
         <span class="section-label">좌표 <span class="optional">선택 · EXIF 또는 현재 위치</span></span>
@@ -1540,35 +2058,55 @@ function renderAddView() {
   view.classList.toggle('accent-fresh', form.water === 'fresh');
   view.innerHTML = `<div class="wrap">${addViewSkeleton()}</div>`;
   bindAddEvents();
+  updateCaughtAtDisplay();
   renderPhotoPreview();
   renderSelectedSpecies();
   renderFormSpeciesResults();
   updateLegalBanner();
   updateGeoButtons();
-  fillFormDatalists();
+  setupFormSuggestions();
   if (form.photoMeta || form.photoExisting) {
     // restore photo status caption after re-render is not needed; keep clean
   }
 }
 
-async function fillFormDatalists() {
-  const baitList = $('#bait-suggestions');
-  const spotList = $('#spot-suggestions');
-  if (baitList) {
-    const baits = new Set();
-    state.species.forEach((s) => {
-      String(s.typical_bait || '').split(/[,·/]/).forEach((b) => { const t = b.trim(); if (t) baits.add(t); });
-    });
-    baitList.innerHTML = [...baits].slice(0, 40).map((b) => `<option value="${esc(b)}"></option>`).join('');
+function baitSuggestions() {
+  const baits = new Set();
+  state.species.forEach((s) => {
+    String(s.typical_bait || '').split(/[,·/]/).forEach((b) => { const t = b.trim(); if (t) baits.add(t); });
+  });
+  return [...baits];
+}
+
+async function ensureCatchSpots() {
+  if (!state.catchSpots.length) {
+    try {
+      const res = await api('/api/catches?limit=1');
+      state.catchSpots = res.spots || [];
+    } catch { /* ignore */ }
   }
-  if (spotList) {
-    if (!state.catchSpots.length) {
-      try {
-        const res = await api('/api/catches?limit=1');
-        state.catchSpots = res.spots || [];
-      } catch { /* ignore */ }
-    }
-    spotList.innerHTML = state.catchSpots.slice(0, 30).map((s) => `<option value="${esc(s)}"></option>`).join('');
+}
+
+function setupFormSuggestions() {
+  const view = $('#view-add');
+  if (!view) return;
+  const baitInput = $('#f-bait', view);
+  const spotInput = $('#f-spot', view);
+  if (baitInput) {
+    view.__baitSuggest = attachInlineSuggest({
+      input: baitInput,
+      panel: $('#f-bait-suggest', view),
+      getItems: baitSuggestions,
+    });
+  }
+  if (spotInput) {
+    const spotSuggest = attachInlineSuggest({
+      input: spotInput,
+      panel: $('#f-spot-suggest', view),
+      getItems: () => state.catchSpots,
+    });
+    view.__spotSuggest = spotSuggest;
+    ensureCatchSpots().then(() => spotSuggest.refresh());
   }
 }
 
@@ -1637,8 +2175,18 @@ function bindAddEvents() {
     });
   });
 
-  // date / length / weight / text fields
-  $('#f-caught-at', view).addEventListener('input', (e) => { form.caughtAt = e.target.value; updateLegalBanner(); });
+  // 날짜 · 시간: 네이티브 datetime-local 대신 커스텀 피커 모달
+  const caughtAtBtn = $('#f-caught-at', view);
+  if (caughtAtBtn) caughtAtBtn.addEventListener('click', () => {
+    openDateTimePicker({
+      initial: form.caughtAt,
+      onApply: (val) => {
+        form.caughtAt = val;
+        updateCaughtAtDisplay();
+        updateLegalBanner();
+      },
+    });
+  });
   $('#f-length', view).addEventListener('input', (e) => { form.lengthCm = e.target.value; updateLegalBanner(); });
   $('#f-weight', view).addEventListener('input', (e) => { form.weightKg = e.target.value; });
   $('#f-bait', view).addEventListener('input', (e) => { form.bait = e.target.value; });
@@ -1756,7 +2304,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228c';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228d';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
@@ -1894,8 +2442,7 @@ async function handlePhotoFile(file) {
   const exifParts = [];
   if (exif.dateTime) {
     form.caughtAt = exif.dateTime;
-    const el = $('#f-caught-at');
-    if (el) el.value = exif.dateTime;
+    updateCaughtAtDisplay();
     exifParts.push(`촬영일시 ${exif.dateTime.replace('T', ' ')}`);
   }
   if (exif.lat != null && exif.lng != null) {
@@ -2013,7 +2560,7 @@ async function onSubmitCatch(e) {
   const errEl = $('#form-error');
   if (errEl) errEl.hidden = true;
 
-  const caughtAt = ($('#f-caught-at') && $('#f-caught-at').value) || form.caughtAt;
+  const caughtAt = form.caughtAt || '';
   const lengthRaw = $('#f-length') ? $('#f-length').value : form.lengthCm;
   const weightRaw = $('#f-weight') ? $('#f-weight').value : form.weightKg;
   const latRaw = $('#f-lat') ? $('#f-lat').value : form.lat;
@@ -2187,10 +2734,15 @@ async function mountRecords() {
           <button type="button" class="chip" data-water="sea">바다</button>
           <button type="button" class="chip" data-water="fresh">민물</button>
         </div>
-        <label class="spot-filter">
-          <span class="visually-hidden">포인트 필터</span>
-          <select id="rec-spot" class="input select" aria-label="포인트 필터"></select>
-        </label>
+        <div class="cdrop spot-filter" id="rec-spot-drop">
+          <button type="button" id="rec-spot" class="input cdrop-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="rec-spot-list" aria-label="포인트 필터">
+            <span class="cdrop-label" id="rec-spot-label">포인트: 전체</span>
+            <svg class="cdrop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="cdrop-pop" id="rec-spot-pop" hidden>
+            <ul class="cdrop-list" id="rec-spot-list" role="listbox" aria-label="포인트 필터"></ul>
+          </div>
+        </div>
       </div>
     </div>
     <div id="records-list" class="records-list"></div>
@@ -2205,9 +2757,33 @@ async function mountRecords() {
     syncRecordFilterChips();
     reloadRecords();
   });
-  $('#rec-spot', view).addEventListener('change', (e) => {
-    state.records.spot = e.target.value;
-    reloadRecords();
+  view.__spotDrop = createDropdown({
+    root: $('#rec-spot-drop', view),
+    trigger: $('#rec-spot', view),
+    pop: $('#rec-spot-pop', view),
+    list: $('#rec-spot-list', view),
+    labelEl: $('#rec-spot-label', view),
+    minWidth: 220,
+    maxHeight: 300,
+    getValue: () => state.records.spot || '',
+    label: (v) => (v ? v : '포인트: 전체'),
+    onSelect: (value) => {
+      state.records.spot = value;
+      reloadRecords();
+    },
+    render: (query, selected) => {
+      const q = compact(query);
+      const spots = (state.catchSpots || []).filter((s) => !q || compact(s).includes(q));
+      const all = q ? spots : ['', ...spots];
+      if (!all.length) {
+        return { html: `<li class="cdrop-empty" role="presentation">‘${esc(query)}’와 맞는 포인트가 없습니다.</li>`, countText: '' };
+      }
+      const html = all.map((s) => {
+        const text = s || '포인트: 전체';
+        return `<li role="presentation"><button type="button" class="cdrop-option" role="option" data-value="${esc(s)}" aria-selected="${s === selected ? 'true' : 'false'}">${esc(text)}</button></li>`;
+      }).join('');
+      return { html, countText: '' };
+    },
   });
   $('#records-list', view).addEventListener('click', onRecordAction);
 
@@ -2228,15 +2804,11 @@ async function reloadRecords() {
     if (empty) { empty.hidden = false; empty.innerHTML = `<strong>기록을 불러오지 못했습니다</strong>${esc(err.message)}`; }
     return;
   }
-  // spot select options
-  const sel = $('#rec-spot');
-  if (sel) {
-    const cur = state.records.spot;
-    if (cur && !state.catchSpots.includes(cur)) state.records.spot = '';
-    sel.innerHTML = `<option value="">포인트: 전체</option>` + state.catchSpots.map((s) => (
-      `<option value="${esc(s)}" ${s === state.records.spot ? 'selected' : ''}>${esc(s)}</option>`
-    )).join('');
-  }
+  // 포인트 필터(커스텀 드롭다운) 갱신
+  const view = $('#view-records');
+  const cur = state.records.spot;
+  if (cur && !state.catchSpots.includes(cur)) state.records.spot = '';
+  if (view && view.__spotDrop) view.__spotDrop.refresh();
   renderRecordsList();
 }
 
@@ -2556,8 +3128,10 @@ function openNewSpeciesModal({ defaultWater = 'sea', defaultCategory = '', onCre
         </div>
         <div class="field">
           <label class="section-label" for="ns-category">분류 <span class="optional">선택</span></label>
-          <input id="ns-category" class="input" type="text" maxlength="30" list="ns-cat-list" placeholder="기타·희귀종" autocomplete="off" value="${esc(defaultCategory)}">
-          <datalist id="ns-cat-list"></datalist>
+          <div class="suggest-field">
+            <input id="ns-category" class="input" type="text" maxlength="30" placeholder="기타·희귀종" autocomplete="off" value="${esc(defaultCategory)}">
+            <div id="ns-category-suggest" class="inline-suggest" role="listbox" aria-label="분류 추천" hidden></div>
+          </div>
         </div>
       </div>
       <div class="field">
@@ -2583,8 +3157,11 @@ function openNewSpeciesModal({ defaultWater = 'sea', defaultCategory = '', onCre
   state.closeModalFn = closeModal;
 
   const allCats = [...new Set([...(state.categories.sea || []), ...(state.categories.fresh || [])])];
-  const catList = $('#ns-cat-list', root);
-  if (catList) catList.innerHTML = allCats.map((c) => `<option value="${esc(c)}"></option>`).join('');
+  attachInlineSuggest({
+    input: $('#ns-category', root),
+    panel: $('#ns-category-suggest', root),
+    getItems: () => allCats,
+  });
 
   const shapesEl = $('#ns-shapes', root);
   shapesEl.innerHTML = SHAPE_OPTIONS.map(([key, label, hint]) => `
@@ -2975,8 +3552,14 @@ function syncRankControls() {
   if (periodEl) periodEl.hidden = r.type !== 'count';
   const spWrap = $('#rank-species-wrap', view);
   if (spWrap) spWrap.hidden = r.type !== 'bigfish';
-  const sel = $('#rank-species', view);
-  if (sel) sel.value = r.speciesId ? String(r.speciesId) : '';
+  const drop = view.__rankDrop;
+  if (drop) {
+    if (spWrap && spWrap.hidden && drop.isOpen()) {
+      drop.close();
+      $('#rank-species', view)?.blur();
+    }
+    drop.refresh();
+  }
 }
 
 async function mountRankings() {
@@ -3003,10 +3586,19 @@ async function mountRankings() {
           <button type="button" class="chip" data-period="year">올해</button>
           <button type="button" class="chip" data-period="month">이번 달</button>
         </div>
-        <label class="rank-species-wrap" id="rank-species-wrap">
-          <span class="visually-hidden">대물 어종 선택</span>
-          <select id="rank-species" class="input select" aria-label="대물 어종 선택"></select>
-        </label>
+        <div class="cdrop rank-species-wrap" id="rank-species-wrap">
+          <button type="button" id="rank-species" class="input cdrop-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="rank-species-list" aria-label="대물 어종 선택">
+            <span class="cdrop-label" id="rank-species-label">전체 최고 체장</span>
+            <svg class="cdrop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="cdrop-pop cdrop-pop-search" id="rank-species-pop" hidden>
+            <div class="cdrop-search">
+              <input id="rank-species-search" class="cdrop-search-input" type="search" placeholder="어종명 검색 (초성 가능 · 예: ㄱㅇ)" autocomplete="off" aria-label="대물 어종 검색">
+            </div>
+            <div class="cdrop-count" id="rank-species-count" hidden></div>
+            <ul class="cdrop-list" id="rank-species-list" role="listbox" aria-label="대물 어종 선택"></ul>
+          </div>
+        </div>
       </div>
       <p class="rank-caption" id="rank-caption"></p>
       <div id="rank-me" class="rank-me-wrap"></div>
@@ -3014,11 +3606,50 @@ async function mountRankings() {
     </div>
   `;
 
-  const sel = $('#rank-species', view);
-  const sea = state.species.filter((s) => s.water_type === 'sea');
-  const fresh = state.species.filter((s) => s.water_type === 'fresh');
-  const optHtml = (list) => list.map((s) => `<option value="${s.id}">${esc(s.name_ko)}</option>`).join('');
-  sel.innerHTML = `<option value="">전체 최고 체장</option><optgroup label="바다">${optHtml(sea)}</optgroup><optgroup label="민물">${optHtml(fresh)}</optgroup>`;
+  view.__rankDrop = createDropdown({
+    root: $('#rank-species-wrap', view),
+    trigger: $('#rank-species', view),
+    pop: $('#rank-species-pop', view),
+    list: $('#rank-species-list', view),
+    labelEl: $('#rank-species-label', view),
+    searchInput: $('#rank-species-search', view),
+    countEl: $('#rank-species-count', view),
+    minWidth: 260,
+    maxHeight: 360,
+    getValue: () => (state.rank.speciesId ? String(state.rank.speciesId) : ''),
+    label: (v) => {
+      if (!v) return '전체 최고 체장';
+      const sp = state.species.find((s) => String(s.id) === String(v));
+      return sp ? sp.name_ko : '전체 최고 체장';
+    },
+    onSelect: (value) => {
+      state.rank.speciesId = value;
+      if (value) {
+        const sp = state.species.find((s) => String(s.id) === String(value));
+        if (sp && state.rank.water !== 'all' && sp.water_type !== state.rank.water) state.rank.water = 'all';
+      }
+      syncRankControls();
+      loadRankings();
+    },
+    render: (query, selected) => {
+      const q = String(query || '').trim();
+      const match = (s) => !q || matchesSpeciesQuery(s, q);
+      const seaList = state.species.filter((s) => s.water_type === 'sea' && match(s));
+      const freshList = state.species.filter((s) => s.water_type === 'fresh' && match(s));
+      const total = seaList.length + freshList.length;
+      const opt = (s) => `<li role="presentation"><button type="button" class="cdrop-option" role="option" data-value="${s.id}" aria-selected="${String(s.id) === String(selected) ? 'true' : 'false'}">
+        <span class="cdrop-opt-main"><span class="cdrop-opt-name">${esc(s.name_ko)}</span><span class="cdrop-opt-meta">${esc(s.category || '')}${s.category && s.name_en ? ' · ' : ''}${esc(s.name_en || '')}</span></span>
+      </button></li>`;
+      let html = '';
+      if (!q) {
+        html += `<li role="presentation"><button type="button" class="cdrop-option" role="option" data-value="" aria-selected="${!selected ? 'true' : 'false'}">전체 최고 체장</button></li>`;
+      }
+      if (seaList.length) html += `<li class="cdrop-group-label" role="presentation">바다 ${seaList.length}종</li>` + seaList.map(opt).join('');
+      if (freshList.length) html += `<li class="cdrop-group-label" role="presentation">민물 ${freshList.length}종</li>` + freshList.map(opt).join('');
+      if (q && total === 0) html = `<li class="cdrop-empty" role="presentation">‘${esc(q)}’와 맞는 어종이 없습니다.</li>`;
+      return { html, countText: q ? `검색 결과 ${total}종` : `바다 ${seaList.length}종 · 민물 ${freshList.length}종` };
+    },
+  });
 
   view.querySelector('.rank-tabs').addEventListener('click', (e) => {
     const btn = e.target.closest('.rank-tab');
@@ -3049,16 +3680,6 @@ async function mountRankings() {
     syncRankControls();
     loadRankings();
   });
-  sel.addEventListener('change', () => {
-    state.rank.speciesId = sel.value;
-    if (sel.value) {
-      const sp = state.species.find((s) => String(s.id) === String(sel.value));
-      if (sp && state.rank.water !== 'all' && sp.water_type !== state.rank.water) state.rank.water = 'all';
-    }
-    syncRankControls();
-    loadRankings();
-  });
-
   syncRankControls();
   await loadRankings();
 }
@@ -3408,7 +4029,7 @@ function bindStaticEvents() {
   });
   $('#profile-btn').addEventListener('click', openProfileModal);
   $('#drawer-backdrop').addEventListener('click', closeDrawer);
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => { closeActiveDropdown(); route(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (state.closeModalFn) { state.closeModalFn(); closeModal(); return; }
