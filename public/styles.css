@@ -2889,3 +2889,51 @@ img { max-width: 100%; display: block; }
   .profile-modal { padding: 18px 15px 16px; }
   .cover-collage { display: none; }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   ICON · 등록 화면 미세 정리 (2026-12-28b)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 브랜드 마크 — 새 라운드 스퀘어 물고기 엠블럼 */
+.brand-mark { width: 28px; height: 28px; border-radius: 7px; overflow: hidden; }
+.brand-mark svg { width: 100%; height: 100%; }
+
+/* 조과 등록 — 사진 영역 */
+.photo-drop { min-height: 140px; padding: 20px 16px; gap: 4px; border-radius: 12px; border-color: var(--line-strong); background: var(--paper-2); }
+.photo-drop:hover { background: #EEF0F3; border-color: var(--line-strong); }
+.photo-drop-icon { width: 40px; height: 40px; margin-bottom: 4px; background: #fff; color: var(--accent); box-shadow: 0 1px 2px rgba(17, 19, 24, .06); }
+.photo-drop-icon svg { width: 21px; height: 21px; stroke-width: 1.8; }
+.photo-drop-title { font-size: 15px; font-weight: 700; color: var(--ink); }
+.photo-drop-hint { font-size: 12px; color: var(--muted); }
+.photo-preview { border-radius: 12px; background: var(--paper-2); }
+.photo-preview-actions { border-top-color: var(--line); }
+.photo-status { margin-top: 8px; padding: 9px 11px; border-left: 0; border-radius: 8px; background: var(--paper-2); color: var(--ink-2); font-size: 13px; font-weight: 500; line-height: 1.5; }
+.photo-status.is-error { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+
+/* 어종 검색 결과 — 반복 '미등록' 배지 제거 · 쿨그레이 썸네일 */
+.species-results { border-radius: 12px; border-color: var(--line); padding: 4px; }
+.species-result { padding: 8px; gap: 11px; border-radius: 8px; }
+.species-result:hover { background: var(--paper-2); }
+.sr-art, .accent-fresh .sr-art, .sr-art.is-caught, .accent-fresh .sr-art.is-caught { background: #F4F5F7; border-radius: 6px; }
+.sr-art .sil { filter: none; }
+.sr-art:not(.is-caught) .sil { filter: grayscale(.82) opacity(.62); }
+.sr-name { font-size: 15px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); }
+.sr-meta { font-size: 11.5px; color: var(--muted); }
+.sr-pb { font-size: 12.5px; font-weight: 600; color: var(--accent); }
+
+/* 새 어종 직접 추가 — 코랄 점선 → 뉴트럴 보더 */
+.species-add-custom { min-height: 44px; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink-2); font-size: 13.5px; font-weight: 500; }
+.species-add-custom b { color: var(--accent); font-weight: 600; }
+.species-add-custom:hover { background: var(--paper-2); border-color: var(--line-strong); }
+
+.selected-species { border-color: var(--line); border-radius: 12px; padding: 10px; }
+.selected-species .ss-name { font-size: 16px; font-weight: 700; }
+
+@media (max-width: 720px) {
+  .brand-mark { width: 26px; height: 26px; border-radius: 6px; }
+  .photo-drop { min-height: 132px; }
+  .form-card .view-head { margin-bottom: 4px; }
+}
+@media (max-width: 380px) {
+  .brand-mark { width: 24px; height: 24px; }
+}

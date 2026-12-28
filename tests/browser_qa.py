@@ -9,12 +9,15 @@
 
 실행: python3 tests/browser_qa.py
 """
+import base64
+import io
 import struct
 import sys
 import time
 from pathlib import Path
 
 import requests
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1126,6 +1129,186 @@ def run_narrow_check(R, browser, base):
     ctx.close()
 
 
+
+def run_photo_decode_check(R, browser, base):
+    """모바일(안드로이드 크롬) 사진 업로드 디코드 경로 · HEIC · 캐시 버스팅 · 새 아이콘 검증."""
+    print('\n═══ 모바일 사진 디코드·HEIC·캐시·아이콘 점검 ═══')
+
+    # 0) 정적 자산: 캐시 버스팅 쿼리 · _headers · CSP · 새 파비콘
+    r = requests.get(base + '/')
+    html = r.text
+    R.check('[cache] / HTML Cache-Control: no-cache', 'no-cache' in (r.headers.get('cache-control') or ''), r.headers.get('cache-control'))
+    R.check('[cache] index.html: styles.css·app.js·favicon.svg 에 ?v=20261228b',
+            all(q in html for q in ['/styles.css?v=20261228b', '/app.js?v=20261228b', '/favicon.svg?v=20261228b']))
+    for path in ['/styles.css', '/app.js', '/exif.js', '/silhouettes.js', '/favicon.svg', '/vendor/heic-to.csp.js']:
+        rr = requests.get(base + path)
+        cc = rr.headers.get('cache-control') or ''
+        R.check(f'[cache] {path} → public, max-age=0, must-revalidate', rr.status_code == 200 and 'max-age=0' in cc and 'must-revalidate' in cc, f'{rr.status_code} {cc}')
+    cc_html = requests.get(base + '/index.html').headers.get('cache-control') or ''
+    R.check('[cache] /index.html → no-cache', 'no-cache' in cc_html, cc_html)
+    csp = r.headers.get('content-security-policy') or ''
+    R.check('[cache] CSP: script-src self 유지(unsafe-eval 없음) + worker-src self blob (HEIC 변환 워커)',
+            "script-src 'self';" in csp and "worker-src 'self' blob:" in csp and 'unsafe-eval' not in csp, csp)
+    fav = requests.get(base + '/favicon.svg').text
+    R.check('[icon] 새 파비콘: 딥 오션 블루 라운드 스퀘어(#0B5A7A, rx=22) + 화이트 물고기 엠블럼(눈알 circle 없음)',
+            'rx="22"' in fav and '#0B5A7A' in fav and '#FFFFFF' in fav and '<circle' not in fav and 'M18 50' in fav, fav[:160].replace('\n', ' '))
+
+    # 전용 사용자
+    uname = f'qa_photo_{int(time.time()) % 100000}'
+    sess = requests.Session()
+    rr = sess.post(base + '/api/auth/register', json={'username': uname, 'password': 'photo123', 'nickname': '사진검증'}, timeout=30)
+    assert rr.status_code == 201, rr.text
+
+    ctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=2, is_mobile=True, has_touch=True,
+                              locale='ko-KR', timezone_id='Asia/Seoul')
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    login(page, base, uname, 'photo123')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    page.goto(base + '/#/add', wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=10000)
+    page.wait_for_selector('#species-results .species-result', timeout=8000)
+
+    # 헤더 로고 = 새 라운드 스퀘어 엠블럼
+    mark = page.evaluate("""() => {
+      const svg = document.querySelector('.brand-mark svg');
+      if (!svg) return null;
+      const rect = svg.querySelector('rect');
+      const b = svg.getBoundingClientRect();
+      return { vb: svg.getAttribute('viewBox'), fill: rect && rect.getAttribute('fill'), rx: rect && rect.getAttribute('rx'),
+               circles: svg.querySelectorAll('circle').length, w: Math.round(b.width), h: Math.round(b.height) };
+    }""")
+    R.check('[icon] 헤더 로고: 100×100 라운드 스퀘어(#0B5A7A) 물고기 엠블럼 · 원형 눈알 제거 · 정사각(≈26px)',
+            bool(mark) and mark['vb'] == '0 0 100 100' and mark['fill'] == '#0B5A7A' and mark['rx'] == '22'
+            and mark['circles'] == 0 and abs(mark['w'] - mark['h']) <= 1 and 22 <= mark['w'] <= 30, str(mark))
+
+    # #/add 기본 화면: 라벨 정리 · 미등록 반복 배지 제거 · 넘침 없음
+    add_text = page.inner_text('#catch-form')
+    R.check('[add] 사진 안내에 HEIC 자동 변환 문구 + accept 에 heic/heif 포함',
+            'HEIC' in add_text and page.get_attribute('#photo-input', 'accept') == 'image/*,.heic,.heif')
+    R.check('[add] 어종 결과 목록에 반복 "미등록" 배지 없음', page.locator('#species-results .sr-pb').count() == 0
+            and '미등록' not in page.inner_text('#species-results'))
+    check_no_overflow(R, page, '390 조과 등록(초기)')
+    page.screenshot(path=str(EXTRAS / 'mobile-add-empty.png'))
+
+    def upload_payload(name, mime, data):
+        """안드로이드 파일 선택기가 주는 것과 같은 File(type='')을 DataTransfer 로 주입한다."""
+        page.evaluate("""([name, mime, b64]) => {
+          const bin = atob(b64); const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          const f = new File([arr], name, { type: mime });
+          const dt = new DataTransfer(); dt.items.add(f);
+          const inp = document.querySelector('#photo-input');
+          inp.files = dt.files;
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+        }""", [name, mime, base64.b64encode(data).decode()])
+
+    def wait_settled(timeout=45.0):
+        t0 = time.time()
+        st = ''
+        while time.time() - t0 < timeout:
+            st = page.inner_text('#photo-status') if page.is_visible('#photo-status') else ''
+            if st and '준비하는 중' not in st and '변환하는 중' not in st:
+                return st
+            time.sleep(0.15)
+        return st
+
+    def clear_photo():
+        if page.is_visible('#photo-remove'):
+            page.click('#photo-remove')
+            page.wait_for_timeout(120)
+
+    def preview_size():
+        return page.evaluate("() => { const i = document.querySelector('#photo-preview-img'); return { w: i.naturalWidth, h: i.naturalHeight }; }")
+
+    # 1) 일반 JPEG
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_plain.jpg'))
+    st = wait_settled()
+    R.check('[photo] 일반 JPEG 디코드 → 미리보기 800×600', '800×600' in st and page.is_visible('#photo-preview-box') and preview_size() == {'w': 800, 'h': 600}, st)
+
+    # 2) PNG
+    page.set_input_files('#photo-input', str(FIXTURES / 'sample.png'))
+    st = wait_settled()
+    R.check('[photo] PNG 디코드 → 미리보기 64×48', '64×48' in st and preview_size() == {'w': 64, 'h': 48}, st)
+
+    # 3) WebP
+    buf = io.BytesIO()
+    Image.open(FIXTURES / 'catch_plain.jpg').save(buf, 'WEBP')
+    upload_payload('pic.webp', 'image/webp', buf.getvalue())
+    st = wait_settled()
+    R.check('[photo] WebP 디코드 → 미리보기 800×600', '800×600' in st and preview_size() == {'w': 800, 'h': 600} and 'is-error' not in (page.get_attribute('#photo-status', 'class') or ''), st)
+
+    # 4) file.type === '' 빈 MIME JPEG (안드로이드 파일 선택기) + EXIF 읽기
+    upload_payload('IMG_20261220_064530.jpg', '', (FIXTURES / 'catch_exif.jpg').read_bytes())
+    st = wait_settled()
+    R.check('[photo] 빈 MIME(type="") JPEG → 매직 바이트로 추정해 디코드 1200×900',
+            '1200×900' in st and preview_size() == {'w': 1200, 'h': 900} and 'is-error' not in (page.get_attribute('#photo-status', 'class') or ''), st)
+    R.check('[photo] 빈 MIME 이어도 EXIF 촬영일시·GPS 자동 입력',
+            page.input_value('#f-caught-at') == '2026-12-20T06:45'
+            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056',
+            f"{page.input_value('#f-caught-at')} / {page.input_value('#f-lat')},{page.input_value('#f-lng')}")
+
+    # 5) 대형 4000×3000 JPEG (약 5MB·12MP)
+    t0 = time.time()
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_large.jpg'))
+    st = wait_settled(60)
+    R.check('[photo] 대형 4000×3000 JPEG → 축소 디코드 후 1200×900 · 오류 없음',
+            '1200×900' in st and preview_size() == {'w': 1200, 'h': 900} and 'is-error' not in (page.get_attribute('#photo-status', 'class') or ''),
+            f'{st} ({round(time.time() - t0, 1)}s)')
+
+    # 6) 실제 HEIC (libheif 예제 샘플) → 지연 로드한 heic-to CSP 빌드로 JPG 자동 변환
+    t0 = time.time()
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_heic.heic'))
+    st = wait_settled(60)
+    nat_heic = preview_size()
+    R.check('[photo] 실제 HEIC → JPG 자동 변환 + 1200px 미리보기 · 콘솔 오류 없음',
+            'HEIC 사진을 JPG로 자동 변환' in st and nat_heic['w'] == 1200 and page.is_visible('#photo-preview-box'),
+            f'{st} {nat_heic} ({round(time.time() - t0, 1)}s)')
+    check_no_overflow(R, page, '390 조과 등록(HEIC 변환 후)')
+    page.wait_for_timeout(300)
+    page.screenshot(path=str(SHOTS / 'mobile-add-fixed.png'))
+
+    # 7) 가짜 HEIC 매직바이트(ftypheic) — 확장자·MIME 없이 바이트만으로 HEIC 감지 → 친절한 변환 실패 안내
+    clear_photo()
+    fake_heic = b'\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic' + b'\x00' * 64
+    upload_payload('mystery.bin', '', fake_heic)
+    st = wait_settled(30)
+    cls = page.get_attribute('#photo-status', 'class') or ''
+    R.check('[photo] 가짜 HEIC(ftypheic) 매직바이트만으로 HEIC 감지 → 변환 실패 안내',
+            'HEIC(고효율) 사진 변환에 실패했습니다' in st and '고효율 사진 끄기' in st and 'JPG/PNG' in st
+            and 'is-error' in cls and not page.is_visible('#photo-preview-box'), f'{st} | {cls}')
+    # 확장자(.HEIC)만으로도 HEIC 감지
+    upload_payload('IMG_0001.HEIC', 'application/octet-stream', fake_heic)
+    st = wait_settled(30)
+    R.check('[photo] 확장자(.HEIC)만으로 HEIC 감지 → 같은 안내', 'HEIC(고효율) 사진 변환에 실패했습니다' in st, st)
+
+    # 8) 손상된 JPEG → 원인(형식·크기) 포함 진단 + 사진 없이 등록 가능 안내
+    upload_payload('broken.jpg', 'image/jpeg', b'\xff\xd8\xff\xe0' + b'\x00' * 200)
+    st = wait_settled(30)
+    R.check('[photo] 손상 JPEG → "이미지를 읽지 못했습니다." + 형식·크기 진단 + 사진 없이 등록 안내',
+            '이미지를 읽지 못했습니다.' in st and '형식: image/jpeg' in st and '크기:' in st
+            and '사진 없이 그대로 등록' in st and 'is-error' in (page.get_attribute('#photo-status', 'class') or ''), st)
+
+    # 9) 이미지가 아닌 파일
+    upload_payload('note.txt', 'text/plain', b'hello world')
+    st = wait_settled(10)
+    R.check('[photo] 텍스트 파일 → "이미지 파일만 선택할 수 있습니다." + 형식·크기',
+            '이미지 파일만 선택할 수 있습니다.' in st and '형식: text/plain' in st and '크기:' in st, st)
+
+    # 10) 사진 없이 그대로 등록 가능
+    page.fill('#species-search', '우럭')
+    page.wait_for_selector('#species-results .species-result', timeout=6000)
+    page.locator('#species-results .species-result', has_text='우럭').first.click()
+    page.click('#catch-submit')
+    page.wait_for_selector('#modal-root .modal-card', timeout=10000)
+    R.check('[photo] 사진 없이도 조과 등록 성공(결과 모달)', '우럭' in page.inner_text('#modal-root .result-title'), page.inner_text('#modal-root .result-title'))
+
+    R.check('[photo] 디코드·HEIC 점검 중 콘솔 오류 0건 · pageerror 0건',
+            len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:3] + store['pageerrors'][:3]))
+    ctx.close()
+
+
 def main():
     port = 8789
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -1142,6 +1325,7 @@ def main():
             run_custom_species_check(R, browser, base)
             run_mobile_flow(R, browser, base)
             run_narrow_check(R, browser, base)
+            run_photo_decode_check(R, browser, base)
         finally:
             browser.close()
 
