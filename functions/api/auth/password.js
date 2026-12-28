@@ -22,7 +22,7 @@ export async function onRequestPost(context) {
     await env.DB.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
       .bind(hash, new Date().toISOString(), user.id).run();
 
-    // 세션 30일 연장(같은 uid) — 기존 다른 기기 세션도 서명상 유효하므로 비밀번호가 바뀌어도 유지된다.
+    // 세션 400일 연장(같은 uid) — 기존 다른 기기 세션도 서명상 유효하므로 비밀번호가 바뀌어도 유지된다.
     const token = await createSessionToken(env, user);
     return json({ ok: true, changed: true }, 200, { 'set-cookie': buildSessionCookie(request, token) });
   } catch (err) {

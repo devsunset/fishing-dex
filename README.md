@@ -8,7 +8,7 @@ Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, �
 - 한국 대표 어종 **135종** (바다 90 + 민물 45) 시드 내장 — 제주·남해·동해 인기종, 대물·갯바위·선상, 아열대 손님고기, 두족류·갑각류까지
 - 어종별 **멀티톤 컬러 벡터 일러스트** — 체형 10종 × 어종별 팔레트 135종. 미등록은 빈티지 플레이트, 등록 완료는 풀 컬러 + 대표 사진/PB
 - **내 어종 직접 추가** — 희귀종·손님고기를 바로 등록(No. 136부터). 커스텀 어종은 **작성자 본인에게만** 노출됩니다
-- **아이디 + 비밀번호 회원가입 · 로그인** (이메일·소셜 없음) · PBKDF2-SHA256(10만 회) · HMAC 서명 HttpOnly 쿠키 세션(30일) · 기록은 계정별 완전 격리
+- **아이디 + 비밀번호 회원가입 · 로그인** (이메일·소셜 없음) · PBKDF2-SHA256(10만 회) · HMAC 서명 HttpOnly 쿠키 세션(**400일**, 남은 기간 350일 미만이면 `/api/auth/me` 접속 시 자동 연장) · 기록은 계정별 완전 격리
 
 ---
 
@@ -63,7 +63,7 @@ fishing-dex/
 │   └── fonts/PretendardVariable.woff2
 ├── scripts/build_seed.py · dev.sh
 ├── tests/
-│   ├── _server.py · api_e2e.py (308 checks) · browser_qa.py (217 checks) · make_fixtures.py · fixtures/
+│   ├── _server.py · api_e2e.py (321 checks) · browser_qa.py (217 checks) · make_fixtures.py · fixtures/
 ├── wrangler.toml · .dev.vars.example · .gitignore
 ```
 
@@ -104,13 +104,13 @@ bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0004) 
 | Method | Path | 설명 |
 | --- | --- | --- |
 | POST | `/api/auth/register` | `{ username, password(6자↑), display_name?(선택→username) }` → **201** + 즉시 세션 쿠키. username 소문자 정규화·`^[a-z0-9_]{3,20}$`. 중복 **409**, 검증 **400**(`field`). 첫 가입자 `admin`, 이후 `user` |
-| POST | `/api/auth/login` | `{ username, password }` → 200 + 쿠키(30일, HttpOnly·SameSite=Lax·https Secure). 아이디/비밀번호 불일치 **401**, 누락 **400**, IP당 10분 내 8회 실패 → **429** (성공 시 실패 카운터 초기화) |
+| POST | `/api/auth/login` | `{ username, password }` → 200 + 쿠키(**400일**, HttpOnly·SameSite=Lax·https Secure). 아이디/비밀번호 불일치 **401**, 누락 **400**, IP당 10분 내 8회 실패 → **429** (성공 시 실패 카운터 초기화) |
 | POST | `/api/auth/logout` | 쿠키 삭제(`Max-Age=0`) |
-| GET | `/api/auth/me` | 미로그인 200 `{ authenticated:false }` / 로그인 시 `{ authenticated:true, user:{id,username,display_name,role,show_in_ranking,created_at,updated_at}, summary:{total_catches,species_caught} }` |
+| GET | `/api/auth/me` | 미로그인 200 `{ authenticated:false }` / 로그인 시 `{ authenticated:true, user:{id,username,display_name,role,show_in_ranking,created_at,updated_at}, summary:{total_catches,species_caught} }`. **남은 유효기간이 350일 미만이면(기존 30일 쿠키 포함) DB 사용자 확인 후 새 400일 토큰을 `Set-Cookie` 로 재발급** |
 | PATCH | `/api/auth/me` | `{ display_name?, show_in_ranking? }` → 닉네임(1~20자)·랭킹 공개 토글 |
 | POST | `/api/auth/password` | `{ current_password, new_password(6자↑) }` → 현재 비밀번호 불일치 **401**, 새 비밀번호 검증 **400** |
 
-- 세션 토큰: `base64url(payload).base64url(HMAC-SHA256)` — payload `{ uid, username, iat, exp }`. `_middleware.js` 가 `uid` 로 DB 사용자를 다시 확인합니다.
+- 세션 토큰: `base64url(payload).base64url(HMAC-SHA256)` — payload `{ uid, username, iat, exp }`, TTL 400일(브라우저 쿠키 `Max-Age` 상한). `shouldRefreshSession()` 은 남은 기간이 350일 미만일 때만 참이라 접속마다 불필요한 재발급을 하지 않습니다. `_middleware.js` 가 `uid` 로 DB 사용자를 다시 확인합니다.
 - 비밀번호: Web Crypto **PBKDF2-SHA256**, 랜덤 salt 16B, **100,000회**(Cloudflare Workers 상한), 256-bit 출력, `pbkdf2-sha256$iter$salt$hash` 형식, 상수 시간 비교. 응답·로깅에 비밀번호 해시를 절대 포함하지 않습니다.
 - 데이터 격리: 조과·통계·어종 수집 집계는 항상 `user_id = me`. 커스텀 어종은 `is_custom=1 AND created_by=me` 만 조회·수정·삭제 가능(타인 커스텀은 404, 같은 이름도 사용자별 독립). 사진은 업로드한 본인만 읽기/삭제, 타인은 **랭킹 공개 사용자의 해당 어종 PB(대표 기록) 사진**만 읽기 가능(비공개 기록 사진 403).
 
@@ -172,13 +172,13 @@ wrangler pages deploy public --project-name fishing-dex --branch main
 
 ```bash
 # 1) 백엔드 API 실제 호출 E2E (로컬 D1 초기화 → wrangler pages dev → 전 엔드포인트 호출 → 종료)
-python3 tests/api_e2e.py        # 308 PASS / 0 FAIL
+python3 tests/api_e2e.py        # 321 PASS / 0 FAIL
 
 # 2) 실브라우저 QA (Playwright Chromium, 1440×900 · 390×844 · 360×740)
 python3 tests/browser_qa.py     # 217 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
 ```
 
-- API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 30일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, 로그아웃, 브루트포스 8회→429(IP 기준)
+- API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 400일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, **세션 슬라이딩 갱신(신규 400일 쿠키는 재발급 안 함 · 기존 30일 토큰은 `me` 호출 시 400일로 즉시 승격 · 남은 351일/349일 경계 · 없는 사용자/만료/위조 토큰은 갱신 안 함 · 승격 후 로그아웃 `Max-Age=0`)**, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, 로그아웃, 브루트포스 8회→429(IP 기준)
 - 브라우저 QA가 검증하는 것: 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, 기록 필터·수정·삭제, **랭킹(포디엄 3장·골드/실버/브론즈·4위 내 계정 하이라이트·내 순위 카드·수역/어종별 대물/기간 필터·내가 3위 포디엄인 경우·기록 없음/비공개 상태)**, 통계, 프로필 모달(닉네임 변경·랭킹 공개 OFF→비공개 카드→ON 복원·비밀번호 오류/변경·모달 로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
 - 의도한 네트워크 오류(틀린 로그인 401, 비밀번호 변경 401, 중복 어종 409)만 분리 집계하고, 그 외 콘솔 오류·`pageerror`는 0건이어야 통과합니다.
 - 헤드리스 환경에서 Chromium 라이브러리가 필요하면 `LD_LIBRARY_PATH` 를 지정하세요. (예: `/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu`)
@@ -199,7 +199,7 @@ python3 tests/browser_qa.py     # 217 PASS / 0 FAIL, 스크린샷 → /workspace
 
 ## 9. 보안 메모 & 한계
 
-- 세션은 HMAC-SHA256 서명 쿠키(30일, HttpOnly·SameSite=Lax, HTTPS에서 Secure)이며 `uid` 로 DB 사용자를 재확인합니다. 로그아웃은 쿠키를 지우는 방식이라 브라우저 밖으로 유출된 기존 토큰은 만료 전까지 유효합니다 — 의심되면 `SESSION_SECRET` 을 교체하세요. 비밀번호 변경 시 기존 세션 토큰은 서명상 유효합니다(같은 uid).
+- 세션은 HMAC-SHA256 서명 쿠키(**400일** — 브라우저가 허용하는 `Max-Age` 최대치, HttpOnly·SameSite=Lax, HTTPS에서 Secure)이며 `/api/auth/me` 접속 시 남은 기간이 350일 미만이면 자동으로 새 400일 쿠키로 슬라이딩 연장합니다. 단, 사용자가 브라우저 사이트 데이터/쿠키를 직접 삭제하거나 Safari ITP 처럼 서드파티/장기 쿠키를 제한하는 환경에서는 조기 만료될 수 있습니다. `uid` 로 DB 사용자를 재확인하며 로그아웃은 쿠키를 지우는 방식이라 브라우저 밖으로 유출된 기존 토큰은 만료 전까지 유효합니다 — 의심되면 `SESSION_SECRET` 을 교체하세요. 비밀번호 변경 시 기존 세션 토큰은 서명상 유효합니다(같은 uid).
 - 브루트포스: 로그인 실패 IP당 10분 8회 → 429. 회원가입에는 별도 rate limit 이 없습니다.
 - 랭킹은 `show_in_ranking=1` 사용자의 표시 이름과 집계 수치만 공개하며, 아이디(`username`)·좌표·포인트명·메모·비밀번호는 반환하지 않습니다. 포인트명은 랭킹 응답에 포함하지 않았습니다(옵션 미사용).
 - 타인의 사진은 랭킹 공개 사용자의 해당 어종 PB 사진만 볼 수 있습니다(비공개 전환 시 즉시 403). 사진 응답은 `Cache-Control: private`.

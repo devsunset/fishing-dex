@@ -12,9 +12,12 @@
 import argparse
 import base64
 import csv
+import hashlib
+import hmac as hmac_mod
 import io
 import json
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -74,6 +77,53 @@ def register(session, B, username, password, display_name=None):
 
 def login(session, B, username, password):
     return session.post(f'{B}/api/auth/login', json={'username': username, 'password': password})
+
+
+SESSION_TTL = 400 * 24 * 60 * 60
+
+
+def b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
+
+
+def decode_token_payload(token: str) -> dict:
+    body = token.split('.')[0]
+    return json.loads(base64.urlsafe_b64decode(body + '=' * (-len(body) % 4)))
+
+
+def session_secret() -> str:
+    """로컬 .dev.vars 의 SESSION_SECRET 을 읽어 테스트용 서명 토큰을 만들 때만 쓴다(출력하지 않음)."""
+    for line in (ROOT / '.dev.vars').read_text(encoding='utf-8').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        k, sep, v = line.partition('=')
+        if sep and k.strip() == 'SESSION_SECRET':
+            return v.strip()
+    raise RuntimeError('SESSION_SECRET 을 .dev.vars 에서 찾지 못했습니다.')
+
+
+def make_session_token(uid: int, username: str, exp_offset: int, iat_offset: int = 0) -> str:
+    now = int(time.time())
+    payload = {'uid': uid, 'username': username, 'iat': now + iat_offset, 'exp': now + exp_offset}
+    body = b64url(json.dumps(payload, separators=(',', ':')).encode())
+    sig = b64url(hmac_mod.new(session_secret().encode(), body.encode(), hashlib.sha256).digest())
+    return f'{body}.{sig}'
+
+
+def set_cookie_token(resp):
+    """응답 Set-Cookie 헤더의 fdx_session 토큰(디코딩된 값)을 돌려준다."""
+    sc = resp.headers.get('set-cookie', '')
+    for part in sc.split(';'):
+        part = part.strip()
+        if part.startswith('fdx_session='):
+            return urllib.parse.unquote(part[len('fdx_session='):])
+    return None
+
+
+def me_with_token(B, tok, method='GET'):
+    """쿠키 헤더를 직접 지정해 me 로 요청(세션 병합 없이 Set-Cookie 만 검사)."""
+    return requests.request(method, f'{B}/api/auth/me', headers={'cookie': f'fdx_session={tok}'})
 
 
 def run_all(R, B):
@@ -157,8 +207,8 @@ def run_all(R, B):
             and user_a.get('show_in_ranking') is True and isinstance(user_a.get('id'), int) and bool(user_a.get('created_at')), str(user_a))
     R.check('register response leaks no password hash', 'password' not in json.dumps(j).lower(), str(j)[:200])
     sc = r.headers.get('set-cookie', '')
-    R.check('register session cookie HttpOnly/SameSite=Lax/Path/Max-Age=30d',
-            'fdx_session=' in sc and 'HttpOnly' in sc and 'SameSite=Lax' in sc and 'Path=/' in sc and 'Max-Age=2592000' in sc, sc[:200])
+    R.check('register session cookie HttpOnly/SameSite=Lax/Path/Max-Age=400d',
+            'fdx_session=' in sc and 'HttpOnly' in sc and 'SameSite=Lax' in sc and 'Path=/' in sc and 'Max-Age=34560000' in sc, sc[:200])
     token_a = s.cookies.get('fdx_session')
     R.check('session token has 2 parts', bool(token_a) and token_a.count('.') == 1)
     try:
@@ -213,8 +263,8 @@ def run_all(R, B):
     R.check('login uppercase username + correct password → 200', r.status_code == 200 and j.get('ok') is True
             and j.get('authenticated') is True and (j.get('user') or {}).get('username') == 'angler_one', r.text[:200])
     sc = r.headers.get('set-cookie', '')
-    R.check('login cookie HttpOnly/SameSite=Lax/Path/Max-Age=30d',
-            'fdx_session=' in sc and 'HttpOnly' in sc and 'SameSite=Lax' in sc and 'Path=/' in sc and 'Max-Age=2592000' in sc, sc[:200])
+    R.check('login cookie HttpOnly/SameSite=Lax/Path/Max-Age=400d',
+            'fdx_session=' in sc and 'HttpOnly' in sc and 'SameSite=Lax' in sc and 'Path=/' in sc and 'Max-Age=34560000' in sc, sc[:200])
     R.check('login cookie Secure only on https (local http no Secure)', 'Secure' not in sc, sc[:200])
     token = s2.cookies.get('fdx_session')
 
@@ -227,6 +277,61 @@ def run_all(R, B):
     R.check('garbage cookie → species 401', bad.get(f'{B}/api/species').status_code == 401)
     bad.cookies.set('fdx_session', token.split('.')[0] + '.' + token.split('.')[1])
     R.check('valid signature + valid payload → 200', bad.get(f'{B}/api/auth/me').json().get('authenticated') is True)
+
+    # ── 슬라이딩 세션 갱신: 400일 TTL, 남은 기간 < 350일이면 GET /api/auth/me 가 새 400일 쿠키를 재발급 ──
+    fresh_payload = decode_token_payload(token)
+    R.check('login token exp = now + 400d', abs(fresh_payload['exp'] - (int(time.time()) + SESSION_TTL)) <= 5, str(fresh_payload['exp'] - int(time.time())))
+    r = s2.get(f'{B}/api/auth/me')
+    R.check('fresh 400d cookie → me 200 without re-issuing Set-Cookie',
+            r.status_code == 200 and r.json().get('authenticated') is True and 'set-cookie' not in r.headers, str(r.headers.get('set-cookie'))[:160])
+
+    # 기존 30일 토큰(만료까지 30일 남음 < 350일) → 첫 me 호출에서 즉시 400일 쿠키로 승격
+    legacy_token = make_session_token(user_a['id'], 'angler_one', 30 * 24 * 60 * 60, iat_offset=0)
+    r = me_with_token(B, legacy_token)
+    sc = r.headers.get('set-cookie', '')
+    upgraded = set_cookie_token(r)
+    R.check('legacy 30d token → me authenticated + Set-Cookie Max-Age=34560000',
+            r.status_code == 200 and r.json().get('authenticated') is True
+            and 'fdx_session=' in sc and 'Max-Age=34560000' in sc and 'HttpOnly' in sc and 'SameSite=Lax' in sc, sc[:200])
+    R.check('upgraded token differs and exp ≈ now + 400d',
+            bool(upgraded) and upgraded != legacy_token
+            and abs(decode_token_payload(upgraded)['exp'] - (int(time.time()) + SESSION_TTL)) <= 5
+            and decode_token_payload(upgraded)['uid'] == user_a['id'], str(decode_token_payload(upgraded)) if upgraded else 'no token')
+    r = me_with_token(B, upgraded)
+    R.check('upgraded cookie works on next me & is not re-issued again',
+            r.json().get('authenticated') is True and 'set-cookie' not in r.headers, str(r.headers.get('set-cookie'))[:160])
+
+    # 경계값: 남은 351일 → 갱신 안 함 / 남은 349일 → 갱신
+    t351 = make_session_token(user_a['id'], 'angler_one', 351 * 24 * 60 * 60)
+    r = me_with_token(B, t351)
+    R.check('remaining 351d → me 200 & no Set-Cookie',
+            r.json().get('authenticated') is True and 'set-cookie' not in r.headers, str(r.headers.get('set-cookie'))[:160])
+    t349 = make_session_token(user_a['id'], 'angler_one', 349 * 24 * 60 * 60)
+    r = me_with_token(B, t349)
+    sc = r.headers.get('set-cookie', '')
+    refreshed = set_cookie_token(r)
+    R.check('remaining 349d → me re-issues 400d Set-Cookie',
+            r.json().get('authenticated') is True and 'Max-Age=34560000' in sc
+            and bool(refreshed) and refreshed != t349, sc[:200])
+    R.check('349d refresh keeps same uid', bool(refreshed) and decode_token_payload(refreshed)['uid'] == user_a['id'])
+
+    # 갱신 불가 케이스: DB 에 없는 uid · 만료된 토큰 · 위조 토큰 → authenticated=false, Set-Cookie 없음
+    r = me_with_token(B, make_session_token(999999, 'ghost_user', 10 * 24 * 60 * 60))
+    R.check('short token for missing user → authenticated=false & no Set-Cookie',
+            r.status_code == 200 and r.json().get('authenticated') is False and 'set-cookie' not in r.headers, str(r.headers.get('set-cookie'))[:160])
+    r = me_with_token(B, make_session_token(user_a['id'], 'angler_one', -60))
+    R.check('expired token → authenticated=false & no Set-Cookie',
+            r.status_code == 200 and r.json().get('authenticated') is False and 'set-cookie' not in r.headers, str(r.text[:120]))
+    r = me_with_token(B, legacy_token.split('.')[0] + '.AAAA' + legacy_token.split('.')[1][4:])
+    R.check('tampered legacy token → no refresh', r.json().get('authenticated') is False and 'set-cookie' not in r.headers, str(r.text[:120]))
+
+    # 승격된 세션도 로그아웃 시 Max-Age=0 으로 즉시 해제
+    r = requests.post(f'{B}/api/auth/logout', headers={'cookie': f'fdx_session={upgraded}'})
+    sc = r.headers.get('set-cookie', '')
+    R.check('logout after upgrade clears cookie Max-Age=0', r.status_code == 200 and 'Max-Age=0' in sc and sc.strip().startswith('fdx_session=;'), sc[:160])
+    r = me_with_token(B, '')
+    R.check('after upgraded logout (no cookie) me → authenticated=false & no Set-Cookie',
+            r.json().get('authenticated') is False and 'set-cookie' not in r.headers)
 
     # CSRF origin guard
     r = s.post(f'{B}/api/catches', json={}, headers={'origin': 'https://evil.example'})

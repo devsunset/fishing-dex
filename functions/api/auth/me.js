@@ -1,5 +1,10 @@
 import { json, fail, readJson } from '../../_lib/http.js';
-import { verifySession } from '../../_lib/auth.js';
+import {
+  verifySession,
+  shouldRefreshSession,
+  createSessionToken,
+  buildSessionCookie,
+} from '../../_lib/auth.js';
 import { getUserById, userToClient, parseProfilePatch } from '../../_lib/users.js';
 
 async function summaryFor(env, userId) {
@@ -21,13 +26,20 @@ export async function onRequestGet(context) {
   try {
     const row = await getUserById(env, session.uid);
     if (!row) return json({ ok: true, authenticated: false });
+    // 슬라이딩 만료 연장: 남은 기간이 350일 미만이면(기존 30일 쿠키 포함) 400일 새 토큰을 Set-Cookie 로 재발급한다.
+    // DB 에서 사용자 존재를 확인한 뒤에만 갱신한다.
+    const headers = {};
+    if (shouldRefreshSession(session)) {
+      const token = await createSessionToken(env, row);
+      headers['set-cookie'] = buildSessionCookie(request, token);
+    }
     return json({
       ok: true,
       authenticated: true,
       user: userToClient(row),
       summary: await summaryFor(env, row.id),
       photo_storage: env.PHOTOS ? 'r2' : 'd1',
-    });
+    }, 200, headers);
   } catch (err) {
     return fail(500, '사용자 정보를 불러오지 못했습니다.', { detail: String(err && err.message ? err.message : err) });
   }

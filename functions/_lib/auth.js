@@ -2,7 +2,10 @@
 import { getCookie, sessionCookie, clearedSessionCookie } from './http.js';
 
 export const SESSION_COOKIE = 'fdx_session';
-export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+// 브라우저 쿠키 Max-Age 공식 상한(400일) — 로그아웃하기 전까지 사실상 영구 유지.
+export const SESSION_TTL_SECONDS = 400 * 24 * 60 * 60; // 400 days (34,560,000s)
+// 남은 유효기간이 350일 미만이면 /api/auth/me 에서 슬라이딩 갱신한다(접속마다 재발급 방지).
+export const SESSION_REFRESH_THRESHOLD_SECONDS = 350 * 24 * 60 * 60; // 350 days
 export const PBKDF2_ITERATIONS = 100000; // ≥ 50,000 (Cloudflare Workers Web Crypto 상한 100,000)
 const SALT_BYTES = 16;
 const HASH_BYTES = 32;
@@ -95,6 +98,12 @@ export async function verifyPassword(password, stored) {
 }
 
 /* ───────────────────────── 세션 토큰 (HMAC-SHA256) ───────────────────────── */
+
+export function shouldRefreshSession(payload) {
+  if (!payload || typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) return false;
+  const now = Math.floor(Date.now() / 1000);
+  return payload.exp - now < SESSION_REFRESH_THRESHOLD_SECONDS;
+}
 
 export async function createSessionToken(env, user) {
   const secret = getSecret(env);
