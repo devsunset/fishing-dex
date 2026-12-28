@@ -54,6 +54,57 @@ export function matchesSpeciesQuery(item, rawQuery) {
   return false;
 }
 
+/* ───────────── 희귀도·난이도 1~3단계 (기본 데이터 자연 매핑) ───────────── */
+
+const TIER_BY_CATEGORY = {
+  // 바다
+  '멸치·꽁치류': 1, '우럭·볼락류': 1, '가자미·넙치류': 1, '독가시치·쥐치류': 1,
+  '숭어·보리멸류': 1, '전어·청어류': 1, '복어류': 1, '꼼치·물메기류': 1,
+  '베도라치류': 1, '갯벌·갑각류': 1,
+  '게류': 2, '두족류': 2, '고등어·삼치류': 2, '대구·도루묵류': 2, '전갱이·방어류': 2,
+  '돔류': 2, '쥐노래미·농어류': 2, '장어류': 2, '놀래기·혹돔류': 2, '벵에돔·황돔류': 2,
+  '민어·조기류': 2, '홍어·가오리류': 2, '양태·삼세기류': 2, '갈치류': 2, '옥돔류': 2,
+  '임연수어류': 2, '성대류': 2,
+  '바리류': 3, '다랑어·참치류': 3, '아열대·손님고기': 3, '달고기류': 3,
+  // 민물
+  '붕어·잉어류': 1, '피라미·버들치류': 1, '황어·끄리류': 1, '모래무지·참마자류': 1,
+  '동사리류': 1, '살치·치리류': 1, '망둑·밀어류': 1, '납자루류': 1,
+  '송어·은어류': 2, '미꾸리·장어류': 2, '쏘가리·꺽지류': 2, '메기·동자개류': 2,
+  '외래어종': 2, '가물치류': 2,
+  '철갑상어류': 3, '자라류': 3,
+};
+
+const TIER3_SLUGS = new Set([
+  'hok-dom', 'dol-dom', 'daegu', 'myeongtae', 'gaetjang-eo', 'daege', 'bul-eun-dae-ge',
+  'jaet-bang-eo', 'cham-dom', 'gamseong-dom', 'yeolmok-eo', 'ssogari', 'baeseu', 'yeon-eo',
+  'cheol-gap-sang-eo', 'ja-ra', 'baek-nyeon-eo', 'cho-eo', 'dol-mun-eo', 'bulk-bari',
+  'neung-seong-eo', 'jaba-ri', 'cham-da-rang-eo', 'hwang-da-rang-eo', 'ga-da-rang-eo',
+  'man-sae-gi', 'min-eo', 'muneo', 'mu-nui-o-jing-eo',
+]);
+
+const TIER2_SLUGS = new Set([
+  'jwi-noraemi', 'nong-eo', 'bang-eo', 'busiri', 'godeung-eo', 'samchi',
+  'cham-dom', 'gamseong-dom', 'ojingeo', 'gab-ojingeo', 'kkotge', 'sancheon-eo', 'mujigae-song-eo',
+]);
+
+const TIER1_SLUGS = new Set(['gwang-eo']);
+
+/** 희귀도·난이도 1~3 (분류 기반 + 대물/희귀 어종 보정 + 법정 금지체장 기준 보정) */
+export function speciesTier(row) {
+  if (!row) return 1;
+  const slug = String(row.slug || '');
+  let tier = TIER_BY_CATEGORY[String(row.category || '')] || 1;
+  if (TIER3_SLUGS.has(slug)) tier = 3;
+  else if (TIER2_SLUGS.has(slug)) tier = Math.max(tier, 2);
+  const minSize = row.min_size_cm == null ? null : Number(row.min_size_cm);
+  if (minSize != null) {
+    if (minSize >= 40) tier = Math.max(tier, 3);
+    else if (minSize >= 30) tier = Math.max(tier, 2);
+  }
+  if (TIER1_SLUGS.has(slug)) tier = 1;
+  return Math.min(3, Math.max(1, tier));
+}
+
 export function speciesToClient(row) {
   const catchCount = Number(row.catch_count || 0);
   const pb = row.pb_cm == null ? null : Number(row.pb_cm);
@@ -64,6 +115,7 @@ export function speciesToClient(row) {
     name_en: row.name_en,
     water_type: row.water_type,
     category: row.category,
+    tier: speciesTier(row),
     season_text: row.season_text,
     banned_period: row.banned_period,
     ban_start_mmdd: row.ban_start_mmdd || null,

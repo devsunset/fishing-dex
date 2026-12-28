@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0D2F45">
-  <meta name="description" content="실제 낚시로 잡은 고기를 바다·민물로 나눠 모으는 개인 낚시도감">
+  <meta name="description" content="실제 낚시로 잡은 고기를 바다·민물로 나눠 모으는 멀티유저 낚시도감 — 도감·조과 인증 카드·수집왕/대물왕/조과왕 랭킹">
   <title>낚시도감 · FISHING ARCHIVE</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <!-- ───────────── 로그인 화면: 매거진 커버 + 크림 폼 ───────────── -->
+  <!-- ───────────── 로그인 / 회원가입 화면: 매거진 커버 + 크림 폼 ───────────── -->
   <main id="login-view" class="login-view" hidden>
     <div class="login-shell">
       <section class="login-cover" aria-label="낚시도감 소개">
@@ -37,23 +37,74 @@
         <div class="cover-top">
           <p class="cover-eyebrow">FISHING DEX · FIELD ARCHIVE</p>
           <h1 class="cover-title">낚시도감</h1>
-          <p class="cover-sub">바다와 민물에서 만난 물고기를 한 권의 필드 가이드에 기록합니다.</p>
+          <p class="cover-sub">바다와 민물에서 만난 물고기를 한 권의 필드 가이드에 기록하고, 수집왕·대물왕·조과왕으로 겨룹니다.</p>
         </div>
         <div id="login-collage" class="cover-collage" aria-hidden="true"></div>
       </section>
 
       <section class="login-form-side">
-        <form id="login-form" class="login-card" novalidate>
-          <p class="login-kicker">PERSONAL FIELD GUIDE</p>
-          <h2 class="login-title">도감 열기</h2>
-          <p class="login-desc">내가 잡은 고기를 모으는 개인 도감</p>
+        <div class="login-card">
+          <div class="auth-tabs" role="tablist" aria-label="로그인 / 회원가입">
+            <button type="button" class="auth-tab is-active" id="auth-tab-login" data-auth-tab="login" role="tab" aria-selected="true" aria-controls="login-form">로그인</button>
+            <button type="button" class="auth-tab" id="auth-tab-register" data-auth-tab="register" role="tab" aria-selected="false" aria-controls="register-form">회원가입</button>
+          </div>
 
-          <label class="field-label" for="login-password">비밀번호</label>
-          <input id="login-password" class="input input-lg" type="password" name="password" autocomplete="current-password" inputmode="numeric" placeholder="비밀번호 입력" required>
-          <p id="login-error" class="form-error" role="alert" hidden></p>
-          <button id="login-submit" class="btn btn-primary btn-block btn-lg" type="submit">들어가기</button>
-          <p class="login-foot">본인 전용 도감 · 모든 기록은 로그인 후에만 보입니다</p>
-        </form>
+          <form id="login-form" class="auth-form" novalidate>
+            <p class="login-kicker">FIELD GUIDE LOGIN</p>
+            <h2 class="login-title">다시 만났네요</h2>
+            <p class="login-desc">아이디와 비밀번호로 내 낚시도감을 엽니다.</p>
+
+            <div class="field">
+              <label class="field-label" for="login-username">아이디</label>
+              <input id="login-username" class="input input-lg" type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="영문·숫자·_ 3~20자" required>
+              <p id="login-username-error" class="field-error" role="alert" hidden></p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="login-password">비밀번호</label>
+              <div class="pw-field">
+                <input id="login-password" class="input input-lg" type="password" name="password" autocomplete="current-password" placeholder="비밀번호 입력" required>
+                <button type="button" class="pw-eye" data-pw-toggle="login-password" aria-label="비밀번호 보기" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+              <p id="login-password-error" class="field-error" role="alert" hidden></p>
+            </div>
+            <p id="login-error" class="form-error" role="alert" hidden></p>
+            <button id="login-submit" class="btn btn-primary btn-block btn-lg" type="submit">로그인</button>
+            <p class="login-foot">기록은 계정마다 완전히 분리됩니다 · 랭킹 공개 여부는 프로필에서 정할 수 있습니다</p>
+          </form>
+
+          <form id="register-form" class="auth-form" hidden novalidate>
+            <p class="login-kicker">CREATE ACCOUNT</p>
+            <h2 class="login-title">새 도감 시작</h2>
+            <p class="login-desc">이메일·소셜 로그인 없이 아이디와 비밀번호만으로 가입합니다.</p>
+
+            <div class="field">
+              <label class="field-label" for="reg-username">아이디</label>
+              <input id="reg-username" class="input" type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="영문·숫자·_ 3~20자" required>
+              <p class="field-hint">대문자는 소문자로 자동 정리됩니다 (예: angler_01)</p>
+              <p id="reg-username-error" class="field-error" role="alert" hidden></p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="reg-display-name">닉네임 <span class="optional">선택 · 랭킹 표시 이름</span></label>
+              <input id="reg-display-name" class="input" type="text" name="nickname" maxlength="20" autocomplete="nickname" placeholder="비우면 아이디와 동일">
+              <p id="reg-display-name-error" class="field-error" role="alert" hidden></p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="reg-password">비밀번호</label>
+              <div class="pw-field">
+                <input id="reg-password" class="input" type="password" name="password" autocomplete="new-password" placeholder="6자 이상" required>
+                <button type="button" class="pw-eye" data-pw-toggle="reg-password" aria-label="비밀번호 보기" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+              <p id="reg-password-error" class="field-error" role="alert" hidden></p>
+            </div>
+            <p id="register-error" class="form-error" role="alert" hidden></p>
+            <button id="register-submit" class="btn btn-primary btn-block btn-lg" type="submit">회원가입</button>
+            <p class="login-foot">비밀번호는 PBKDF2-SHA256(10만 회)으로 암호화해 저장합니다</p>
+          </form>
+        </div>
       </section>
     </div>
   </main>
@@ -82,12 +133,14 @@
           <a class="top-tab" href="#/dex" data-tab="dex">도감</a>
           <a class="top-tab" href="#/add" data-tab="add">등록</a>
           <a class="top-tab" href="#/records" data-tab="records">기록</a>
+          <a class="top-tab" href="#/rankings" data-tab="rankings">랭킹</a>
           <a class="top-tab" href="#/stats" data-tab="stats">통계</a>
         </nav>
 
-        <button id="logout-btn" class="logout-btn" type="button" aria-label="로그아웃" title="로그아웃">
-          <span class="logout-label">로그아웃</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg>
+        <button id="profile-btn" class="profile-btn" type="button" aria-label="내 프로필 설정" title="내 프로필">
+          <span class="profile-avatar" id="profile-avatar" aria-hidden="true">?</span>
+          <span class="profile-name" id="profile-name">내 계정</span>
+          <svg class="profile-gear" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9.1a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9.1a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg>
         </button>
       </div>
     </header>
@@ -96,6 +149,7 @@
       <section id="view-dex" class="view" hidden></section>
       <section id="view-add" class="view" hidden></section>
       <section id="view-records" class="view" hidden></section>
+      <section id="view-rankings" class="view" hidden></section>
       <section id="view-stats" class="view" hidden></section>
     </main>
 
@@ -111,6 +165,10 @@
       <a class="bottom-tab" href="#/records" data-tab="records">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M4 6h0M4 12h0M4 18h0"/></svg>
         <span>기록</span>
+      </a>
+      <a class="bottom-tab" href="#/rankings" data-tab="rankings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v6a4 4 0 0 1-8 0z"/><path d="M8 6H5a2 2 0 0 0 2 3h1M16 6h3a2 2 0 0 1-2 3h-1"/><path d="M12 14v4M8 20h8"/><path d="M9 20v-2h6v2"/></svg>
+        <span>랭킹</span>
       </a>
       <a class="bottom-tab" href="#/stats" data-tab="stats">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20h20"/><path d="M5 20v-7M10 20V6M15 20V11M20 20V8"/></svg>

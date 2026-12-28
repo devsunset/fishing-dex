@@ -1,9 +1,16 @@
-// All /api routes pass through here: same-origin check + session auth.
-// Only /api/auth/login and /api/health are public.
+// All /api routes pass through here: same-origin check + multi-user session auth.
+// Public: POST /api/auth/login · POST /api/auth/register · GET /api/auth/me · GET /api/health
 import { verifySession } from '../_lib/auth.js';
 import { fail } from '../_lib/http.js';
+import { getUserById, userToClient } from '../_lib/users.js';
 
-const PUBLIC_PATHS = new Set(['/api/auth/login', '/api/auth/me', '/api/health']);
+const ALWAYS_PUBLIC = new Set(['/api/auth/login', '/api/auth/register', '/api/health']);
+
+function isPublic(path, method) {
+  if (ALWAYS_PUBLIC.has(path)) return true;
+  if (path === '/api/auth/me' && method === 'GET') return true;
+  return false;
+}
 
 export async function onRequest(context) {
   const { request, env } = context;
@@ -18,10 +25,16 @@ export async function onRequest(context) {
     }
   }
 
-  if (PUBLIC_PATHS.has(path)) return context.next();
+  if (isPublic(path, request.method)) return context.next();
 
-  const user = await verifySession(env, request);
-  if (!user) return fail(401, '로그인이 필요합니다.');
-  context.data.user = user;
+  const session = await verifySession(env, request);
+  if (!session) return fail(401, '로그인이 필요합니다.');
+  try {
+    const row = await getUserById(env, session.uid);
+    if (!row) return fail(401, '로그인이 필요합니다.');
+    context.data.user = userToClient(row);
+  } catch (err) {
+    return fail(500, '로그인 정보를 확인하지 못했습니다.', { detail: String(err && err.message ? err.message : err) });
+  }
   return context.next();
 }

@@ -1,13 +1,14 @@
 # 낚시도감 (fishing-dex)
 
-실제 낚시로 잡은 고기를 **바다 / 민물**로 나눠 모으는 1인 전용 필드 도감 웹앱.
-Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, 사진은 R2가 있으면 R2에, 없으면 D1(BLOB)에 저장합니다.
+실제 낚시로 잡은 고기를 **바다 / 민물**로 나눠 모으는 **멀티유저 낚시도감** 웹앱.
+아이디 + 비밀번호로 가입해 각자 도감을 관리하고, **수집왕 · 대물왕 · 조과왕** 랭킹으로 겨루며, 조과를 **인증 카드 PNG(1080×1350)** 로 저장할 수 있습니다.
+Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, 사진은 **D1(BLOB)** 에 저장합니다(`photo_storage: "d1"`, R2 미사용).
 
-- 아웃도어 매거진 / 필드 가이드 톤 — 바다 `#0D2F45~#164863` · 민물 `#183B2E~#245442` 풀블리드 히어로(등고선·파도 SVG 패턴), 따뜨한 크림 페이퍼(`#F4F0E6`), 오프화이트 카드(`#FFFFFF`) + 얍은 보더(`#E2DDD2`), 테라코타/코랄(`#C85630`)·웜 골드(`#C58B2A`) 포인트, 모서리 6~10px·가벼운 그림자 (Pretendard 자체 호스팅, 이모지 없음)
+- 아웃도어 매거진 / 필드 가이드 톤 — 바다 `#0D2F45~#164863` · 민물 `#183B2E~#245442` 풀블리드 히어로, 따뜻한 크림 페이퍼(`#F4F0E6`), 오프화이트 카드 + 얇은 보더(`#E2DDD2`), 테라코타/코랄(`#C85630`) · 웜 골드(`#C58B2A`) 포인트 (Pretendard 자체 호스팅, 이모지 없음)
 - 한국 대표 어종 **135종** (바다 90 + 민물 45) 시드 내장 — 제주·남해·동해 인기종, 대물·갯바위·선상, 아열대 손님고기, 두족류·갑각류까지
-- 어종별 **멀티톤 컬러 벡터 일러스트** — 체형 10종(돔·평체·방추형·우럭·장어·소형·오징어·문어·게·메기) × 어종별 팔레트 135종(등→몸통→배 그라데이션 + 지느러미 + 줄무늬·점박이·측선·비늘 + 눈). 미등록은 빈티지 도감 플레이트 정(채도·세피아 조정 + `미등록` 라벨), 등록 완료는 풀 컬러 + PB 하이라이트
-- **새 어종 직접 추가** — 도감·조과 등록 화면에서 희귀종·손님고기를 이름·수역·분류·체형(컬러 미리보기)으로 바로 등록(No. 136부터 자동 번호, `직접 추가` 표시)
-- 비밀번호(간단 PIN) 로그인 · HMAC 서명 HttpOnly 쿠키 세션 (본인 전용, 모든 조회·등록은 로그인 후)
+- 어종별 **멀티톤 컬러 벡터 일러스트** — 체형 10종 × 어종별 팔레트 135종. 미등록은 빈티지 플레이트, 등록 완료는 풀 컬러 + 대표 사진/PB
+- **내 어종 직접 추가** — 희귀종·손님고기를 바로 등록(No. 136부터). 커스텀 어종은 **작성자 본인에게만** 노출됩니다
+- **아이디 + 비밀번호 회원가입 · 로그인** (이메일·소셜 없음) · PBKDF2-SHA256(10만 회) · HMAC 서명 HttpOnly 쿠키 세션(30일) · 기록은 계정별 완전 격리
 
 ---
 
@@ -15,12 +16,16 @@ Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, �
 
 | 탭 | 내용 |
 | --- | --- |
-| **도감** | 풀블리드 히어로 배너(바다/민물 전환 시 색·제목·패턴 부드럽게 전환, `1 / 90종` · `1%` 수집률 + 골드/코랄 프로그레스 바, 하단 `바다 90종 / 민물 45종` 탭), 흰 검색창, `전체 / 잡은 어종 / 미등록` 세그먼트 컨트롤, 가로 스크롤 카테고리 칩, 어종명·영문명·별칭·**초성 검색**(`ㄱㅇ` → 광어·갑오징어·전갱이), 4:3 워시 배경 컬러 일러스트 카드(미등록=빈티지 플레이트 + `미등록` 라벨 / 등록=대표 사진 full-bleed 또는 풀 컬러 일러스트 + **PB cm**·마릿수), `+ 새 어종 직접 추가`, 어종 상세 드로어(제철·대표 미끼·금어기·금지체장·내 PB·포획 히스토리·`이 어종으로 등록`) |
-| **등록** | 모바일 1분 플로우 — 사진 선택/촬영(`accept="image/*"`) → 클라이언트에서 **EXIF 촬영일시·GPS 자동 입력** → Canvas로 **긴 변 1200px·품질 0.82 WebP(미지원 시 JPEG)** 리사이즈(700KB 넘으면 품질을 낮춰 재시도, 서버 상한 1.5MB) → **바다 / 민물** → 어종 초성 검색·선택, 검색 결과가 없거나 하단 버튼으로 **`새 어종 직접 추가`**(입력 후 즉시 자동 선택) → **금어기/금지체장 자동 경고 배너 + PB 힌트** (한국어 받침 조사 자동 처리: `쥐노래미는`, `우럭은`, `광어는`) → 체장(cm)·무게(kg)·미끼·포인트명·좌표(현재 위치 버튼/직접 입력)·포획/방생·메모 → 저장 시 서버가 **첫 포획 / 신기록(+X.Xcm)** 판정, 결과 모달 |
-| **기록** | 최신순 타임라인, 바다/민물·포획/방생·포인트 필터, 카드에 사진·체장·PB·방생 배지·미끼·무게·메모, 좌표가 있으면 **카카오맵 / 네이버지도 / 어항 지도(harbor-fishing-map)** 외부 링크, 수정(같은 폼 재사용)·삭제(확인 모달) |
-| **통계** | 바다/민물 수집률 카드, 총 조과(바다/민물/방생) + 비율 바, 최근 12개월 월별 막대 차트, 체장 TOP 5, 자주 잡은 포인트 TOP 5, 자주 쓴 미끼·채비 TOP 5 |
+| **도감** | 풀블리드 히어로(바다/민물 전환, 수집률 `N / 90종` · `%` 프로그레스), **현재 시즌 한 줄 요약**(`12월 제철 어종 33종 · 금어기 주의 3종`), **수집왕 랭킹 요약 링크**(`수집왕 4위 · 2종 →`). 검색(초성 `ㄱㅇ`·별칭·영문), `전체 / 잡은 어종 / 미등록` + **`지금 제철`** 필터, 카테고리 칩, 4:3 어종 카드에 **절제된 미니 상태 표시 — `제철`(딥 그린·골드) / `금어기`(버건디) 배지 + 희귀도·난이도 3점(●○○~●●●)**, 어종 상세 드로어(제철·희귀도 등급·금어기 `지금 금어기`·금지체장·내 PB·히스토리·`이 어종으로 등록`) |
+| **등록** | 사진 선택/촬영 → 클라이언트 EXIF 촬영일시·GPS 자동 입력 → Canvas 리사이즈(긴 변 1200px·품질 0.82 WebP/JPEG·700KB 가드) → 바다/민물 → 어종 초성 검색/선택(+`새 어종 직접 추가`) → **금어기·금지체장 자동 경고 배너 + PB 힌트**(한국어 받침 조사: `쥐노래미는`·`우럭은`) → 체장·무게·미끼·포인트·좌표·포획/방생·메모 → 저장 시 서버가 첫 포획/신기록(+X.Xcm) 판정 → 결과 모달(**`인증 카드 저장`** 포함) |
+| **기록** | 최신순 타임라인, 바다/민물·포획/방생·포인트 필터, 사진·체장·PB·방생 배지·미끼·무게·메모, 외부 지도 링크(카카오맵/네이버지도/어항 지도), **`인증 카드 저장`**, 수정·삭제 |
+| **랭킹** | 3보드 — **수집왕**(등록 어종 수, `전체/바다/민물`), **대물왕**(최고 체장 — 전체 또는 **어종별 PB 랭킹 드롭다운** `광어·감성돔·우럭·참돔·배스…`), **조과왕**(누적 마릿수, `전체/올해/이번 달` + 수역). **1~3위 네이비/골드/실버/브론즈 포디엄 카드**, 4위~ 리스트 로우(내 계정은 테라코타 좌측 라인 `is-me` 하이라이트), **내 순위 카드**(순위·수치·상위 %·참가 인원, 30위 밖이나 기록 0이어도 표시), 공개 OFF 시 `랭킹 비공개 중` 안내, 빈 상태 CTA `첫 조과 등록하고 랭킹 도전하기` |
+| **통계** | 바다/민물 수집률, 총 조과·비율, 최근 12개월 월별 막대, 체장 TOP 5, 자주 잡은 포인트/미끼 TOP 5 (본인 기준) |
 
-모바일(390×844, 360×740)은 하단 고정 탭 바, 데스크톱(≥900px)은 상단 탭 바를 씁니다.
+- **헤더 우측 프로필 버튼**(아바타 + 닉네임) → **프로필 모달**: 닉네임 변경, **랭킹 공개 ON/OFF 토글**, 비밀번호 변경(현재 비밀번호 검증), 내 아이디·가입일·총 기록·등록 어종·수집왕 순위 요약, 로그아웃
+- **로그인 / 회원가입 화면**: 좌측 딥 오션 매거진 커버 + 9종 컬러 일러스트 콜라주, 우측 **`로그인` / `회원가입` 탭 전환**, 아이디·비밀번호·닉네임(선택) 폼, **비밀번호 보기 눈 아이콘**, 인라인 유효성 오류
+- **조과 인증 카드 PNG (Canvas 1080×1350)** — 결과 모달과 기록 카드의 `인증 카드 저장` 버튼으로 다운로드: 사용자 사진(없으면 컬러 일러스트) + 어종명 + 체장(cm) 크게 + 날짜·무게·포인트·미끼 + PB/첫 포획 스탬프 + `FISHING ARCHIVE · 낚시도감` 워터마크 + `by 닉네임`
+- **5탭 내비게이션** — `도감 · 등록 · 기록 · 랭킹 · 통계` (데스크톱 상단 탭 / 모바일 하단 5탭, 390×844·360×740 넘침·글자 잘림 0건)
 
 ---
 
@@ -29,44 +34,37 @@ Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, �
 ```
 fishing-dex/
 ├── migrations/
-│   ├── 0001_init.sql            # species / catches / catch_photos / login_attempts
-│   ├── 0002_seed_species.sql    # 기존 65종 시드 (바다 40 + 민물 25)
-│   └── 0003_expand_species.sql  # is_custom 컬럼 + 135종 전체 시드(INSERT OR IGNORE, 바다 90 + 민물 45)
+│   ├── 0001_init.sql              # species / catches / catch_photos / login_attempts
+│   ├── 0002_seed_species.sql      # 기존 65종 시드
+│   ├── 0003_expand_species.sql    # is_custom 컬럼 + 135종 전체 시드
+│   └── 0004_users_and_ranking.sql # users · catches.user_id · species.created_by · catch_photos.uploaded_by
+│                                  # (+ 기존 데이터가 있을 때만 legacy owner 로 안전 귀속)
 ├── functions/
-│   ├── _lib/                    # http·auth(HMAC 세션)·species(초성 검색)·validate·catches
+│   ├── _lib/                      # http · auth(PBKDF2+HMAC 세션) · users · species(초성·tier) · validate · catches
 │   └── api/
-│       ├── _middleware.js       # 동일 출처(CSRF) 검사 + 세션 인증 (login·me·health 외)
-│       ├── health.js            # GET
-│       ├── stats.js             # GET
-│       ├── auth/login.js        # POST (brute-force 8회/10분 제한)
-│       ├── auth/logout.js       # POST
-│       ├── auth/me.js           # GET → { authenticated }
-│       ├── species/index.js     # GET 목록/검색/필터/수집률 · POST 새 어종 직접 추가
-│       ├── species/[slug].js    # GET 상세 + 히스토리 · DELETE(직접 추가 어종만, 조과 0건일 때)
-│       ├── catches/index.js     # GET 목록(필터) / POST 등록(PB 판정)
-│       ├── catches/[id].js      # GET / PUT·PATCH / DELETE (사진 고아 정리)
-│       ├── photos/index.js      # POST 업로드 (multipart · JSON data URL · raw image/*)
-│       └── photos/[key].js      # GET 사진 (R2 또는 D1 BLOB, ETag/304)
-├── public/                      # 정적 프런트 (빌드 없음)
-│   ├── index.html
-│   ├── styles.css
-│   ├── app.js                   # 해시 라우팅 SPA (#/dex, #/add, #/records, #/stats)
-│   ├── exif.js                  # 순수 JS JPEG EXIF 파서 (DateTimeOriginal + GPS)
-│   ├── silhouettes.js           # 멀티톤 컬러 어종 일러스트 — 체형 10종 × 어종별 팔레트 135종
-│   ├── favicon.svg · _headers   # 파비콘 · CSP/보안 헤더
+│       ├── _middleware.js         # 동일 출처(CSRF) 검사 + 세션 인증 → context.data.user
+│       ├── health.js              # GET
+│       ├── stats.js               # GET (본인 기준)
+│       ├── rankings.js            # GET (수집왕·대물왕·조과왕 · top 30 + me)
+│       ├── auth/register.js       # POST 가입(즉시 세션 발급)
+│       ├── auth/login.js          # POST (IP당 10분 8회 실패 → 429)
+│       ├── auth/logout.js         # POST 쿠키 삭제
+│       ├── auth/me.js             # GET(공개) · PATCH(닉네임·랭킹 공개)
+│       ├── auth/password.js       # POST 현재 비밀번호 검증 후 변경
+│       ├── species/index.js       # GET(기본+내 커스텀) · POST 새 어종(작성자 전용)
+│       ├── species/[slug].js      # GET 상세 · DELETE(내 커스텀만)
+│       ├── catches/index.js       # GET·POST (user_id = me 격리)
+│       ├── catches/[id].js        # GET / PUT·PATCH / DELETE (타인 ID 404)
+│       ├── photos/index.js        # POST 업로드 (multipart · JSON data URL · raw image/*, uploaded_by)
+│       └── photos/[key].js        # GET(본인 · 공개 대표 PB 사진) · DELETE(본인·미연결만)
+├── public/                        # 정적 프런트 (빌드 없음)
+│   ├── index.html · styles.css · app.js  # 해시 라우팅 (#/dex, #/add, #/records, #/rankings, #/stats)
+│   ├── exif.js · silhouettes.js · favicon.svg · _headers
 │   └── fonts/PretendardVariable.woff2
-├── scripts/
-│   ├── build_seed.py            # 어종 시드 SQL 생성기
-│   └── dev.sh                   # 로컬 개발 서버 + 로컬 D1 마이그레이션
+├── scripts/build_seed.py · dev.sh
 ├── tests/
-│   ├── _server.py               # 로컬 wrangler pages dev 실행 헬퍼
-│   ├── api_e2e.py               # API 실제 호출 E2E (172 checks)
-│   ├── browser_qa.py            # Playwright 실브라우저 QA (245 checks) + 스크린샷
-│   ├── make_fixtures.py         # EXIF 테스트 사진 생성
-│   └── fixtures/                # catch_exif.jpg(EXIF date+GPS) · catch_plain.jpg · sample.png
-├── wrangler.toml
-├── .dev.vars.example            # (`.dev.vars` 는 커밋 금지)
-└── .gitignore
+│   ├── _server.py · api_e2e.py (308 checks) · browser_qa.py (217 checks) · make_fixtures.py · fixtures/
+├── wrangler.toml · .dev.vars.example · .gitignore
 ```
 
 ---
@@ -75,154 +73,135 @@ fishing-dex/
 
 ```bash
 cd fishing-dex
-cp .dev.vars.example .dev.vars        # 없으면 scripts/dev.sh 가 복사해 줌
-bash scripts/dev.sh                   # 로컬 D1 마이그레이션 후 http://127.0.0.1:8788
+cp .dev.vars.example .dev.vars        # 없으면 scripts/dev.sh 가 복사
+bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0004) 후 http://127.0.0.1:8788
 ```
 
-- `.dev.vars` 기본 로컬 개발값
-  - `ADMIN_PASSWORD=1234`
-  - `SESSION_SECRET=local-dev-only-...` (아무 긴 문자열)
-- ⚠️ **원격 배포 전에는 반드시 `ADMIN_PASSWORD`를 4자리 숫자 PIN이 아닌 다른 값으로 바꾸고**, `SESSION_SECRET`도 새 임의 문자열로 교체하세요. (`wrangler pages secret put` 참고 — 아래 6장)
-- `node` / `wrangler` 가 PATH에 없으면 `NODE_BIN`, `WRANGLER_BIN` 환경변수로 경로를 지정할 수 있습니다.
-
-### 로컬 D1 초기화(시드부터 다시)
-
-```bash
-rm -rf .wrangler/state
-wrangler d1 migrations apply fishing-dex-db --local
-```
+- `.dev.vars` — `SESSION_SECRET`(32자 이상 임의 문자열)만 필수. (`ADMIN_PASSWORD` 는 더 이상 로그인에 쓰지 않습니다)
+- 로컬 D1 초기화: `rm -rf .wrangler/state && wrangler d1 migrations apply fishing-dex-db --local`
 
 ---
 
 ## 4. 어종 데이터 & 법령 기준
 
-- 시드: `migrations/0002_seed_species.sql`(기존 65종) + `migrations/0003_expand_species.sql`(135종 전체, `INSERT OR IGNORE`) — 생성기 `scripts/build_seed.py`. `wrangler d1 migrations apply` 는 적용한 마이그레이션을 기록하므로 두 파일을 순서대로 한 번씩 실행합니다. 0003 은 `is_custom` 컬럼을 추가하고 기존 민물 25종의 `sort_order` 를 91~115로 옮깁니다(0002 없이 단독 적용해도 135종).
-- 도감 번호(No.)는 전역 `sort_order` 순서입니다 — 바다 1~90, 민물 91~135, `새 어종 직접 추가`는 136부터. 어종 `id`/`slug`는 기존 65종 그대로 유지했습니다.
-- 신규 70종은 전국 공통 금어기·금지체장이 확인된 값만 넣었고, 확실하지 않은 값은 `NULL`/빈 문자열로 두어 화면의 참고 고지를 따릅니다.
-- 수정은 `scripts/build_seed.py` 를 고친 뒤 `python3 scripts/build_seed.py` 로 SQL을 다시 만들고 마이그레이션을 재적용합니다.
-- 각 어종 필드: `id, slug, name_ko, name_en, water_type(sea|fresh), category, season_text, banned_period, ban_start_mmdd, ban_end_mmdd, min_size_cm, min_size_note, typical_bait, description, silhouette_key, aliases, sort_order`
+- 시드: `0002`(기존 65종) + `0003`(135종 전체, `INSERT OR IGNORE`) — 생성기 `scripts/build_seed.py`. 도감 번호(No.)는 전역 `sort_order` 순서(바다 1~90, 민물 91~135, 직접 추가 136부터).
+- 각 어종 필드: `id, slug, name_ko, name_en, water_type(sea|fresh), category, season_text, banned_period, ban_start_mmdd, ban_end_mmdd, min_size_cm, min_size_note, typical_bait, description, silhouette_key, aliases, sort_order, is_custom, created_by`
+- **`tier` (희귀도·난이도 1~3)** — 서버가 기본 데이터에서 자연스럽게 매핑: 분류 기반(바리류·다랑어·아열대·달고기·철갑상어·자라 = 3, 돔류·방어·두족류·고등어 = 2, 멸치·우럭·복어·붕어 = 1 등) + 대물/희귀 어종 보정(혹돔·돌돔·대구·명태·갯장어·대게·참돔·감성돔·쏘가리·배스·연어·민어·문어·무늬오징어 = 3) + 금지체장 보정(40cm↑ = 3, 30cm↑ = 2) + 광어 = 1
 - **금어기·금지체장 출처** (2026-12-28 확인)
   - 수산자원관리법 시행령 **[별표 1]** 수산자원의 포획·채취 금지 기간·구역 및 수심 (개정 2026-06-23)
   - 수산자원관리법 시행령 **[별표 2]** 수산자원의 포획·채취금지 체장 또는 체중 (개정 2024-06-04)
-- 원칙
-  - 공식 별표에 **확실한 값만** `min_size_cm` / `ban_start_mmdd`·`ban_end_mmdd` 에 넣었습니다.
-  - 해양수산부 장관 **고시**로 기간이 정해지는 어종(고등어·꽃게)은 고정 구간을 두지 않고(`ban_start_mmdd = NULL`) `banned_period` 문장으로만 안내합니다.
-  - **민물 45종**은 전국 공통 금어기·금지체장이 없어(광역시·도 고시) 모두 `NULL`/빈 값이며 화면에 "지자체 고시 확인"을 표시합니다.
-  - 앱의 자동 경고 배너와 상세 화면에는 항상 **"참고용 · 수산자원관리법 시행령 별표와 지자체·해양수산부 최신 고시 확인"** 고지가 붙습니다.
-
-| 종 | 금어기 (별표 1) | 금지체장 (별표 2) |
-| --- | --- | --- |
-| 광어(넙치) | — | 35cm 이하 |
-| 우럭(조피볼락) | — | 23cm 이하 |
-| 볼락 | — | 15cm 이하 |
-| 쥐노래미 | 11/1~12/31 (백령·대청 11/15~12/14) | 20cm 이하 |
-| 농어 | — | 30cm 이하 |
-| 도다리(문치가자미) | 12/1~다음 해 1/31 | 20cm 이하 |
-| 참돔 | — | 24cm 이하 |
-| 감성돔 | 5/1~5/31 | 25cm 이하 |
-| 돌돔 | — | 24cm 이하 |
-| 고등어 | 4/1~6/30 중 1개월(장관 고시) | 21cm 이하(어획량 20% 미만 예외) |
-| 삼치 | 5/1~5/31 | — |
-| 방어 | — | 30cm 이하 |
-| 청어 | — | 20cm 이하 |
-| 대구 | 1/16~2/15 | 35cm 이하 |
-| 도루묵 | — | 11cm 이하 |
-| 명태 | 연중(1/1~12/31) | — |
-| 아나고(붕장어) | — | 35cm 이하(항문장) |
-| 갯장어(하모) | — | 40cm 이하 |
-| 오징어(살오징어) | 4/1~5/31 (업종별 4/30까지) | 15cm 이하(외투장, 20% 미만 예외) |
-| 주꾸미 | 5/11~8/31 | — |
-| 문어(참문어) | 5/16~6/30 (시·도 별도 고시 가능) | 대문어 600g 이하(일부 해역, 체장 아님) |
-| 낙지 | 6/1~6/30 (시·도 고시 가능) | — |
-| 대게 | 6/1~11/30 (일부 해역 별도) | 두흉갑장 9cm 이하 |
-| 꽃게 | 6/1~9/30 중 2개월 이내(장관 고시, 보통 6/21~8/20) | 두흉갑장 6.4cm 이하 |
-| 전어 | 5/1~7/15 (강원·경북 제외) | — |
-
-> 법령은 수시로 바뀝니다. 해마다 `scripts/build_seed.py` 의 값을 최신 별표와 대조해 갱신하세요.
+- 원칙: 공식 별표에 확실한 값만 `min_size_cm`/금어기 구간에 넣고, 장관 고시 어종(고등어·꽃게)은 문장 안내만, 민물 45종은 지자체 고시 확인 안내. 앱 경고 배너·드로어에는 항상 **"참고용 · 최신 고시 확인"** 고지가 붙습니다.
+- **제철 판정** — `season_text`의 괄호 월 구간(`가을~초겨울 (10~12월)`, `봄·가을 (4~5월, 10~11월)` — 연도 넘김 지원) 또는 계절 단어(봄/여름/가을/겨울, 초·늦 계절, `사계절`)를 프런트에서 월 배열로 파싱 → 현재 월(KST)과 비교. 카드 배지·`지금 제철` 필터·히어로 시즌 요약·드로어에 사용.
 
 ---
 
 ## 5. API
 
-모든 `/api/*` 는 `Origin` 이 다른 쓰기 요청을 403 으로 막고, `login`·`me`·`health` 외에는 유효한 세션 쿠키가 필요합니다(없으면 401).
+모든 `/api/*` 는 `Origin` 이 다른 쓰기 요청을 403 으로 막습니다. 공개 경로는 `POST /api/auth/login` · `POST /api/auth/register` · `GET /api/auth/me` · `GET /api/health` 뿐이며, 나머지는 유효한 세션 쿠키가 필요합니다(없으면 401).
+
+### 인증 · 프로필
 
 | Method | Path | 설명 |
 | --- | --- | --- |
-| GET | `/api/health` | 상태·어종 수·사진 저장소(`d1`/`r2`) |
-| POST | `/api/auth/login` | `{ password }` → 세션 쿠키(30일, HttpOnly·SameSite=Lax·Secure on https). 10분 내 8회 실패 시 429 |
-| POST | `/api/auth/logout` | 쿠키 삭제 |
-| GET | `/api/auth/me` | `{ authenticated: true/false }` |
-| GET | `/api/species` | 쿼리 `water`, `q`(초성·별칭·영문), `category`, `status`(all/caught/uncaught). `items`, `summary`, `categories` |
-| GET | `/api/species/:slug` | 상세 + `history` + PB (+ `is_custom`) |
-| POST | `/api/species` | 새 어종 직접 추가(인증·same-origin). `{ name_ko(1~40, 필수), water_type, category(기본 기타·희귀종), name_en, description, silhouette_key }` → 201 `{ item }` / 중복 이름·별칭 409 / 검증 400 |
-| DELETE | `/api/species/:slug` | `is_custom=1` 이고 연결 조과 0건일 때만 삭제. 기본 어종 403 · 조과 있음 409 |
-| GET | `/api/catches` | 쿼리 `water`, `disposition`, `spot`, `species(슬러그)`, `species_id`, `limit`, `offset` → `items`, `total`, `spots` |
-| POST | `/api/catches` | 조과 등록 → `item`, `result{ first_catch, new_pb, pb_delta, previous_pb_cm, pb_cm, catch_count }` |
-| GET/PUT/PATCH/DELETE | `/api/catches/:id` | 조회·수정(같은 판정 반환)·삭제(연결된 고아 사진도 삭제) |
-| POST | `/api/photos` | multipart `file` · JSON `{ dataUrl }` · raw `image/*` (WebP/JPEG/PNG, ≤1.5MB) → `{ key, url }` |
-| GET | `/api/photos/:key` | 사진 바이트 (ETag/304, `nosniff`, `Cache-Control: private, immutable`) |
-| GET | `/api/stats` | `summary`, `collection`, `by_water`, `pb_top`, `monthly`(최근 12개월, KST), `top_spots`, `top_baits` |
+| POST | `/api/auth/register` | `{ username, password(6자↑), display_name?(선택→username) }` → **201** + 즉시 세션 쿠키. username 소문자 정규화·`^[a-z0-9_]{3,20}$`. 중복 **409**, 검증 **400**(`field`). 첫 가입자 `admin`, 이후 `user` |
+| POST | `/api/auth/login` | `{ username, password }` → 200 + 쿠키(30일, HttpOnly·SameSite=Lax·https Secure). 아이디/비밀번호 불일치 **401**, 누락 **400**, IP당 10분 내 8회 실패 → **429** (성공 시 실패 카운터 초기화) |
+| POST | `/api/auth/logout` | 쿠키 삭제(`Max-Age=0`) |
+| GET | `/api/auth/me` | 미로그인 200 `{ authenticated:false }` / 로그인 시 `{ authenticated:true, user:{id,username,display_name,role,show_in_ranking,created_at,updated_at}, summary:{total_catches,species_caught} }` |
+| PATCH | `/api/auth/me` | `{ display_name?, show_in_ranking? }` → 닉네임(1~20자)·랭킹 공개 토글 |
+| POST | `/api/auth/password` | `{ current_password, new_password(6자↑) }` → 현재 비밀번호 불일치 **401**, 새 비밀번호 검증 **400** |
 
-### 사진 저장
-1. 브라우저: EXIF(촬영일시·GPS) 파싱 → Canvas 리사이즈(1200px, 0.82 WebP/JPEG, 700KB 가드) → 저장 시 `POST /api/photos`
-2. 서버: **R2 바인딩(`PHOTOS`)이 있으면 R2에 저장**하고 `catch_photos.storage='r2'` 메타데이터만 남김. 없으면 `catch_photos.data`(D1 BLOB) 폴백 → 어느 환경에서도 동작.
-3. 조과 삭제·사진 교체 시 참조가 사라진 사진은 자동 삭제됩니다.
+- 세션 토큰: `base64url(payload).base64url(HMAC-SHA256)` — payload `{ uid, username, iat, exp }`. `_middleware.js` 가 `uid` 로 DB 사용자를 다시 확인합니다.
+- 비밀번호: Web Crypto **PBKDF2-SHA256**, 랜덤 salt 16B, **100,000회**(Cloudflare Workers 상한), 256-bit 출력, `pbkdf2-sha256$iter$salt$hash` 형식, 상수 시간 비교. 응답·로깅에 비밀번호 해시를 절대 포함하지 않습니다.
+- 데이터 격리: 조과·통계·어종 수집 집계는 항상 `user_id = me`. 커스텀 어종은 `is_custom=1 AND created_by=me` 만 조회·수정·삭제 가능(타인 커스텀은 404, 같은 이름도 사용자별 독립). 사진은 업로드한 본인만 읽기/삭제, 타인은 **랭킹 공개 사용자의 해당 어종 PB(대표 기록) 사진**만 읽기 가능(비공개 기록 사진 403).
+
+### 어종 · 조과 · 사진 · 통계
+
+| Method | Path | 설명 |
+| --- | --- | --- |
+| GET | `/api/species` | 기본 135종 + 내 커스텀. 쿼리 `water`, `q`(초성·별칭·영문), `category`, `status`(all/caught/uncaught). `items`(tier 포함), `summary`, `categories` |
+| GET | `/api/species/:slug` | 상세 + (본인) `history` + PB (+ `is_custom`). 타인 커스텀 404 |
+| POST | `/api/species` | 새 어종 직접 추가. `{ name_ko, water_type, category?, name_en?, description?, silhouette_key? }` → 201 / 내 도감 내 중복 409 / 검증 400 |
+| DELETE | `/api/species/:slug` | 내 커스텀이고 내 조과 0건일 때만 200. 기본 어종 403, 조과 있음 409, 타인 커스텀 404 |
+| GET | `/api/catches` | 내 조과만. `water`, `disposition`, `spot`, `species`, `species_id`, `limit`, `offset` → `items`, `total`, `spots` |
+| POST | `/api/catches` | 조과 등록 → `item`, `result{ first_catch, new_pb, pb_delta, previous_pb_cm, pb_cm, catch_count }` (모두 본인 기준) |
+| GET/PUT/PATCH/DELETE | `/api/catches/:id` | 내 기록만(타인 ID 404). 삭제·사진 교체 시 고아 사진도 삭제 |
+| POST | `/api/photos` | multipart `file` · JSON `{ dataUrl }` · raw `image/*` (WebP/JPEG/PNG, ≤1.5MB) → `{ key, url }`, `uploaded_by=me` |
+| GET | `/api/photos/:key` | 본인 업로드·내 조과 사진 또는 공개 PB 대표 사진(ETag/304, `nosniff`, `Cache-Control: private, immutable`). 그 외 403 |
+| DELETE | `/api/photos/:key` | 본인 업로드 + 조과 미연결 사진만 200 (연결 409, 타인 403) |
+| GET | `/api/stats` | 본인 기준 `summary`, `collection`, `by_water`, `pb_top`, `monthly`(최근 12개월 KST), `top_spots`, `top_baits` |
+
+### 랭킹
+
+`GET /api/rankings?type=collection|bigfish|count&water=all|sea|fresh&period=all|year|month&species_id=<id>`
+
+- **`collection` (수집왕)** — 등록(포획) 어종 수(DISTINCT). `water` 필터. `detail: { sea, fresh }`
+- **`bigfish` (대물왕)** — 전체 최고 체장(`species_id` 없음) 또는 **어종별 개인 PB**(`species_id` 지정). 사용자별 최고 체장 한 마리(동점이면 먼저 잡은 기록). `detail: { species_id, species_slug, species_name, water_type, silhouette_key, caught_at(날짜), photo_url? }` — `photo_url` 은 랭킹 공개 사용자의 대표 PB 사진만
+- **`count` (조과왕)** — 누적 마릿수. `period=all|year|month`(KST 현재 연/월), `water` 필터
+- `show_in_ranking = 1` 인 사용자의 공개 집계만 반환(동점은 공동 순위). **비밀번호·아이디(`username`)·좌표·포인트명 등 민감 정보 절대 미포함** — 표시 이름(`display_name`)만 노출
+- 응답: `top`(상위 30명, `{ rank, user_id, display_name, value, unit, is_me, detail }`), `me`(`{ in_ranking, show_in_ranking, rank, value, unit, top_percent, total_participants, in_top, display_name, detail }`), `total_participants`, `top_limit: 30`
+- `me` 는 30위 밖·기록 0·비공개 상태도 항상 포함: 비공개면 `in_ranking:false, rank:null` / 기록 없으면 `rank:null, value:0` / 순위권이면 `top_percent = ceil(rank / total × 100)`
 
 ---
 
-## 6. Cloudflare 원격 배포 (무료 플랜)
+## 6. 데이터 마이그레이션 (`0004_users_and_ranking.sql`)
 
-`wrangler` 로그인이 필요합니다(`wrangler login` 또는 `CLOUDFLARE_API_TOKEN`).
+- `users` 새 테이블 / `catches.user_id` 추가 / `species.created_by` 추가(기본 135종 NULL = 공용) / `catch_photos.uploaded_by` 추가 + 인덱스
+- **기존 데이터 안전 귀속**: 기존 `catches` 가 1건이라도 있으면 로그인 불가 placeholder(`password_hash='legacy:disabled'`, `show_in_ranking=0`, `role='admin'`)인 `owner` 계정을 만들어 기존 조과·커스텀 어종·사진을 유실 없이 귀속합니다. 기존 조과가 0건이면 `owner` 계정도 만들지 않습니다.
+- 적용 순서(원격): ① `SELECT COUNT(*) FROM catches` 로 기존 행 확인 → ② `wrangler d1 migrations apply fishing-dex-db --remote` → ③ `species` 135종 유지 확인
+- 0001~0003 파일은 수정하지 않았습니다.
+
+---
+
+## 7. Cloudflare 원격 배포 (무료 플랜)
+
+`wrangler` 로그인이 필요합니다(`CLOUDFLARE_API_TOKEN`).
 
 ```bash
-# 1) D1 데이터베이스 생성 → 출력된 database_id 를 wrangler.toml 에 반영
-wrangler d1 create fishing-dex-db
-
-# 2) 마이그레이션(스키마 + 0002 기존 65종 + 0003 135종) 원격 적용
-wrangler d1 migrations apply fishing-dex-db --remote
-
-# 3) Pages 프로젝트 생성 (git 연동 안 하고 직접 배포할 때)
-wrangler pages project create fishing-dex --production-branch main
-
-# 4) 비밀값 등록 — 로컬 .dev.vars 값과 다르게!
-wrangler pages secret put ADMIN_PASSWORD --project-name fishing-dex
-wrangler pages secret put SESSION_SECRET --project-name fishing-dex
-
-# 5) 배포 (public + functions + _headers)
+wrangler d1 migrations apply fishing-dex-db --remote     # 0004 적용
+wrangler pages secret put SESSION_SECRET --project-name fishing-dex   # 없을 때만
 wrangler pages deploy public --project-name fishing-dex --branch main
 ```
 
-- 배포 후 주소: `https://fishing-dex.pages.dev` (프로젝트 이름에 따라 `*.pages.dev` 서브도메인 생성)
-- **GitHub 연동 자동 배포**를 원하면 Cloudflare 대시보드 → Workers & Pages → `fishing-dex` → Settings → Builds & deployments 에서 저장소 `devsunset/fishing-dex` 를 연결하고
-  - Framework preset: `None`, Build command: `exit 0`(또는 빈 값), Build output directory: `public`, Root directory: `/`
-- **R2 사진 저장(선택)**: 대시보드에서 R2 버킷 `fishing-dex-photos` 생성 → `wrangler.toml` 의 `[[r2_buckets]]` 주석 해제 → 재배포. R2를 켜지 않아도 D1 폴백으로 모든 기능이 동작합니다.
-- `wrangler.toml` 의 `database_id` 는 생성 전 자리표시자(`00000000-0000-4000-8000-000000000000`)입니다. **원격 배포 전 1)에서 받은 값으로 반드시 교체**하세요.
+- 배포 후 주소: `https://fishing-dex.pages.dev`
+- `wrangler.toml` 의 `database_id` 는 원격 `fishing-dex-db` 값으로 설정되어 있습니다.
+- 사진은 R2 없이 D1 `catch_photos` BLOB 로 저장합니다 (`photo_storage: "d1"`).
 
 ---
 
-## 7. 테스트
+## 8. 테스트
 
 ```bash
 # 1) 백엔드 API 실제 호출 E2E (로컬 D1 초기화 → wrangler pages dev → 전 엔드포인트 호출 → 종료)
-python3 tests/api_e2e.py            # 172 PASS / 0 FAIL
+python3 tests/api_e2e.py        # 308 PASS / 0 FAIL
 
-# 2) 실브라우저 QA (Playwright Chromium, 데스크톱 1440×900 · 모바일 390×844 · 360×740)
-python3 tests/browser_qa.py         # 245 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
+# 2) 실브라우저 QA (Playwright Chromium, 1440×900 · 390×844 · 360×740)
+python3 tests/browser_qa.py     # 217 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
 ```
 
-- 최신 실행 결과: **API E2E 172 PASS / 0 FAIL**, **브라우저 QA 245 PASS / 0 FAIL**
-- 브라우저 QA가 검증하는 것: 로그인 실패·성공, 아웃도어 매거진 히어로(바다/민물 제목·색 전환), 바다 90종/민물 45종 전환, 컬러 일러스트 그라데이션 렌더, 초성·이름 검색, 상태/카테고리 필터, 어종 상세 드로어, 사진 EXIF 자동 채움 + 1200×900 리사이즈, 금어기·금지체장 경고 배너 토글, **한국어 받침 조사(`쥐노래미는`·`광어는`·`우럭은`)와 수역 라벨(`바다 / 민물`)**, 현재 위치/좌표 지우기, 첫 포획/신기록(+X.Xcm)/PB 유지 모달, **새 어종 직접 추가(도감 빈 검색·조과 등록 화면 → 모달 체형 미리보기 → 즉시 자동 선택 → 도감 컬러 일러스트 카드 · No. 136/137 · 중복 409)**, 기록 필터·수정·삭제(확인 모달), 통계 화면 갱신, 로그아웃·재로그인, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
-- 콘솔 오류 집계에서 **의도적으로 틀린 비밀번호를 넣어 발생하는 401 네트워크 로그 1건**(`/api/auth/login`)과 **의도한 중복 어종 409 로그 1건**(`/api/species`)만 분리합니다. 그 외 콘솔 오류·`pageerror`는 0건이어야 통과합니다.
-- 헤드리스 환경에서 Chromium 라이브러리가 필요하면 `LD_LIBRARY_PATH` 를 지정해 실행하세요. (예: 이 작업 환경은 `/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu`)
+- API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 30일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, 로그아웃, 브루트포스 8회→429(IP 기준)
+- 브라우저 QA가 검증하는 것: 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, 기록 필터·수정·삭제, **랭킹(포디엄 3장·골드/실버/브론즈·4위 내 계정 하이라이트·내 순위 카드·수역/어종별 대물/기간 필터·내가 3위 포디엄인 경우·기록 없음/비공개 상태)**, 통계, 프로필 모달(닉네임 변경·랭킹 공개 OFF→비공개 카드→ON 복원·비밀번호 오류/변경·모달 로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
+- 의도한 네트워크 오류(틀린 로그인 401, 비밀번호 변경 401, 중복 어종 409)만 분리 집계하고, 그 외 콘솔 오류·`pageerror`는 0건이어야 통과합니다.
+- 헤드리스 환경에서 Chromium 라이브러리가 필요하면 `LD_LIBRARY_PATH` 를 지정하세요. (예: `/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu`)
+
+### 스크린샷 (`/workspace/downloads/fishing-dex/`)
+
+| 파일 | 내용 |
+| --- | --- |
+| `desktop-login.png` | 로그인/회원가입 커버 (9종 콜라주 + 탭 폼) |
+| `desktop-dex-sea.png` | 고도화된 바다 도감 — 시즌 요약·랭킹 요약 링크·지금 제철·제철/금어기 배지·난이도 점 |
+| `desktop-rankings.png` | 랭킹 탭(대물왕) — 1~3위 포디엄 + 어종별 대물 드롭다운 + 4위 내 계정 하이라이트 |
+| `mobile-dex-sea.png` | 모바일 390 도감 + 하단 5탭 |
+| `mobile-rankings.png` | 모바일 390 랭킹 — 포디엄·내 순위·is-me 로우 |
+| `catch-share-card.png` | Canvas 로 생성된 실제 1080×1350 인증 카드 샘플 |
+| `extras/` | 프로필 모달·어종 드로어·등록 폼·결과 모달·통계 등 추가 캡처 |
 
 ---
 
-## 8. 보안 메모 & 한계
+## 9. 보안 메모 & 한계
 
-- 단일 사용자(owner) 전용입니다. 세션은 HMAC-SHA256 서명 쿠키(30일, HttpOnly·SameSite=Lax, HTTPS에서 Secure)로, **로그아웃은 쿠키를 지우는 방식**이므로 브라우저 밖으로 유출된 기존 토큰은 만료 전까지 유효합니다. 의심되면 `SESSION_SECRET` 을 교체하세요.
-- `새 어종 직접 추가`는 로그인한 본인만 가능하고, 이름·별칭 중복은 409로 막으며, 기본 어종은 삭제할 수 없습니다(직접 추가 어종도 조과가 있으면 삭제 409).
-- **법정 정보 미확인 종**: 신규 70종은 전국 공통 기준이 확실한 항목만 `NULL`로 두었으므로, 제주·지자체 고시(바리류·대게류 등)는 화면 참고 고지대로 확인이 필요합니다.
-- 비밀번호 비교·서명 검증은 상수 시간 비교를 사용하고, 로그인 실패는 IP당 10분 8회 초과 시 429로 잠급니다.
+- 세션은 HMAC-SHA256 서명 쿠키(30일, HttpOnly·SameSite=Lax, HTTPS에서 Secure)이며 `uid` 로 DB 사용자를 재확인합니다. 로그아웃은 쿠키를 지우는 방식이라 브라우저 밖으로 유출된 기존 토큰은 만료 전까지 유효합니다 — 의심되면 `SESSION_SECRET` 을 교체하세요. 비밀번호 변경 시 기존 세션 토큰은 서명상 유효합니다(같은 uid).
+- 브루트포스: 로그인 실패 IP당 10분 8회 → 429. 회원가입에는 별도 rate limit 이 없습니다.
+- 랭킹은 `show_in_ranking=1` 사용자의 표시 이름과 집계 수치만 공개하며, 아이디(`username`)·좌표·포인트명·메모·비밀번호는 반환하지 않습니다. 포인트명은 랭킹 응답에 포함하지 않았습니다(옵션 미사용).
+- 타인의 사진은 랭킹 공개 사용자의 해당 어종 PB 사진만 볼 수 있습니다(비공개 전환 시 즉시 403). 사진 응답은 `Cache-Control: private`.
 - `_headers` 로 CSP(`default-src 'self'`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin` 을 설정합니다. 외부 지도 링크는 새 탭(`rel="noopener noreferrer"`)으로 엽니다.
 - 금어기·금지체장은 **참고용**입니다. 법적 판단은 지자체·해양수산부 최신 고시를 확인하세요.
-- 좌표는 EXIF·현재 위치(브라우저 권한 필요)·직접 입력으로만 저장하며, 메인 지도는 두지 않았습니다(카카오맵·네이버지도·어항 지도 링크로 연결).

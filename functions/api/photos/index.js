@@ -18,7 +18,9 @@ function decodeDataUrl(dataUrl) {
 }
 
 export async function onRequestPost(context) {
-  const { request, env } = context;
+  const { request, env, data } = context;
+  const me = data && data.user;
+  if (!me) return fail(401, '로그인이 필요합니다.');
   try {
     const contentType = (request.headers.get('content-type') || '').toLowerCase();
     let mime = '';
@@ -61,12 +63,12 @@ export async function onRequestPost(context) {
         httpMetadata: { contentType: mime, cacheControl: 'private, max-age=31536000, immutable' },
       });
       await env.DB.prepare(
-        "INSERT INTO catch_photos (key, mime, bytes, storage, data) VALUES (?, ?, ?, 'r2', NULL)"
-      ).bind(key, mime, bytes.length).run();
+        "INSERT INTO catch_photos (key, mime, bytes, storage, data, uploaded_by) VALUES (?, ?, ?, 'r2', NULL, ?)"
+      ).bind(key, mime, bytes.length, me.id).run();
     } else {
       await env.DB.prepare(
-        "INSERT INTO catch_photos (key, mime, bytes, storage, data) VALUES (?, ?, ?, 'd1', ?)"
-      ).bind(key, mime, bytes.length, bytes).run();
+        "INSERT INTO catch_photos (key, mime, bytes, storage, data, uploaded_by) VALUES (?, ?, ?, 'd1', ?, ?)"
+      ).bind(key, mime, bytes.length, bytes, me.id).run();
     }
 
     return json({

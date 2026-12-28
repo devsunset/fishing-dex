@@ -1,19 +1,22 @@
-// Single-user password/PIN auth with HMAC-SHA256 signed HttpOnly cookie session.
+// Multi-user auth: PBKDF2-SHA256 password hashing + HMAC-SHA256 signed HttpOnly cookie session.
 import { getCookie, sessionCookie, clearedSessionCookie } from './http.js';
 
 export const SESSION_COOKIE = 'fdx_session';
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+export const PBKDF2_ITERATIONS = 100000; // ≥ 50,000 (Cloudflare Workers Web Crypto 상한 100,000)
+const SALT_BYTES = 16;
+const HASH_BYTES = 32;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-function b64urlEncode(bytes) {
+export function b64urlEncode(bytes) {
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-function b64urlDecode(str) {
+export function b64urlDecode(str) {
   const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
   const b64 = str.replace(/-/g, '+').replace(/_/g, '/') + pad;
   const bin = atob(b64);
@@ -43,26 +46,66 @@ export async function safeEqual(a, b) {
   return diff === 0;
 }
 
-export function getPassword(env) {
-  return (env && (env.ADMIN_PASSWORD || env.APP_PASSWORD)) || '';
+function timingSafeEqualBytes(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }
 
 export function getSecret(env) {
   return (env && env.SESSION_SECRET) || '';
 }
 
-export async function verifyPassword(env, input) {
-  const expected = getPassword(env);
-  if (!expected) return { ok: false, unconfigured: true };
-  if (typeof input !== 'string' || input.length === 0) return { ok: false };
-  return { ok: await safeEqual(expected, input) };
+/* ───────────────────────── 비밀번호 (PBKDF2-SHA256) ───────────────────────── */
+
+async function deriveBits(password, salt, iterations) {
+  const key = await crypto.subtle.importKey(
+    'raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, key, HASH_BYTES * 8
+  );
+  return new Uint8Array(bits);
 }
 
-export async function createSessionToken(env) {
+export async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+  const hash = await deriveBits(password, salt, PBKDF2_ITERATIONS);
+  return `pbkdf2-sha256$${PBKDF2_ITERATIONS}$${b64urlEncode(salt)}$${b64urlEncode(hash)}`;
+}
+
+export async function verifyPassword(password, stored) {
+  if (typeof password !== 'string' || typeof stored !== 'string') return false;
+  const parts = stored.split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2-sha256') return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isInteger(iterations) || iterations < 50000 || iterations > 100000) return false;
+  let salt;
+  let expected;
+  try {
+    salt = b64urlDecode(parts[2]);
+    expected = b64urlDecode(parts[3]);
+  } catch {
+    return false;
+  }
+  if (!salt.length || expected.length !== HASH_BYTES) return false;
+  const actual = await deriveBits(password, salt, iterations);
+  return timingSafeEqualBytes(actual, expected);
+}
+
+/* ───────────────────────── 세션 토큰 (HMAC-SHA256) ───────────────────────── */
+
+export async function createSessionToken(env, user) {
   const secret = getSecret(env);
   if (!secret) throw new Error('SESSION_SECRET_MISSING');
   const now = Math.floor(Date.now() / 1000);
-  const payload = { sub: 'owner', iat: now, exp: now + SESSION_TTL_SECONDS };
+  const payload = {
+    uid: Number(user.id),
+    username: String(user.username),
+    iat: now,
+    exp: now + SESSION_TTL_SECONDS,
+  };
   const body = b64urlEncode(enc.encode(JSON.stringify(payload)));
   const sig = b64urlEncode(await hmac(secret, body));
   return `${body}.${sig}`;
@@ -77,13 +120,13 @@ export async function verifySessionToken(env, token) {
   if (!body || !sig) return null;
   try {
     const expected = b64urlEncode(await hmac(secret, body));
-    // signatures are fixed-length base64url strings; compare in constant time
     if (expected.length !== sig.length) return null;
     let diff = 0;
     for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
     if (diff !== 0) return null;
     const payload = JSON.parse(dec.decode(b64urlDecode(body)));
-    if (!payload || payload.sub !== 'owner') return null;
+    if (!payload || !Number.isInteger(payload.uid) || payload.uid <= 0) return null;
+    if (typeof payload.username !== 'string' || !payload.username) return null;
     const now = Math.floor(Date.now() / 1000);
     if (typeof payload.exp !== 'number' || payload.exp <= now) return null;
     return payload;

@@ -1796,6 +1796,405 @@ img { max-width: 100%; display: block; }
 
 .noscript { padding: 24px; text-align: center; }
 
+/* ───────────── v2: 로그인/회원가입 탭 · 프로필 · 랭킹 · 상태 배지 ───────────── */
+
+.auth-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 24px;
+}
+.auth-tab {
+  position: relative;
+  flex: 1;
+  min-height: 46px;
+  padding: 0 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  transition: color .14s ease, border-color .14s ease;
+}
+.auth-tab:hover { color: var(--ink); }
+.auth-tab.is-active { color: var(--ink); font-weight: 850; border-bottom-color: var(--coral); }
+.auth-form .field { margin-bottom: 14px; }
+.auth-form .field-label { margin-bottom: 6px; }
+.auth-form .input-lg { font-size: 17.5px; min-height: 52px; font-weight: 600; }
+.auth-form .btn { margin-top: 10px; }
+.auth-form .login-desc { margin: 10px 0 22px; }
+.auth-form .field-hint { margin-top: 5px; font-size: 12.5px; }
+.pw-field { position: relative; }
+.pw-field .input { padding-right: 52px; }
+.pw-eye {
+  position: absolute;
+  top: 50%; right: 6px;
+  transform: translateY(-50%);
+  width: 40px; height: 40px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+}
+.pw-eye:hover { color: var(--ink); background: var(--paper-2); }
+.pw-eye svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.pw-eye.is-on { color: var(--coral-dark); }
+.field-error {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--warn);
+  line-height: 1.45;
+}
+.input.is-invalid { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(178, 58, 42, .12); }
+
+/* 헤더 프로필 버튼 */
+.profile-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 220px;
+  height: 42px;
+  padding: 0 10px 0 4px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -.01em;
+}
+.profile-btn:hover { background: var(--paper-2); border-color: var(--line); color: var(--ink); }
+.profile-avatar {
+  width: 34px; height: 34px;
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(140deg, var(--sea-deep), var(--sea-soft));
+  color: #FFF8E9;
+  font-size: 15px; font-weight: 850;
+  letter-spacing: 0;
+}
+.profile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px; }
+.profile-gear { width: 17px; height: 17px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.profile-btn:hover .profile-gear { stroke: var(--ink); }
+
+/* 도감 히어로: 현재 시즌 한 줄 + 랭킹 요약 링크 */
+.hero-season {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  background: rgba(5, 20, 30, .26);
+  font-size: 13px;
+  font-weight: 550;
+  color: rgba(255, 250, 238, .86);
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+.hero-season b { color: var(--gold-bright); font-weight: 800; }
+.hero-season b.is-ban { color: #F3A68E; }
+.hero-season .hs-sep { margin: 0 4px; opacity: .5; }
+.hero-rank-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin-top: 7px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .10);
+  border: 1px solid rgba(255, 255, 255, .16);
+  color: #FFF3DC;
+  font-size: 12.5px;
+  font-weight: 750;
+  letter-spacing: 0;
+  transition: background-color .12s ease, border-color .12s ease;
+}
+.hero-rank-link:hover { background: rgba(227, 180, 92, .22); border-color: rgba(227, 180, 92, .55); }
+
+/* 지금 제철 토글 칩 */
+.category-row .chip.chip-season { gap: 6px; border-color: rgba(197, 139, 42, .5); color: var(--gold-ink); font-weight: 750; }
+.category-row .chip.chip-season .season-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); display: inline-block; }
+.category-row .chip.chip-season.is-active { background: linear-gradient(90deg, #1E5A46, #2F6A54); border-color: #1E5A46; color: #FFF8E9; }
+.category-row .chip.chip-season.is-active .season-dot { background: var(--gold-bright); }
+
+/* 어종 카드 미니 상태 표시 */
+.species-tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: auto;
+  padding-top: 8px;
+  min-height: 28px;
+  flex-wrap: wrap;
+}
+.species-meta { margin-top: 0; padding-top: 6px; }
+.sp-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.sp-tag.is-season { background: #E4EFE4; color: #1E5A46; border: 1px solid rgba(36, 84, 66, .28); }
+.sp-tag.is-banned { background: #F7E3E0; color: #9B2F22; border: 1px solid rgba(155, 47, 34, .28); }
+.sp-tier {
+  margin-left: auto;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--gold);
+  font-weight: 700;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.fact-sub { font-size: 12.5px; color: var(--muted); font-weight: 550; margin-left: 4px; }
+
+/* 랭킹 탭 */
+.rank-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.rank-tab {
+  position: relative;
+  min-height: 50px;
+  padding: 2px 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  transition: color .14s ease, border-color .14s ease;
+}
+.rank-tab:hover { color: var(--ink); }
+.rank-tab.is-active { color: var(--ink); font-weight: 900; border-bottom-color: var(--coral); }
+
+.rank-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 10px; }
+.rank-species-wrap { flex: 1 1 220px; min-width: 180px; max-width: 320px; margin-left: auto; }
+.rank-species-wrap .input { min-height: 44px; font-size: 14.5px; font-weight: 650; }
+.rank-caption { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+
+.rank-me-wrap { margin-bottom: 18px; }
+.rank-me {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: var(--radius-xl);
+  border: 1px solid rgba(200, 86, 48, .45);
+  background: linear-gradient(120deg, #FFFDF8 0%, #FBF3E8 100%);
+  box-shadow: var(--shadow);
+}
+.rank-me.is-private, .rank-me.is-empty {
+  border-color: var(--line-strong);
+  background: var(--offwhite);
+}
+.rank-me .rm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rm-label { font-size: 11.5px; font-weight: 800; letter-spacing: .12em; color: var(--coral-dark); }
+.rank-me.is-private .rm-label, .rank-me.is-empty .rm-label { color: var(--muted); }
+.rm-title { font-size: 21px; font-weight: 850; letter-spacing: -.02em; color: var(--ink); line-height: 1.3; }
+.rm-detail { font-size: 14.5px; font-weight: 600; color: var(--muted); }
+.rm-sub { font-size: 12.5px; color: var(--muted); }
+.rm-rank { display: flex; align-items: baseline; gap: 3px; flex: none; padding-right: 14px; border-right: 1px solid var(--line); }
+.rm-rank-num { font-size: 52px; font-weight: 900; letter-spacing: -.04em; line-height: 1; color: var(--coral); }
+.rm-rank-unit { font-size: 17px; font-weight: 800; color: var(--coral-dark); }
+.rm-badge {
+  flex: none;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #FFF8E9;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: .08em;
+}
+
+.rank-loading { padding: 40px 12px; text-align: center; color: var(--muted); font-size: 14.5px; }
+
+.podium {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.podium-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 18px 16px 18px;
+  border-radius: var(--radius-xl);
+  color: #FAF4E6;
+  background: linear-gradient(150deg, #0A283A 0%, #0D2F45 46%, #164863 100%);
+  border: 1px solid rgba(255, 255, 255, .14);
+  box-shadow: 0 14px 30px rgba(13, 24, 32, .2);
+  overflow: hidden;
+}
+.podium-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 4px;
+}
+.podium-card.gold { grid-column: 2; grid-row: 1; padding: 24px 18px 22px; order: 2;
+  background: linear-gradient(150deg, #07202F 0%, #0D2F45 44%, #1B5270 100%); }
+.podium-card.silver { grid-column: 1; grid-row: 1; order: 1; }
+.podium-card.bronze { grid-column: 3; grid-row: 1; order: 3; }
+.podium-card.gold::before { background: linear-gradient(90deg, #E3B45C, #F3D58E); }
+.podium-card.silver::before { background: linear-gradient(90deg, #AEB7C2, #E4E8EE); }
+.podium-card.bronze::before { background: linear-gradient(90deg, #A5693C, #D09A6A); }
+.podium-card.gold::after {
+  content: '';
+  position: absolute;
+  right: -40px; top: -40px;
+  width: 190px; height: 190px;
+  border-radius: 50%;
+  border: 1px solid rgba(227, 180, 92, .28);
+  box-shadow: 0 0 0 36px rgba(227, 180, 92, .06), 0 0 0 76px rgba(227, 180, 92, .035);
+  pointer-events: none;
+}
+.podium-card.is-me { outline: 2px solid var(--coral); outline-offset: 2px; }
+.podium-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; z-index: 1; }
+.podium-place { font-size: 40px; font-weight: 900; letter-spacing: -.04em; line-height: 1; opacity: .95; }
+.podium-card.gold .podium-place { color: #E3B45C; }
+.podium-card.silver .podium-place { color: #DEE4EB; }
+.podium-card.bronze .podium-place { color: #D8A374; }
+.podium-medal { font-size: 9.5px; font-weight: 800; letter-spacing: .14em; opacity: .68; white-space: nowrap; }
+.podium-art {
+  width: 100%;
+  aspect-ratio: 16 / 8;
+  margin: 4px 0 2px;
+  border-radius: var(--radius);
+  background: var(--wash-sea);
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.podium-art img { width: 100%; height: 100%; object-fit: cover; }
+.podium-art .sil { width: 86%; height: 86%; }
+.podium-name { font-size: 20px; font-weight: 850; letter-spacing: -.02em; color: #FFF8E9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; z-index: 1; }
+.podium-value { display: flex; align-items: baseline; gap: 4px; margin-top: 2px; position: relative; z-index: 1; }
+.podium-value .rv-num { font-size: 34px; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; color: var(--gold-bright); }
+.podium-value .rv-unit { font-size: 13px; font-weight: 700; color: rgba(255, 250, 238, .7); }
+.podium-card.silver .podium-value .rv-num { color: #E4E8EE; }
+.podium-card.bronze .podium-value .rv-num { color: #E0B08A; }
+.podium-detail { font-size: 12px; color: rgba(255, 250, 238, .68); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; z-index: 1; }
+.podium-me {
+  position: absolute;
+  top: 14px; right: 12px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--coral);
+  color: #FFF8E9;
+  font-size: 9.5px;
+  font-weight: 850;
+  letter-spacing: .1em;
+}
+
+.rank-rows { display: flex; flex-direction: column; gap: 8px; }
+.rank-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.rank-row.is-me {
+  border-left: 4px solid var(--coral);
+  background: linear-gradient(90deg, #FFF6EC 0%, #FFFDF8 55%);
+  border-color: rgba(200, 86, 48, .4);
+  padding-left: 13px;
+}
+.rank-row-no { width: 34px; flex: none; text-align: center; font-size: 18px; font-weight: 850; color: var(--muted); }
+.rank-row.is-me .rank-row-no { color: var(--coral-dark); }
+.rank-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.rank-row-name { font-size: 16px; font-weight: 800; letter-spacing: -.015em; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-row-me { flex: none; padding: 1px 5px; border-radius: 4px; background: var(--coral); color: #FFF8E9; font-size: 10px; font-weight: 800; letter-spacing: .04em; }
+.rank-row-detail { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-row-val { flex: none; font-size: 19px; font-weight: 850; color: var(--ink); letter-spacing: -.02em; white-space: nowrap; }
+
+/* 프로필 모달 */
+.profile-modal { max-width: 480px; text-align: left; gap: 14px; padding: 22px 22px 20px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.pf-head { display: flex; align-items: center; gap: 13px; }
+.pf-avatar {
+  width: 54px; height: 54px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(140deg, var(--sea-deep), var(--sea-soft));
+  color: #FFF8E9;
+  font-size: 23px; font-weight: 850;
+}
+.pf-id { flex: 1; min-width: 0; }
+.pf-name { font-size: 23px; font-weight: 850; letter-spacing: -.025em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-user { font-size: 13px; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-close { border: 1px solid var(--line); background: var(--card); flex: none; }
+.pf-close svg { width: 20px; height: 20px; }
+.pf-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pf-stat {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 10px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper-3);
+}
+.pf-stat-num { font-size: 22px; font-weight: 850; color: var(--ink); letter-spacing: -.02em; line-height: 1.15; }
+.pf-stat:nth-child(3) .pf-stat-num { color: var(--gold-ink); }
+.pf-stat-label { font-size: 11.5px; font-weight: 650; color: var(--muted); }
+.pf-section { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pf-section .section-label { margin-bottom: 0; }
+.pf-inline { display: flex; gap: 8px; }
+.pf-inline .input { flex: 1; min-width: 0; min-height: 44px; font-size: 15.5px; }
+.pf-inline .btn { min-height: 44px; flex: none; padding: 0 15px; font-size: 14.5px; }
+#pf-pw-form .input { min-height: 44px; font-size: 15px; }
+.pf-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.pf-toggle-text { flex: 1; min-width: 0; }
+.pf-hint { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 3px; }
+.switch { position: relative; flex: none; width: 52px; height: 30px; display: inline-block; cursor: pointer; }
+.switch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; z-index: 2; }
+.switch-track {
+  position: absolute; inset: 0;
+  border-radius: 999px;
+  background: #CFC7B5;
+  transition: background-color .16s ease;
+}
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px; left: 3px;
+  width: 24px; height: 24px;
+  border-radius: 50%;
+  background: #FFFDF8;
+  box-shadow: 0 1px 4px rgba(20, 27, 34, .28);
+  transition: transform .16s ease;
+}
+.switch input:checked + .switch-track { background: var(--fresh); }
+.switch input:checked + .switch-track::after { transform: translateX(22px); }
+.switch input:focus-visible + .switch-track { outline: 2px solid var(--coral); outline-offset: 2px; }
+.pf-foot { padding-top: 12px; border-top: 1px solid var(--line); }
+.pf-foot .btn { min-height: 42px; font-size: 14.5px; }
+
 /* ───────────── 반응형 ───────────── */
 
 @media (min-width: 900px) {
@@ -2018,4 +2417,89 @@ img { max-width: 100%; display: block; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
   html { scroll-behavior: auto; }
+}
+
+/* ───────────── v2 모바일 보정 (5탭 · 프로필 · 랭킹 · 모달) ───────────── */
+
+@media (max-width: 899px) {
+  .bottom-nav { grid-template-columns: repeat(5, 1fr); }
+  .bottom-tab { font-size: 11.5px; gap: 3px; }
+  .bottom-tab svg { width: 21px; height: 21px; }
+
+  .profile-btn { height: 38px; padding: 0 2px; gap: 0; max-width: none; }
+  .profile-btn .profile-name, .profile-btn .profile-gear { display: none; }
+  .profile-avatar { width: 32px; height: 32px; font-size: 14px; }
+
+  .auth-tabs { margin-bottom: 18px; }
+  .auth-tab { font-size: 15px; min-height: 42px; }
+  .auth-form .login-title { font-size: 25px; }
+
+  .hero-season { margin-top: 9px; font-size: 12px; padding: 5px 10px; }
+  .hero-rank-link { font-size: 12px; padding: 4px 9px; margin-top: 6px; }
+  .species-tags { padding-top: 6px; min-height: 24px; gap: 4px; }
+  .sp-tag { font-size: 10px; padding: 1px 5px; }
+  .sp-tier { font-size: 10px; letter-spacing: .5px; }
+  .species-meta { padding-top: 5px; }
+
+  .rank-tabs { margin-bottom: 12px; }
+  .rank-tab { min-height: 44px; font-size: 15.5px; padding-bottom: 10px; }
+  .rank-filters { gap: 8px; margin-bottom: 8px; }
+  .rank-filters .status-filter { flex: 1 1 auto; }
+  .rank-filters .status-filter .chip { flex: 1; padding: 0 8px; font-size: 13px; min-height: 38px; }
+  .rank-species-wrap { flex: 1 1 100%; max-width: none; margin-left: 0; }
+  .rank-caption { font-size: 12px; margin-bottom: 12px; }
+  .rank-me-wrap { margin-bottom: 14px; }
+  .rank-me { padding: 12px 13px; gap: 11px; border-radius: var(--radius-lg); flex-wrap: wrap; }
+  .rm-rank { padding-right: 11px; }
+  .rm-rank-num { font-size: 38px; }
+  .rm-rank-unit { font-size: 14px; }
+  .rm-title { font-size: 16.5px; }
+  .rm-detail { font-size: 12.5px; }
+  .rm-sub { font-size: 11.5px; }
+  .rm-badge { font-size: 10px; padding: 3px 7px; }
+
+  .podium { gap: 7px; margin-bottom: 14px; }
+  .podium-card { padding: 11px 9px 12px; border-radius: var(--radius-lg); gap: 3px; }
+  .podium-card.gold { padding: 16px 10px 14px; }
+  .podium-place { font-size: 27px; }
+  .podium-card.gold .podium-place { font-size: 33px; }
+  .podium-medal { display: none; }
+  .podium-name { font-size: 13.5px; }
+  .podium-value .rv-num { font-size: 23px; }
+  .podium-card.gold .podium-value .rv-num { font-size: 27px; }
+  .podium-value .rv-unit { font-size: 10px; }
+  .podium-detail { font-size: 10px; }
+  .podium-art { aspect-ratio: 16 / 9; }
+  .podium-me { top: 8px; right: 6px; font-size: 7.5px; padding: 1px 4px; }
+
+  .rank-row { padding: 10px 11px; gap: 9px; border-radius: var(--radius); }
+  .rank-row.is-me { padding-left: 8px; }
+  .rank-row-no { width: 24px; font-size: 15px; }
+  .rank-row-name { font-size: 14.5px; }
+  .rank-row-detail { font-size: 11.5px; }
+  .rank-row-val { font-size: 16px; }
+
+  .profile-modal { padding: 18px 15px 16px; gap: 12px; }
+  .pf-avatar { width: 46px; height: 46px; font-size: 20px; }
+  .pf-name { font-size: 20px; }
+  .pf-user { font-size: 12px; }
+  .pf-stat-num { font-size: 19px; }
+  .pf-inline .btn { padding: 0 12px; }
+  .record-share-btn { order: 10; }
+}
+
+@media (max-width: 380px) {
+  .bottom-tab { font-size: 10.5px; }
+  .podium { gap: 5px; }
+  .podium-card { padding: 9px 6px 10px; }
+  .podium-card.gold { padding: 13px 7px 12px; }
+  .podium-place { font-size: 22px; }
+  .podium-card.gold .podium-place { font-size: 27px; }
+  .podium-name { font-size: 12px; }
+  .podium-value .rv-num { font-size: 19px; }
+  .podium-card.gold .podium-value .rv-num { font-size: 22px; }
+  .podium-detail { font-size: 9px; }
+  .podium-medal { display: none; }
+  .hero-season { font-size: 11px; }
+  .profile-name { max-width: 70px; }
 }

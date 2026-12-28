@@ -2,10 +2,17 @@
 """fishing-dex 백엔드 API 실제 호출 E2E 테스트.
 
 로컬 wrangler pages dev(D1 + Functions)를 띄워 모든 엔드포인트를 실제 HTTP 로 검증한다.
+- 멀티유저 회원가입·로그인·프로필·비밀번호·로그아웃·브루트포스
+- 멀티유저 데이터 격리(조과·커스텀 어종·사진·통계)
+- 랭킹(수집왕·대물왕 전체/어종별·조과왕 all/year/month·수역 필터·show_in_ranking 제외·me 순위)
+- 기존 기능(어종 135종, 초성 검색, EXIF 사진 D1 저장, 금어기/금지체장, PB 판정, 통계) 전량
+
 실행: python3 tests/api_e2e.py [--port 8788] [--no-reset]
 """
 import argparse
 import base64
+import csv
+import io
 import json
 import sys
 import urllib.parse
@@ -17,15 +24,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _server import ROOT, DevServer, reset_db, ensure_migrated  # noqa: E402
 
 FIXTURES = ROOT / 'tests' / 'fixtures'
-
-
-def dev_password():
-    p = ROOT / '.dev.vars'
-    if p.exists():
-        for line in p.read_text(encoding='utf-8').splitlines():
-            if line.startswith('ADMIN_PASSWORD='):
-                return line.split('=', 1)[1].strip()
-    return '1234'
 
 
 class Runner:
@@ -67,9 +65,21 @@ def main():
         sys.exit(1)
 
 
+def register(session, B, username, password, display_name=None):
+    payload = {'username': username, 'password': password}
+    if display_name is not None:
+        payload['display_name'] = display_name
+    return session.post(f'{B}/api/auth/register', json=payload)
+
+
+def login(session, B, username, password):
+    return session.post(f'{B}/api/auth/login', json={'username': username, 'password': password})
+
+
 def run_all(R, B):
-    pw = dev_password()
     anon = requests.Session()
+    PW_A = 'secret123'
+    PW_A2 = 'newsecret456'
 
     # ── 0. health & 정적 파일 ────────────────────────────────
     r = anon.get(f'{B}/api/health')
@@ -78,11 +88,12 @@ def run_all(R, B):
     R.check('health species=135', j.get('species') == 135, str(j))
     R.check('health photo_storage=d1', j.get('photo_storage') == 'd1', str(j))
     r = anon.get(f'{B}/')
-    R.check('index.html 200', r.status_code == 200 and '낚시도감' in r.text)
+    R.check('index.html 200 + 로그인/회원가입 탭', r.status_code == 200 and '낚시도감' in r.text and 'auth-tab' in r.text and '회원가입' in r.text)
     r = anon.get(f'{B}/styles.css')
-    R.check('styles.css 200', r.status_code == 200 and '--sea' in r.text)
+    R.check('styles.css 200', r.status_code == 200 and '--sea' in r.text and '.podium' in r.text)
     r = anon.get(f'{B}/app.js')
-    R.check('app.js 200', r.status_code == 200 and 'renderSilhouette' in r.text)
+    R.check('app.js 200 (rankings + share card)', r.status_code == 200 and 'renderSilhouette' in r.text
+            and 'mountRankings' in r.text and 'buildShareCardCanvas' in r.text)
     r = anon.get(f'{B}/exif.js')
     R.check('exif.js 200', r.status_code == 200 and 'parseExifBuffer' in r.text)
     r = anon.get(f'{B}/silhouettes.js')
@@ -92,49 +103,170 @@ def run_all(R, B):
     r = anon.get(f'{B}/fonts/PretendardVariable.woff2')
     R.check('Pretendard font 200', r.status_code == 200 and len(r.content) > 100000)
 
-    # ── 1. 인증 ─────────────────────────────────────────────
+    # ── 1. 비로그인 보호 / 회원가입 검증 / 로그인 ─────────────────
     r = anon.get(f'{B}/api/species')
     R.check('no-auth species → 401', r.status_code == 401 and r.json().get('ok') is False, str(r.json()))
     r = anon.get(f'{B}/api/auth/me')
     R.check('no-auth me → 200 authenticated=false', r.status_code == 200 and r.json().get('authenticated') is False, str(r.text[:120]))
-    r = anon.get(f'{B}/api/catches')
-    R.check('no-auth catches → 401', r.status_code == 401)
-    r = anon.get(f'{B}/api/stats')
-    R.check('no-auth stats → 401', r.status_code == 401)
+    R.check('no-auth catches → 401', anon.get(f'{B}/api/catches').status_code == 401)
+    R.check('no-auth stats → 401', anon.get(f'{B}/api/stats').status_code == 401)
+    R.check('no-auth rankings → 401', anon.get(f'{B}/api/rankings').status_code == 401)
+    R.check('no-auth PATCH me → 401', anon.patch(f'{B}/api/auth/me', json={'display_name': 'x'}).status_code == 401)
+    R.check('no-auth password change → 401', anon.post(f'{B}/api/auth/password', json={'current_password': 'a', 'new_password': 'bbbbbb'}).status_code == 401)
+    R.check('no-auth logout → 401', anon.post(f'{B}/api/auth/logout').status_code == 401)
+    R.check('no-auth rankings type=bigfish → 401', anon.get(f'{B}/api/rankings', params={'type': 'bigfish'}).status_code == 401)
 
-    r = anon.post(f'{B}/api/auth/login', data='not-json', headers={'content-type': 'application/json'})
-    R.check('login invalid JSON → 400', r.status_code == 400, str(r.status_code))
-    r = anon.post(f'{B}/api/auth/login', json={})
-    R.check('login missing password → 401', r.status_code == 401, f'{r.status_code} {r.text[:120]}')
-    r = anon.post(f'{B}/api/auth/login', json={'password': pw + 'x'})
-    R.check('login wrong password → 401', r.status_code == 401 and '비밀번호' in r.json().get('error', ''), str(r.json()))
-    R.check('wrong login sets no session cookie', not anon.cookies.get('fdx_session'))
+    reg = requests.Session()
+    r = reg.post(f'{B}/api/auth/register', data='not-json', headers={'content-type': 'application/json'})
+    R.check('register invalid JSON → 400', r.status_code == 400, str(r.status_code))
+    r = reg.post(f'{B}/api/auth/register', data='[]', headers={'content-type': 'application/json'})
+    R.check('register JSON array → 400', r.status_code == 400)
 
+    bad_regs = [
+        ('missing username', {'password': 'secret123'}, 'username'),
+        ('empty username', {'username': '', 'password': 'secret123'}, 'username'),
+        ('username too short', {'username': 'ab', 'password': 'secret123'}, 'username'),
+        ('username too long', {'username': 'a' * 21, 'password': 'secret123'}, 'username'),
+        ('username bad chars', {'username': 'bad name!', 'password': 'secret123'}, 'username'),
+        ('username hyphen', {'username': 'bad-name', 'password': 'secret123'}, 'username'),
+        ('username korean', {'username': '강경희', 'password': 'secret123'}, 'username'),
+        ('password too short', {'username': 'valid_name', 'password': '12345'}, 'password'),
+        ('password missing', {'username': 'valid_name'}, 'password'),
+        ('password too long', {'username': 'valid_name', 'password': 'x' * 129}, 'password'),
+        ('display_name number', {'username': 'valid_name', 'password': 'secret123', 'display_name': 123}, 'display_name'),
+        ('display_name too long', {'username': 'valid_name', 'password': 'secret123', 'display_name': '가' * 21}, 'display_name'),
+    ]
+    bad_ok = True
+    for label, payload, field in bad_regs:
+        rr = reg.post(f'{B}/api/auth/register', json=payload)
+        jj = rr.json() if rr.headers.get('content-type', '').startswith('application/json') else {}
+        if rr.status_code != 400 or jj.get('field') != field or jj.get('ok') is not False:
+            bad_ok = False
+            print('    unexpected register reject', label, rr.status_code, rr.text[:140])
+    R.check(f'register validation rejects {len(bad_regs)} bad payloads (400 + field)', bad_ok)
+    R.check('failed registrations set no cookie', not reg.cookies.get('fdx_session'))
+
+    # 첫 가입자 (대문자 포함 → 소문자 정규화, 첫 사용자 = admin)
     s = requests.Session()
-    r = s.post(f'{B}/api/auth/login', json={'password': pw})
-    R.check('login correct → 200', r.status_code == 200 and r.json().get('ok') is True, str(r.text[:200]))
+    r = register(s, B, 'Angler_One', PW_A, '강태공')
+    j = r.json()
+    user_a = j.get('user') or {}
+    R.check('register valid → 201 + immediate session', r.status_code == 201 and j.get('ok') is True and j.get('authenticated') is True, r.text[:300])
+    R.check('username normalized lowercase', user_a.get('username') == 'angler_one', str(user_a))
+    R.check('register profile fields', user_a.get('display_name') == '강태공' and user_a.get('role') == 'admin'
+            and user_a.get('show_in_ranking') is True and isinstance(user_a.get('id'), int) and bool(user_a.get('created_at')), str(user_a))
+    R.check('register response leaks no password hash', 'password' not in json.dumps(j).lower(), str(j)[:200])
     sc = r.headers.get('set-cookie', '')
-    R.check('session cookie HttpOnly/SameSite/Lax/Path',
+    R.check('register session cookie HttpOnly/SameSite=Lax/Path/Max-Age=30d',
             'fdx_session=' in sc and 'HttpOnly' in sc and 'SameSite=Lax' in sc and 'Path=/' in sc and 'Max-Age=2592000' in sc, sc[:200])
-    token = s.cookies.get('fdx_session')
-    R.check('session token has 2 parts', bool(token) and token.count('.') == 1)
+    token_a = s.cookies.get('fdx_session')
+    R.check('session token has 2 parts', bool(token_a) and token_a.count('.') == 1)
+    try:
+        payload_b64 = token_a.split('.')[0]
+        payload_json = json.loads(base64.urlsafe_b64decode(payload_b64 + '=' * (-len(payload_b64) % 4)))
+        R.check('session payload has uid/username/exp', payload_json.get('uid') == user_a.get('id')
+                and payload_json.get('username') == 'angler_one' and isinstance(payload_json.get('exp'), int), str(payload_json))
+    except Exception as exc:  # noqa: BLE001
+        R.check('session payload has uid/username/exp', False, str(exc))
 
+    r = register(s, B, 'angler_one', 'another123')
+    R.check('duplicate username → 409', r.status_code == 409 and r.json().get('field') == 'username', f'{r.status_code} {r.text[:120]}')
+    r = register(requests.Session(), B, 'ANGLER_ONE', 'another123')
+    R.check('duplicate username case-insensitive → 409', r.status_code == 409, str(r.status_code))
+
+    # display_name 미입력 → username 으로 기본값 (기록 없는 보조 계정)
+    tmp = requests.Session()
+    r = register(tmp, B, 'NoNick_User', 'secret123')
+    jt = r.json().get('user') or {}
+    R.check('register without display_name → username default + role user',
+            r.status_code == 201 and jt.get('display_name') == 'nonick_user' and jt.get('role') == 'user', r.text[:200])
+    r = register(requests.Session(), B, '  Spaced_Name  ', 'secret123', '  이름  정리  ')
+    jn = r.json().get('user') or {}
+    R.check('username trimmed + display_name spaces collapsed',
+            r.status_code == 201 and jn.get('username') == 'spaced_name' and jn.get('display_name') == '이름 정리', str(jn))
+
+    # me (즉시 로그인 상태)
     r = s.get(f'{B}/api/auth/me')
-    R.check('me with cookie → 200', r.status_code == 200 and r.json().get('authenticated') is True, str(r.text[:200]))
+    me = r.json()
+    R.check('me with cookie → 200 authenticated', r.status_code == 200 and me.get('authenticated') is True, str(me)[:200])
+    mu = me.get('user') or {}
+    R.check('me user fields complete', {'id', 'username', 'display_name', 'show_in_ranking', 'role', 'created_at'} <= set(mu.keys())
+            and mu.get('show_in_ranking') is True and 'password' not in json.dumps(me).lower(), str(mu))
+    R.check('me summary zeros for new user', me.get('summary') == {'total_catches': 0, 'species_caught': 0}, str(me.get('summary')))
 
-    # tampered cookie
+    # 로그인 검증
+    lv = requests.Session()
+    R.check('login invalid JSON → 400', lv.post(f'{B}/api/auth/login', data='not-json', headers={'content-type': 'application/json'}).status_code == 400)
+    r = lv.post(f'{B}/api/auth/login', json={})
+    R.check('login empty body → 400 field username', r.status_code == 400 and r.json().get('field') == 'username', f'{r.status_code} {r.text[:120]}')
+    r = lv.post(f'{B}/api/auth/login', json={'username': 'angler_one'})
+    R.check('login missing password → 400 field password', r.status_code == 400 and r.json().get('field') == 'password', f'{r.status_code} {r.text[:120]}')
+    r = lv.post(f'{B}/api/auth/login', json={'username': 'angler_one', 'password': PW_A + 'x'})
+    R.check('login wrong password → 401', r.status_code == 401 and '올바르지 않습니다' in r.json().get('error', ''), f'{r.status_code} {r.text[:120]}')
+    r = lv.post(f'{B}/api/auth/login', json={'username': 'no_such_user', 'password': 'whatever1'})
+    R.check('login unknown username → 401 (same generic message)', r.status_code == 401 and '올바르지 않습니다' in r.json().get('error', ''), f'{r.status_code} {r.text[:120]}')
+    R.check('failed logins set no cookie', not lv.cookies.get('fdx_session'))
+
+    s2 = requests.Session()
+    r = login(s2, B, 'ANGLER_ONE', PW_A)
+    j = r.json()
+    R.check('login uppercase username + correct password → 200', r.status_code == 200 and j.get('ok') is True
+            and j.get('authenticated') is True and (j.get('user') or {}).get('username') == 'angler_one', r.text[:200])
+    sc = r.headers.get('set-cookie', '')
+    R.check('login cookie HttpOnly/SameSite=Lax/Path/Max-Age=30d',
+            'fdx_session=' in sc and 'HttpOnly' in sc and 'SameSite=Lax' in sc and 'Path=/' in sc and 'Max-Age=2592000' in sc, sc[:200])
+    R.check('login cookie Secure only on https (local http no Secure)', 'Secure' not in sc, sc[:200])
+    token = s2.cookies.get('fdx_session')
+
+    # 위조/쓰레기 쿠키
     bad = requests.Session()
     bad.cookies.set('fdx_session', token.split('.')[0] + '.AAAA' + token.split('.')[1][4:])
     r = bad.get(f'{B}/api/auth/me')
     R.check('tampered cookie → me authenticated=false', r.status_code == 200 and r.json().get('authenticated') is False, str(r.text[:120]))
     bad.cookies.set('fdx_session', 'garbage.token')
     R.check('garbage cookie → species 401', bad.get(f'{B}/api/species').status_code == 401)
+    bad.cookies.set('fdx_session', token.split('.')[0] + '.' + token.split('.')[1])
+    R.check('valid signature + valid payload → 200', bad.get(f'{B}/api/auth/me').json().get('authenticated') is True)
 
     # CSRF origin guard
     r = s.post(f'{B}/api/catches', json={}, headers={'origin': 'https://evil.example'})
     R.check('cross-origin POST → 403', r.status_code == 403, f'{r.status_code} {r.text[:120]}')
+    r = s.patch(f'{B}/api/auth/me', json={'display_name': '해커'}, headers={'origin': 'https://evil.example'})
+    R.check('cross-origin PATCH me → 403', r.status_code == 403, str(r.status_code))
 
-    # ── 2. 어종 목록/검색 ────────────────────────────────────
+    # PATCH /api/auth/me — 닉네임 / 랭킹 공개
+    r = s.patch(f'{B}/api/auth/me', json={'display_name': '강경희테스터'})
+    j = r.json()
+    R.check('PATCH display_name → 200 reflected', r.status_code == 200 and (j.get('user') or {}).get('display_name') == '강경희테스터', r.text[:200])
+    R.check('PATCH display_name persisted in me', s.get(f'{B}/api/auth/me').json()['user']['display_name'] == '강경희테스터')
+    R.check('PATCH empty display_name → 400', s.patch(f'{B}/api/auth/me', json={'display_name': '   '}).status_code == 400)
+    R.check('PATCH display_name >20 → 400', s.patch(f'{B}/api/auth/me', json={'display_name': '가' * 21}).status_code == 400)
+    R.check('PATCH non-string display_name → 400', s.patch(f'{B}/api/auth/me', json={'display_name': 123}).status_code == 400)
+    R.check('PATCH invalid show_in_ranking → 400', s.patch(f'{B}/api/auth/me', json={'show_in_ranking': 'maybe'}).status_code == 400)
+    R.check('PATCH empty body → 400', s.patch(f'{B}/api/auth/me', json={}).status_code == 400)
+    r = s.patch(f'{B}/api/auth/me', json={'show_in_ranking': False})
+    R.check('PATCH show_in_ranking=false → user false', r.status_code == 200 and (r.json().get('user') or {}).get('show_in_ranking') is False, r.text[:160])
+    R.check('me GET reflects show_in_ranking=false', s.get(f'{B}/api/auth/me').json()['user']['show_in_ranking'] is False)
+    r = s.patch(f'{B}/api/auth/me', json={'show_in_ranking': 1})
+    R.check('PATCH show_in_ranking=1 → user true', r.status_code == 200 and (r.json().get('user') or {}).get('show_in_ranking') is True, r.text[:160])
+    r = s.patch(f'{B}/api/auth/me', json={'display_name': '  강 태 공  '})
+    R.check('PATCH display_name trims/collapses spaces', r.status_code == 200 and r.json()['user']['display_name'] == '강 태 공', r.text[:160])
+    s.patch(f'{B}/api/auth/me', json={'display_name': '강태공'})
+
+    # 비밀번호 변경
+    R.check('password change wrong current → 401', s.post(f'{B}/api/auth/password', json={'current_password': 'wrongpw', 'new_password': 'abcdef1'}).status_code == 401)
+    R.check('password change short new → 400', s.post(f'{B}/api/auth/password', json={'current_password': PW_A, 'new_password': '123'}).status_code == 400)
+    R.check('password change missing current → 400', s.post(f'{B}/api/auth/password', json={'new_password': 'abcdef1'}).status_code == 400)
+    r = s.post(f'{B}/api/auth/password', json={'current_password': PW_A, 'new_password': PW_A2})
+    R.check('password change valid → 200', r.status_code == 200 and r.json().get('changed') is True, r.text[:160])
+    p = requests.Session()
+    r = login(p, B, 'angler_one', PW_A)
+    R.check('old password login → 401', r.status_code == 401, str(r.status_code))
+    s3 = requests.Session()
+    r = login(s3, B, 'angler_one', PW_A2)
+    R.check('new password login → 200 (also resets failures)', r.status_code == 200, f'{r.status_code} {r.text[:120]}')
+
+    # ── 2. 어종 목록/검색 (사용자 A 기준 135종) ─────────────────
     r = s.get(f'{B}/api/species')
     d = r.json()
     items = d['items']
@@ -147,9 +279,15 @@ def run_all(R, B):
     R.check('all built-in species is_custom=false', all(x.get('is_custom') is False for x in items))
     R.check('categories sea/fresh non-empty', len(d['categories']['sea']) >= 8 and len(d['categories']['fresh']) >= 6,
             f"{len(d['categories']['sea'])}/{len(d['categories']['fresh'])}")
-    need = {'id', 'slug', 'name_ko', 'name_en', 'water_type', 'category', 'season_text', 'banned_period',
+    need = {'id', 'slug', 'name_ko', 'name_en', 'water_type', 'category', 'tier', 'season_text', 'banned_period',
             'min_size_cm', 'typical_bait', 'description', 'silhouette_key', 'aliases', 'catch_count', 'pb_cm', 'caught', 'is_custom'}
-    R.check('species item fields complete', all(need <= set(x.keys()) for x in items))
+    R.check('species item fields complete (incl. tier)', all(need <= set(x.keys()) for x in items))
+    R.check('all tier values 1..3', all(x['tier'] in (1, 2, 3) for x in items), str({x['tier'] for x in items}))
+    by = {x['slug']: x for x in items}
+    R.check('tier natural mapping (광어/우럭=1, 참다랑어/자바리/만새기=3, 감성돔/참돔=3 or 2)',
+            by['gwang-eo']['tier'] == 1 and by['u-reok']['tier'] == 1 and by['cham-da-rang-eo']['tier'] == 3
+            and by['jaba-ri']['tier'] == 3 and by['man-sae-gi']['tier'] == 3 and by['gamseong-dom']['tier'] >= 2,
+            str({k: by[k]['tier'] for k in ['gwang-eo', 'u-reok', 'cham-da-rang-eo', 'jaba-ri', 'man-sae-gi', 'gamseong-dom']}))
     R.check('all silhouette keys known',
             set(x['silhouette_key'] for x in items) <= {'bream', 'flat', 'fusiform', 'rockfish', 'elongate', 'small', 'cephalopod', 'octopus', 'crab', 'catfish'},
             str(set(x['silhouette_key'] for x in items)))
@@ -159,7 +297,6 @@ def run_all(R, B):
             sorted(x['sort_order'] for x in sea) == list(range(1, 91)) and sorted(x['sort_order'] for x in fresh) == list(range(91, 136)))
 
     # 법정 데이터 스팟 체크 (수산자원관리법 시행령 별표 기준)
-    by = {x['slug']: x for x in items}
     R.check('광어 min 35 / no ban', by['gwang-eo']['min_size_cm'] == 35 and by['gwang-eo']['banned_period'] == '')
     R.check('우럭(조피볼락) min 23', by['u-reok']['min_size_cm'] == 23)
     R.check('쥐노래미 min 20 / 금어기 11-01~12-31',
@@ -224,7 +361,7 @@ def run_all(R, B):
     r = s.get(f'{B}/api/species/no-such-fish')
     R.check('species detail unknown → 404', r.status_code == 404)
 
-    # ── 3. 사진 업로드/조회 ──────────────────────────────────
+    # ── 3. 사진 업로드/조회 (본인=D1 BLOB) ───────────────────────
     png_bytes = (FIXTURES / 'sample.png').read_bytes()
     r = s.post(f'{B}/api/photos', files={'file': ('catch.webp', png_bytes, 'image/png')})
     R.check('photo multipart upload → 201', r.status_code == 201 and r.json().get('ok') is True, r.text[:200])
@@ -260,7 +397,16 @@ def run_all(R, B):
     r = s.get(f'{B}/api/photos/bad.key')
     R.check('photo invalid key → 400', r.status_code == 400)
 
-    # ── 4. 조과 CRUD + 판정 ──────────────────────────────────
+    # 본인 업로드 사진 삭제 (연결 없을 때 200 / 조과 연결 시 409)
+    r = s.post(f'{B}/api/photos', data=png_bytes, headers={'content-type': 'image/png'})
+    pk_del = r.json()['key']
+    r = s.delete(f'{B}/api/photos/{pk_del}')
+    R.check('photo DELETE own unreferenced → 200', r.status_code == 200 and r.json().get('deleted') == pk_del, f'{r.status_code} {r.text[:120]}')
+    R.check('deleted photo GET → 404', s.get(f'{B}/api/photos/{pk_del}').status_code == 404)
+    R.check('photo DELETE unknown → 404', s.delete(f'{B}/api/photos/deadbeefdeadbeefdeadbeefdeadbeef').status_code == 404)
+    R.check('photo DELETE invalid key → 400', s.delete(f'{B}/api/photos/bad.key').status_code == 400)
+
+    # ── 4. 조과 CRUD + 판정 ──────────────────────────────────────
     base1 = {
         'species_id': 1,  # 광어
         'caught_at': '2026-12-20T06:45',
@@ -281,12 +427,12 @@ def run_all(R, B):
     res = j['result']
     R.check('first catch judged first_catch+new_pb', res['first_catch'] is True and res['new_pb'] is True and res['pb_delta'] is None and res['pb_cm'] == 40 and res['catch_count'] == 1, str(res))
     R.check('catch item fields', c1['species_name'] == '광어' and c1['water_type'] == 'sea' and c1['length_cm'] == 40 and c1['photo_url'] == f'/api/photos/{pk1}' and c1['is_pb'] is True)
+    R.check('photo DELETE referenced by catch → 409', s.delete(f'{B}/api/photos/{pk1}').status_code == 409)
 
-    r = s.post(f'{B}/api/catches', json={**base1, 'catch_no_photo': True, 'length_cm': 45.5, 'caught_at': '2026-12-21T07:10', 'photo_key': pk2, 'disposition': 'released', 'spot_name': '영흥도 진두항', 'bait': '생새우'})
+    r = s.post(f'{B}/api/catches', json={**base1, 'length_cm': 45.5, 'caught_at': '2026-12-21T07:10', 'photo_key': pk2, 'disposition': 'released', 'spot_name': '영흥도 진두항', 'bait': '생새우'})
     res = r.json()['result']
     c2 = r.json()['item']
     R.check('catch #2 new PB +5.5', res['first_catch'] is False and res['new_pb'] is True and res['pb_delta'] == 5.5 and res['previous_pb_cm'] == 40 and res['pb_cm'] == 45.5 and res['catch_count'] == 2, str(res))
-    R.check('photo key 검증에 걸리지 않음', r.status_code == 201)
 
     r = s.post(f'{B}/api/catches', json={**base1, 'length_cm': 42, 'caught_at': '2026-12-22T18:00', 'photo_key': None, 'spot_name': '시화방조제', 'bait': '지그헤드'})
     res = r.json()['result']
@@ -359,7 +505,7 @@ def run_all(R, B):
     r = s.get(f'{B}/api/catches', params={'limit': 2, 'offset': 2})
     R.check('pagination limit/offset', len(r.json()['items']) == 2 and r.json()['total'] == 5)
 
-    # species stats updated
+    # species stats updated (per user)
     r = s.get(f'{B}/api/species', params={'water': 'sea'})
     sea_items = {x['slug']: x for x in r.json()['items']}
     R.check('species list reflects catches', sea_items['gwang-eo']['caught'] and sea_items['gwang-eo']['catch_count'] == 3 and sea_items['gwang-eo']['pb_cm'] == 45.5 and sea_items['gwang-eo']['photo_url'] == f'/api/photos/{pk2}')
@@ -373,7 +519,7 @@ def run_all(R, B):
     r = s.get(f'{B}/api/species/gwang-eo')
     det = r.json()['item']
     R.check('species detail history 3, pb 45.5', det['catch_count'] == 3 and det['pb_cm'] == 45.5 and len(det['history']) == 3)
-    R.check('detail history marks PB row', [h['is_pb'] for h in det['history']] == [False, True, False] or sum(1 for h in det['history'] if h['is_pb']) == 1)
+    R.check('detail history marks PB row', sum(1 for h in det['history'] if h['is_pb']) == 1)
     R.check('detail history newest first', det['history'][0]['caught_at'] == '2026-12-22T18:00')
     R.check('detail first/last caught', det['first_caught_at'] == '2026-12-20T06:45' and det['last_caught_at'] == '2026-12-22T18:00')
 
@@ -425,9 +571,7 @@ def run_all(R, B):
     r = s.get(f'{B}/api/catches')
     R.check('catches total back to 4', r.json()['total'] == 4)
 
-    # ── 5. 통계 ─────────────────────────────────────────────
-    # 현재 상태: c2(광어 45.5, sea, released, 영흥도 진두항, 생새우, 12-21), c3(광어 42, sea, kept, 시화방조제, 지그헤드, 12-22),
-    #          c4(붕어 null, fresh, released, 옥길천, 옥수수·지렁이, 11-02), c5(우럭 18, sea, released, 시화방조제, 갯지렁이, 12-24)
+    # ── 5. 통계 (본인 기준) ──────────────────────────────────────
     r = s.get(f'{B}/api/stats')
     st = r.json()
     R.check('stats 200', r.status_code == 200 and st.get('ok') is True)
@@ -472,7 +616,7 @@ def run_all(R, B):
     r = s.delete(f'{B}/api/catches/{cid_quar}')
     R.check('cleanup date-only catch', r.status_code == 200)
 
-    # ── 6. 사용자 직접 추가 어종 (POST /api/species · DELETE 보호) ──
+    # ── 6. 사용자 직접 추가 어종 (내 도감에만 노출) ──────────────
     r = anon.post(f'{B}/api/species', json={'name_ko': '이름없음', 'water_type': 'sea'})
     R.check('no-auth POST species → 401', r.status_code == 401, str(r.status_code))
     r = s.post(f'{B}/api/species', json={'name_ko': '출처불명', 'water_type': 'sea'}, headers={'origin': 'https://evil.example'})
@@ -513,10 +657,11 @@ def run_all(R, B):
     j = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
     cus = j.get('item') or {}
     R.check('POST species valid → 201', r.status_code == 201 and j.get('ok') is True, r.text[:200])
-    R.check('custom item fields/number 136/is_custom', cus.get('name_ko') == '보라돌돔' and cus.get('is_custom') is True
+    R.check('custom item fields/number 136/is_custom',
+            cus.get('name_ko') == '보라돌돔' and cus.get('is_custom') is True
             and cus.get('sort_order') == 136 and str(cus.get('slug', '')).startswith('custom-')
             and cus.get('catch_count') == 0 and cus.get('caught') is False
-            and cus.get('category') == '아열대·손님고기' and cus.get('silhouette_key') == 'rockfish', str(cus)[:300])
+            and cus.get('category') == '아열대·손님고기' and cus.get('silhouette_key') == 'rockfish' and cus.get('tier') in (1, 2, 3), str(cus)[:300])
     cus_id, cus_slug = cus.get('id'), cus.get('slug')
     r = s.post(f'{B}/api/species', json={'name_ko': '보라돌돔', 'water_type': 'fresh'})
     R.check('duplicate custom name → 409', r.status_code == 409, str(r.status_code))
@@ -551,23 +696,273 @@ def run_all(R, B):
     st2 = s.get(f'{B}/api/species').json()
     R.check('after cleanup total back to 135', st2['summary']['total']['total'] == 135 and st2['summary']['sea']['total'] == 90 and st2['summary']['fresh']['total'] == 45, str(st2['summary']))
 
-    # ── 7. 로그아웃 & 브루트포스 ─────────────────────────────
+    # ── 7. 랭킹: 사용자 A 단독 기준 (수집왕·대물왕·조과왕) ─────────
+    # 현재 A: 총 7건 (광어 45.5·42, 우럭 18, 참돔 28, 고등어 24, 붕어 null, 잉어 55)
+    #         6종(바다 4: 광어·우럭·참돔·고등어 / 민물 2: 붕어·잉어), 최고 55.0cm(잉어), 12월 5마리
+    r = s.get(f'{B}/api/rankings')
+    rk = r.json()
+    R.check('rankings default type=collection 200', r.status_code == 200 and rk.get('ok') is True and rk.get('type') == 'collection' and rk.get('unit') == '종', str(rk)[:160])
+    R.check('collection top: A rank1 6종 detail sea4/fresh2', len(rk['top']) == 1 and rk['top'][0]['rank'] == 1 and rk['top'][0]['value'] == 6
+            and rk['top'][0]['display_name'] == '강태공' and rk['top'][0]['is_me'] is True
+            and rk['top'][0]['detail'] == {'sea': 4, 'fresh': 2}, str(rk['top']))
+    R.check('collection me: rank1 value6 in_ranking in_top total1 top_percent100',
+            rk['me']['rank'] == 1 and rk['me']['value'] == 6 and rk['me']['in_ranking'] is True and rk['me']['in_top'] is True
+            and rk['me']['total_participants'] == 1 and rk['me']['top_percent'] == 100 and rk['me']['show_in_ranking'] is True, str(rk['me']))
+    R.check('ranking response has no sensitive fields', all(k not in json.dumps(rk) for k in ['password', 'username', 'spot_name', '시화방조제', 'lat', 'lng']), json.dumps(rk)[:200])
+
+    r = s.get(f'{B}/api/rankings', params={'type': 'collection', 'water': 'sea'})
+    R.check('collection water=sea → A 4종', r.json()['top'][0]['value'] == 4 and r.json()['me']['value'] == 4, str(r.json()['top']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'collection', 'water': 'fresh'})
+    R.check('collection water=fresh → A 2종', r.json()['top'][0]['value'] == 2, str(r.json()['top']))
+
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish'})
+    bf = r.json()
+    R.check('bigfish all → A 55.0 잉어', len(bf['top']) == 1 and bf['top'][0]['value'] == 55.0 and bf['top'][0]['unit'] == 'cm'
+            and bf['top'][0]['detail']['species_name'] == '잉어' and bf['top'][0]['detail']['caught_at'] == '2026-10-05', str(bf['top']))
+    R.check('bigfish all photo_url null (no photo on 잉어)', bf['top'][0]['detail']['photo_url'] is None, str(bf['top'][0]['detail']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'species_id': 1})
+    bf1 = r.json()
+    R.check('bigfish species=gwang-eo → A PB 45.5 + public photo_url + species info',
+            bf1['species']['name_ko'] == '광어' and len(bf1['top']) == 1 and bf1['top'][0]['value'] == 45.5
+            and bf1['top'][0]['detail']['photo_url'] == f'/api/photos/{pk2}' and bf1['top'][0]['detail']['caught_at'] == '2026-12-21', str(bf1['top']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'species_id': 2})
+    R.check('bigfish species=우럭 → A 18.0', r.json()['top'][0]['value'] == 18.0, str(r.json()['top']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'species_id': 3})
+    jb3 = r.json()
+    R.check('bigfish species=볼락 (기록 없음) → top [] me.rank null value 0', jb3['top'] == [] and jb3['me']['rank'] is None and jb3['me']['value'] == 0 and jb3['total_participants'] == 0, str(jb3)[:200])
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'species_id': 99999})
+    R.check('bigfish unknown species → 400', r.status_code == 400, f'{r.status_code} {r.text[:100]}')
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'water': 'fresh'})
+    R.check('bigfish water=fresh → 55.0 잉어', r.json()['top'][0]['value'] == 55.0 and r.json()['top'][0]['detail']['species_name'] == '잉어')
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'water': 'sea'})
+    R.check('bigfish water=sea → 45.5 광어', r.json()['top'][0]['value'] == 45.5 and r.json()['top'][0]['detail']['species_name'] == '광어', str(r.json()['top']))
+
+    r = s.get(f'{B}/api/rankings', params={'type': 'count'})
+    R.check('count all → A 7마리', r.json()['top'][0]['value'] == 7 and r.json()['unit'] == '마리', str(r.json()['top']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'count', 'period': 'year'})
+    R.check('count year → A 7마리', r.json()['top'][0]['value'] == 7 and r.json()['period'] == 'year', str(r.json()['top']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'count', 'period': 'month'})
+    R.check('count month (2026-12) → A 5마리', r.json()['top'][0]['value'] == 5 and r.json()['period'] == 'month', str(r.json()['top']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'count', 'period': 'month', 'water': 'sea'})
+    R.check('count month sea → A 5마리', r.json()['top'][0]['value'] == 5, str(r.json()['top']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'count', 'period': 'month', 'water': 'fresh'})
+    R.check('count month fresh → no rows (top [] rank null)', r.json()['top'] == [] and r.json()['me']['rank'] is None, str(r.json())[:160])
+    r = s.get(f'{B}/api/rankings', params={'type': 'count', 'period': 'all', 'water': 'fresh'})
+    R.check('count all fresh → A 2마리', r.json()['top'][0]['value'] == 2, str(r.json()['top']))
+
+    # 숨기기: show_in_ranking=false → 공개 랭킹에서 제외, me 에는 비공개 상태 표시
+    s.patch(f'{B}/api/auth/me', json={'show_in_ranking': False})
+    r = s.get(f'{B}/api/rankings')
+    rk = r.json()
+    R.check('show_in_ranking=0 → collection top [] total 0', rk['top'] == [] and rk['total_participants'] == 0, str(rk)[:200])
+    R.check('me while hidden → in_ranking false, show_in_ranking false, rank null, value 6',
+            rk['me']['in_ranking'] is False and rk['me']['show_in_ranking'] is False and rk['me']['rank'] is None and rk['me']['value'] == 6 and rk['me']['top_percent'] is None, str(rk['me']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish'})
+    R.check('show_in_ranking=0 → bigfish top []', r.json()['top'] == [] and r.json()['me']['rank'] is None, str(r.json())[:160])
+    s.patch(f'{B}/api/auth/me', json={'show_in_ranking': True})
+    R.check('restore public ranking → top back', len(s.get(f'{B}/api/rankings').json()['top']) == 1)
+
+    # ── 8. 멀티유저 격리 & 3인 랭킹 ──────────────────────────────
+    sb = requests.Session()
+    r = register(sb, B, 'rival_b', 'secret123', '바다장인')
+    user_b = (r.json().get('user') or {}) if r.status_code == 201 else {}
+    R.check('register user B → 201 role user', r.status_code == 201 and user_b.get('role') == 'user' and user_b.get('display_name') == '바다장인', r.text[:200])
+    sc_ = requests.Session()
+    r = register(sc_, B, 'rival_c', 'secret123', '민물고수')
+    user_c = (r.json().get('user') or {}) if r.status_code == 201 else {}
+    R.check('register user C → 201', r.status_code == 201 and user_c.get('role') == 'user', r.text[:200])
+
+    # B 는 A 의 데이터를 전혀 보지 못한다
+    r = sb.get(f'{B}/api/catches')
+    jb = r.json()
+    R.check('B catches empty (A 7건 비노출)', r.status_code == 200 and jb['total'] == 0 and jb['items'] == [] and jb['spots'] == [], str(jb)[:160])
+    r = sb.get(f'{B}/api/stats')
+    stb = r.json()
+    R.check('B stats zeros', stb['summary']['total_catches'] == 0 and stb['collection']['overall']['caught'] == 0, str(stb['summary']))
+    r = sb.get(f'{B}/api/species/gwang-eo')
+    detb = r.json()['item']
+    R.check('B species detail gwang-eo: no catch_count/pb/history', detb['catch_count'] == 0 and detb['pb_cm'] is None and detb['history'] == [], str(detb)[:200])
+    r = sb.get(f'{B}/api/species')
+    R.check('B species summary caught=0, total 135', r.json()['summary']['total']['total'] == 135 and r.json()['summary']['total']['caught'] == 0)
+
+    # A 의 조과 ID 로 접근 차단
+    aid = s.get(f'{B}/api/catches').json()['items'][0]['id']  # A 의 광어 45.5 기록
+    R.check('B GET A catch → 404', sb.get(f'{B}/api/catches/{aid}').status_code == 404)
+    R.check('B PUT A catch → 404', sb.put(f'{B}/api/catches/{aid}', json=base1).status_code == 404)
+    R.check('B PATCH A catch → 404', sb.patch(f'{B}/api/catches/{aid}', json=base1).status_code == 404)
+    R.check('B DELETE A catch → 404', sb.delete(f'{B}/api/catches/{aid}').status_code == 404)
+    R.check('A catch still intact after B attempts', s.get(f'{B}/api/catches/{aid}').status_code == 200)
+
+    # A 의 커스텀 어종 격리
+    r = s.post(f'{B}/api/species', json={'name_ko': '비밀커스텀어', 'water_type': 'sea'})
+    cus_a = r.json().get('item') or {}
+    R.check('A custom species create → 201', r.status_code == 201 and cus_a.get('name_ko') == '비밀커스텀어', r.text[:160])
+    r = s.get(f'{B}/api/species', params={'q': '비밀커스텀어'})
+    R.check('A sees own custom species', len(r.json()['items']) == 1)
+    r = sb.get(f'{B}/api/species')
+    R.check('B species list 135 (A custom hidden)', len(r.json()['items']) == 135 and all(x['name_ko'] != '비밀커스텀어' for x in r.json()['items']))
+    r = sb.get(f'{B}/api/species', params={'q': '비밀커스텀어'})
+    R.check('B search A custom species → 0', r.json()['items'] == [])
+    R.check('B GET A custom species detail → 404', sb.get(f'{B}/api/species/{cus_a["slug"]}').status_code == 404)
+    R.check('B DELETE A custom species → 404', sb.delete(f'{B}/api/species/{cus_a["slug"]}').status_code == 404)
+    r = sb.post(f'{B}/api/catches', json={'species_id': cus_a['id'], 'caught_at': '2026-12-27', 'length_cm': 30})
+    R.check('B cannot register catch on A custom species → 400', r.status_code == 400, f'{r.status_code} {r.text[:120]}')
+    r = sb.post(f'{B}/api/species', json={'name_ko': '비밀커스텀어', 'water_type': 'sea'})
+    cus_b = r.json().get('item') or {}
+    R.check('B can use same custom name independently → 201 (own id)', r.status_code == 201 and cus_b.get('id') != cus_a.get('id'), f'{r.status_code} {r.text[:160]}')
+    R.check('A list still 136 (only own custom)', len(s.get(f'{B}/api/species').json()['items']) == 136)
+    R.check('B DELETE own custom → 200', sb.delete(f'{B}/api/species/{cus_b["slug"]}').status_code == 200)
+    R.check('A DELETE own custom → 200', s.delete(f'{B}/api/species/{cus_a["slug"]}').status_code == 200)
+
+    # 사진 격리: A 비공개 사진 403 / A 공개 대표(PB) 사진 200 / 숨기면 403 / 타인 사진 연결 400
+    png = (FIXTURES / 'sample.png').read_bytes()
+    pkA_priv = s.post(f'{B}/api/photos', data=png, headers={'content-type': 'image/png'}).json()['key']
+    pkA_pb = s.post(f'{B}/api/photos', data=png, headers={'content-type': 'image/png'}).json()['key']
+    r = s.post(f'{B}/api/catches', json={'species_id': 1, 'caught_at': '2026-12-27T07:00', 'length_cm': 30, 'photo_key': pkA_priv, 'spot_name': '시화방조제', 'disposition': 'released'})
+    R.check('A add 30cm 광어 (non-PB, private photo) → 201', r.status_code == 201 and r.json()['result']['new_pb'] is False, r.text[:160])
+    r = s.post(f'{B}/api/catches', json={'species_id': 1, 'caught_at': '2026-12-27T08:00', 'length_cm': 60, 'photo_key': pkA_pb, 'spot_name': '시화방조제', 'disposition': 'released'})
+    R.check('A add 60cm 광어 (new PB, public rep photo) → 201', r.status_code == 201 and r.json()['result']['new_pb'] is True and r.json()['result']['pb_delta'] == 14.5, r.text[:160])
+    R.check('B GET A private (non-PB) photo → 403', sb.get(f'{B}/api/photos/{pkA_priv}').status_code == 403)
+    R.check('B GET A public PB photo → 200', sb.get(f'{B}/api/photos/{pkA_pb}').status_code == 200)
+    R.check('B DELETE A photo → 403', sb.delete(f'{B}/api/photos/{pkA_pb}').status_code == 403)
+    r = sb.post(f'{B}/api/catches', json={'species_id': 1, 'caught_at': '2026-12-15', 'length_cm': 52, 'photo_key': pkA_priv})
+    R.check('B cannot attach A photo to own catch → 400', r.status_code == 400, f'{r.status_code} {r.text[:120]}')
+    s.patch(f'{B}/api/auth/me', json={'show_in_ranking': False})
+    R.check('A hidden → B GET A PB photo → 403', sb.get(f'{B}/api/photos/{pkA_pb}').status_code == 403)
+    s.patch(f'{B}/api/auth/me', json={'show_in_ranking': True})
+    R.check('A public again → B GET A PB photo → 200', sb.get(f'{B}/api/photos/{pkA_pb}').status_code == 200)
+
+    pkB = sb.post(f'{B}/api/photos', data=png, headers={'content-type': 'image/png'}).json()['key']
+    R.check('A GET B unattached photo → 403', s.get(f'{B}/api/photos/{pkB}').status_code == 403)
+
+    # B · C 조과 구성 (랭킹 검증용)
+    b_catches = [
+        {'species_id': 1, 'caught_at': '2026-12-15T07:00', 'length_cm': 52, 'spot_name': 'B포인트', 'disposition': 'kept'},    # 광어
+        {'species_id': 2, 'caught_at': '2026-12-16T07:00', 'length_cm': 31, 'spot_name': 'B포인트', 'disposition': 'kept'},    # 우럭
+        {'species_id': 9, 'caught_at': '2026-12-17T07:00', 'length_cm': 40, 'spot_name': 'B포인트', 'disposition': 'kept'},    # 참돔
+        {'species_id': 41, 'caught_at': '2026-11-20T09:00', 'length_cm': 20, 'spot_name': 'B저수지', 'disposition': 'released'},  # 붕어
+    ]
+    ok_b = all(sb.post(f'{B}/api/catches', json=x).status_code == 201 for x in b_catches)
+    R.check('B creates 4 catches', ok_b)
+    c_catches = [
+        {'species_id': 1, 'caught_at': '2026-12-18T07:00', 'length_cm': 65, 'spot_name': 'C포인트', 'disposition': 'kept'},    # 광어
+        {'species_id': 2, 'caught_at': '2026-12-19T07:00', 'length_cm': 25, 'spot_name': 'C포인트', 'disposition': 'kept'},    # 우럭
+        {'species_id': 14, 'caught_at': '2026-12-20T07:00', 'length_cm': 30, 'spot_name': 'C포인트', 'disposition': 'kept'},   # 고등어
+        {'species_id': 41, 'caught_at': '2026-11-21T09:00', 'length_cm': 35, 'spot_name': 'C저수지', 'disposition': 'released'},  # 붕어
+        {'species_id': 42, 'caught_at': '2026-10-10T09:00', 'length_cm': 45, 'spot_name': 'C저수지', 'disposition': 'released'},  # 잉어
+    ]
+    ok_c = all(sc_.post(f'{B}/api/catches', json=x).status_code == 201 for x in c_catches)
+    R.check('C creates 5 catches', ok_c)
+
+    # 최종 데이터
+    # A: 9건 (7 + 광어30 + 광어60), 6종(바다4·민물2), 최고 60.0(광어 광어), 12월 7건, 올해 9건
+    # B: 4건, 4종(바다3·민물1), 최고 52.0(광어), 12월 3건, 올해 4건
+    # C: 5건, 5종(바다3·민물2), 최고 65.0(광어), 12월 3건, 올해 5건
+    r = s.get(f'{B}/api/rankings')
+    rk = r.json()
+    R.check('collection 3인: A1(6) C2(5) B3(4), total 3',
+            [(e['rank'], e['display_name'], e['value']) for e in rk['top']] == [(1, '강태공', 6), (2, '민물고수', 5), (3, '바다장인', 4)]
+            and rk['total_participants'] == 3 and rk['top'][0]['is_me'] is True and rk['top'][1]['is_me'] is False, str(rk['top']))
+    R.check('collection detail per entry (C 바다3·민물2)', rk['top'][1]['detail'] == {'sea': 3, 'fresh': 2}, str(rk['top'][1]))
+    R.check('me as A: rank1 value6 top_percent 34 (ceil 1/3) in_top', rk['me']['rank'] == 1 and rk['me']['value'] == 6 and rk['me']['top_percent'] == 34 and rk['me']['in_top'] is True, str(rk['me']))
+    R.check('ranking JSON has no usernames/spots', 'rival_' not in json.dumps(rk) and 'B포인트' not in json.dumps(rk) and 'C포인트' not in json.dumps(rk) and 'password' not in json.dumps(rk))
+
+    r = sb.get(f'{B}/api/rankings')
+    rkb = r.json()
+    R.check('B me: collection rank3 value4 top_percent 100 display_name 바다장인',
+            rkb['me']['rank'] == 3 and rkb['me']['value'] == 4 and rkb['me']['top_percent'] == 100 and rkb['me']['display_name'] == '바다장인' and rkb['me']['in_top'] is True, str(rkb['me']))
+    r = sc_.get(f'{B}/api/rankings')
+    rkc = r.json()
+    R.check('C me: collection rank2 value5 top_percent 67', rkc['me']['rank'] == 2 and rkc['me']['value'] == 5 and rkc['me']['top_percent'] == 67, str(rkc['me']))
+
+    # 수역 필터 (동점 공동 순위 확인)
+    r = s.get(f'{B}/api/rankings', params={'type': 'collection', 'water': 'sea'})
+    top = r.json()['top']
+    R.check('collection sea: A 4 rank1 / B·C 3 공동 2위',
+            [(e['rank'], e['display_name'], e['value']) for e in top] == [(1, '강태공', 4), (2, '바다장인', 3), (2, '민물고수', 3)], str(top))
+    r = s.get(f'{B}/api/rankings', params={'type': 'collection', 'water': 'fresh'})
+    top = r.json()['top']
+    R.check('collection fresh: A·C 2 공동 1위 / B 1 rank3',
+            [(e['rank'], e['display_name'], e['value']) for e in top] == [(1, '강태공', 2), (1, '민물고수', 2), (3, '바다장인', 1)], str(top))
+
+    # 대물왕
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish'})
+    top = r.json()['top']
+    R.check('bigfish all: C 65.0(광어) 1위 / A 60.0(광어) 2위 / B 52.0(광어) 3위',
+            [(e['rank'], e['display_name'], e['value'], e['detail']['species_name']) for e in top]
+            == [(1, '민물고수', 65.0, '광어'), (2, '강태공', 60.0, '광어'), (3, '바다장인', 52.0, '광어')], str(top))
+    R.check('bigfish all A entry photo_url = public PB photo', top[1]['detail']['photo_url'] == f'/api/photos/{pkA_pb}', str(top[1]['detail']))
+    R.check('bigfish detail has caught_at date only', all(len(e['detail']['caught_at']) == 10 for e in top), str([e['detail']['caught_at'] for e in top]))
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'species_id': 1})
+    top = r.json()['top']
+    R.check('bigfish 광어: C 65 / A 60 / B 52', [(e['rank'], e['value']) for e in top] == [(1, 65.0), (2, 60.0), (3, 52.0)], str(top))
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'species_id': 2})
+    top = r.json()['top']
+    R.check('bigfish 우럭: B 31 1위 / C 25 2위 / A 18 3위',
+            [(e['rank'], e['display_name'], e['value']) for e in top] == [(1, '바다장인', 31.0), (2, '민물고수', 25.0), (3, '강태공', 18.0)], str(top))
+    R.check('bigfish 우럭 me as A → rank3 value18', r.json()['me']['rank'] == 3 and r.json()['me']['value'] == 18, str(r.json()['me']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish', 'water': 'fresh'})
+    top = r.json()['top']
+    R.check('bigfish water=fresh: C 45(잉어) / A 55? → A 55(잉어) 1위, C 45 2위, B 20 3위',
+            [(e['rank'], e['display_name'], e['value'], e['detail']['species_name']) for e in top]
+            == [(1, '강태공', 55.0, '잉어'), (2, '민물고수', 45.0, '잉어'), (3, '바다장인', 20.0, '붕어')], str(top))
+
+    # 조과왕
+    r = s.get(f'{B}/api/rankings', params={'type': 'count'})
+    top = r.json()['top']
+    R.check('count all: A 9 / C 5 / B 4', [(e['rank'], e['display_name'], e['value']) for e in top] == [(1, '강태공', 9), (2, '민물고수', 5), (3, '바다장인', 4)], str(top))
+    r = s.get(f'{B}/api/rankings', params={'type': 'count', 'period': 'year'})
+    R.check('count year: A 9 / C 5 / B 4', [e['value'] for e in r.json()['top']] == [9, 5, 4], str(r.json()['top']))
+    r = s.get(f'{B}/api/rankings', params={'type': 'count', 'period': 'month'})
+    top = r.json()['top']
+    R.check('count month (2026-12): A 7 1위 / B·C 3 공동 2위',
+            [(e['rank'], e['display_name'], e['value']) for e in top] == [(1, '강태공', 7), (2, '바다장인', 3), (2, '민물고수', 3)], str(top))
+    r = s.get(f'{B}/api/rankings', params={'type': 'count', 'period': 'month', 'water': 'fresh'})
+    R.check('count month fresh: no rows', r.json()['top'] == [] and r.json()['me']['value'] == 0 and r.json()['me']['rank'] is None, str(r.json())[:160])
+    r = sb.get(f'{B}/api/rankings', params={'type': 'count', 'period': 'month'})
+    R.check('B me count month → rank2 value3 top_percent 67', r.json()['me']['rank'] == 2 and r.json()['me']['value'] == 3 and r.json()['me']['top_percent'] == 67, str(r.json()['me']))
+
+    # B 비공개 → 랭킹에서 제외, me 는 비공개 상태
+    sb.patch(f'{B}/api/auth/me', json={'show_in_ranking': False})
+    r = s.get(f'{B}/api/rankings')
+    rk = r.json()
+    R.check('B hidden → collection top 2명 (A1 C2) total 2', [(e['rank'], e['display_name']) for e in rk['top']] == [(1, '강태공'), (2, '민물고수')] and rk['total_participants'] == 2, str(rk['top']))
+    R.check('B hidden → top JSON 에 바다장인 없음', '바다장인' not in json.dumps(rk))
+    r = s.get(f'{B}/api/rankings', params={'type': 'bigfish'})
+    R.check('B hidden → bigfish top 2명 (C 65, A 60)', [(e['display_name'], e['value']) for e in r.json()['top']] == [('민물고수', 65.0), ('강태공', 60.0)], str(r.json()['top']))
+    r = sb.get(f'{B}/api/rankings')
+    rkb = r.json()
+    R.check('B hidden me: in_ranking false show_in_ranking false rank null value 4 total 2',
+            rkb['me']['in_ranking'] is False and rkb['me']['show_in_ranking'] is False and rkb['me']['rank'] is None and rkb['me']['value'] == 4 and rkb['me']['total_participants'] == 2 and rkb['me']['top_percent'] is None, str(rkb['me']))
+    sb.patch(f'{B}/api/auth/me', json={'show_in_ranking': True})
+    R.check('B public again → collection top 3', len(s.get(f'{B}/api/rankings').json()['top']) == 3)
+
+    # 랭킹 top 상한 30 / 알 수 없는 type 은 collection 폴백
+    r = s.get(f'{B}/api/rankings', params={'type': 'nonsense'})
+    R.check('unknown ranking type → collection fallback 200', r.status_code == 200 and r.json()['type'] == 'collection', str(r.status_code))
+    R.check('ranking top_limit 30 metadata', r.json().get('top_limit') == 30 and len(r.json()['top']) <= 30)
+
+    # ── 9. 로그아웃 & 브루트포스 잠금 ──────────────────────────────
     r = s.post(f'{B}/api/auth/logout')
     sc = r.headers.get('set-cookie', '')
     R.check('logout clears cookie', r.status_code == 200 and 'Max-Age=0' in sc, sc[:160])
     s.cookies.clear()
     R.check('after logout species → 401', s.get(f'{B}/api/species').status_code == 401)
     R.check('after logout me → authenticated=false', s.get(f'{B}/api/auth/me').json().get('authenticated') is False)
+    R.check('after logout rankings → 401', s.get(f'{B}/api/rankings').status_code == 401)
 
     # rate limit (마지막): 성공 1회로 실패 카운터 초기화 후 8회 실패 → 9회째 429
     rl = requests.Session()
-    R.check('reset failure counter via valid login', rl.post(f'{B}/api/auth/login', json={'password': pw}).status_code == 200)
-    codes = [rl.post(f'{B}/api/auth/login', json={'password': 'wrong'}).status_code for _ in range(8)]
+    R.check('reset failure counter via valid login', login(rl, B, 'angler_one', PW_A2).status_code == 200)
+    codes = [login(rl, B, 'angler_one', 'wrongpassword').status_code for _ in range(8)]
     R.check('8 wrong logins → 401', codes == [401] * 8, str(codes))
-    r = rl.post(f'{B}/api/auth/login', json={'password': 'wrong'})
+    r = login(rl, B, 'angler_one', 'wrongpassword')
     R.check('9th attempt → 429 locked', r.status_code == 429 and '너무 많' in r.json().get('error', ''), f'{r.status_code} {r.text[:100]}')
-    r = rl.post(f'{B}/api/auth/login', json={'password': pw})
+    r = login(rl, B, 'angler_one', PW_A2)
     R.check('valid password during lock → 429', r.status_code == 429, str(r.status_code))
+    r = login(rl, B, 'rival_b', 'secret123')
+    R.check('lock is per-IP: other account also 429 during lock', r.status_code == 429, str(r.status_code))
+    R.check('successful login before lock is unaffected (fresh session works)', sb.get(f'{B}/api/auth/me').json().get('authenticated') is True)
 
 
 if __name__ == '__main__':

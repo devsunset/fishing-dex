@@ -2,41 +2,45 @@ import { json, fail } from '../_lib/http.js';
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
+// 통계는 항상 로그인 사용자 본인(user_id = me) 기준.
 export async function onRequestGet(context) {
-  const { env } = context;
+  const { env, data } = context;
+  const me = data.user;
   try {
     const speciesTotals = await env.DB.prepare(
-      'SELECT water_type, COUNT(*) AS total FROM species GROUP BY water_type'
-    ).all();
+      'SELECT water_type, COUNT(*) AS total FROM species WHERE is_custom = 0 OR created_by = ? GROUP BY water_type'
+    ).bind(me.id).all();
     const caughtSpecies = await env.DB.prepare(
       `SELECT s.water_type, COUNT(DISTINCT c.species_id) AS caught
-       FROM catches c JOIN species s ON s.id = c.species_id GROUP BY s.water_type`
-    ).all();
+       FROM catches c JOIN species s ON s.id = c.species_id
+       WHERE c.user_id = ? GROUP BY s.water_type`
+    ).bind(me.id).all();
     const byWaterDisp = await env.DB.prepare(
       `SELECT s.water_type, c.disposition, COUNT(*) AS n
        FROM catches c JOIN species s ON s.id = c.species_id
+       WHERE c.user_id = ?
        GROUP BY s.water_type, c.disposition`
-    ).all();
+    ).bind(me.id).all();
     const totals = await env.DB.prepare(
       `SELECT COUNT(*) AS total,
               COUNT(DISTINCT species_id) AS species_caught,
               MAX(length_cm) AS max_length_cm,
               SUM(CASE WHEN disposition = 'released' THEN 1 ELSE 0 END) AS released,
               SUM(CASE WHEN disposition = 'kept' THEN 1 ELSE 0 END) AS kept
-       FROM catches`
-    ).first();
+       FROM catches WHERE user_id = ?`
+    ).bind(me.id).first();
 
     const pbTop = await env.DB.prepare(
       `SELECT c.id, c.length_cm, c.weight_kg, c.caught_at, c.spot_name, c.photo_key,
               s.slug AS species_slug, s.name_ko AS species_name, s.water_type, s.silhouette_key
        FROM catches c JOIN species s ON s.id = c.species_id
-       WHERE c.length_cm IS NOT NULL
+       WHERE c.user_id = ? AND c.length_cm IS NOT NULL
        ORDER BY c.length_cm DESC, c.caught_at ASC, c.id ASC LIMIT 5`
-    ).all();
+    ).bind(me.id).all();
 
     const monthlyRows = await env.DB.prepare(
-      'SELECT substr(caught_at, 1, 7) AS ym, COUNT(*) AS n FROM catches GROUP BY ym'
-    ).all();
+      'SELECT substr(caught_at, 1, 7) AS ym, COUNT(*) AS n FROM catches WHERE user_id = ? GROUP BY ym'
+    ).bind(me.id).all();
     const monthlyMap = new Map((monthlyRows.results || []).map((r) => [r.ym, Number(r.n)]));
 
     // last 12 months in KST
@@ -54,12 +58,12 @@ export async function onRequestGet(context) {
 
     const spotRows = await env.DB.prepare(
       `SELECT spot_name AS name, COUNT(*) AS n FROM catches
-       WHERE trim(spot_name) <> '' GROUP BY spot_name ORDER BY n DESC, name COLLATE NOCASE ASC LIMIT 5`
-    ).all();
+       WHERE user_id = ? AND trim(spot_name) <> '' GROUP BY spot_name ORDER BY n DESC, name COLLATE NOCASE ASC LIMIT 5`
+    ).bind(me.id).all();
 
     const baitRows = await env.DB.prepare(
-      "SELECT bait FROM catches WHERE trim(bait) <> ''"
-    ).all();
+      "SELECT bait FROM catches WHERE user_id = ? AND trim(bait) <> ''"
+    ).bind(me.id).all();
     const baitCount = new Map();
     for (const r of baitRows.results || []) {
       const tokens = String(r.bait || '').split(/[,，/·+]/).map((t) => t.trim()).filter(Boolean);

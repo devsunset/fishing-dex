@@ -41,6 +41,8 @@ const ICONS = {
   pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6.5-5.4 6.5-10.5A6.5 6.5 0 0 0 5.5 10.5C5.5 15.6 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   external: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 14v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18V7a1.5 1.5 0 0 1 1.5-1.5H10"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-3.2 3.9M6.2 7.1A16 16 0 0 0 2.5 12S6 18 12 18a9.6 9.6 0 0 0 4.2-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
 };
 
 function fmtCm(n) { return Number(n).toFixed(1); }
@@ -137,15 +139,90 @@ function evaluateLegal(species, caughtAtValue, lengthValue) {
   return out;
 }
 
+/* ───────────── 시즌(제철·금어기) · 희귀도/난이도 매핑 ───────────── */
+
+function currentKstMonth() {
+  // 브라우저 로컬 시각 기준 (한국 사용자 = KST)
+  return new Date().getMonth() + 1;
+}
+function currentKstMmdd() {
+  const d = new Date();
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const SEASON_WORD_MONTHS = { 봄: [3, 4, 5], 여름: [6, 7, 8], 가을: [9, 10, 11], 겨울: [12, 1, 2] };
+const SEASON_MOD_MONTHS = {
+  초봄: [3], 늦봄: [5], 초여름: [6], 늦여름: [8],
+  초가을: [9], 늦가을: [11], 초겨울: [12], 늦겨울: [2],
+};
+function addMonthRange(set, start, end) {
+  let cur = start;
+  for (let i = 0; i < 12; i++) {
+    set.add(cur);
+    if (cur === end) break;
+    cur = (cur % 12) + 1;
+  }
+}
+/** season_text(예: "가을~초겨울 (10~12월)", "봄·가을 (4~5월, 10~11월)") → 월 배열 */
+function parseSeasonMonths(text) {
+  const raw = String(text || '');
+  if (!raw.trim()) return [];
+  if (/사계절/.test(raw)) return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const months = new Set();
+  const paren = /\(([^)]*)\)/.exec(raw);
+  if (paren && /\d/.test(paren[1])) {
+    const re = /(\d{1,2})\s*~\s*(\d{1,2})\s*월|(\d{1,2})\s*월/g;
+    let m;
+    while ((m = re.exec(paren[1]))) {
+      if (m[1]) addMonthRange(months, Number(m[1]), Number(m[2]));
+      else months.add(Number(m[3]));
+    }
+    if (months.size) return [...months].sort((a, b) => a - b);
+  }
+  const words = raw.replace(/\([^)]*\)/g, '').replace(/성수기/g, '').trim();
+  const tokenMonths = (tok) => {
+    for (const key of Object.keys(SEASON_MOD_MONTHS)) if (tok.includes(key)) return SEASON_MOD_MONTHS[key];
+    for (const key of Object.keys(SEASON_WORD_MONTHS)) if (tok.includes(key)) return SEASON_WORD_MONTHS[key];
+    return [];
+  };
+  for (const seg of words.split(/[·,/]/)) {
+    const parts = seg.split('~').map((s) => s.trim()).filter(Boolean);
+    if (!parts.length) continue;
+    if (parts.length === 1) {
+      tokenMonths(parts[0]).forEach((m) => months.add(m));
+    } else {
+      const a = tokenMonths(parts[0]);
+      const b = tokenMonths(parts[parts.length - 1]);
+      if (a.length && b.length) addMonthRange(months, a[0], b[b.length - 1]);
+    }
+  }
+  return [...months].sort((x, y) => x - y);
+}
+function isInSeason(sp, month = currentKstMonth()) {
+  return parseSeasonMonths(sp && sp.season_text).includes(month);
+}
+function isBannedNow(sp, mmdd = currentKstMmdd()) {
+  if (!sp || !sp.ban_start_mmdd || !sp.ban_end_mmdd) return false;
+  return mmddInRange(mmdd, sp.ban_start_mmdd, sp.ban_end_mmdd);
+}
+function tierDots(tier) {
+  const t = Math.min(3, Math.max(1, Number(tier) || 1));
+  return `${'●'.repeat(t)}${'○'.repeat(3 - t)}`;
+}
+
 /* ───────────────────────── 상태 ───────────────────────── */
 
 const state = {
   authed: false,
+  me: null,
+  meSummary: { total_catches: 0, species_caught: 0 },
+  rankSummary: null,
   species: [],
   summary: null,
   categories: { sea: [], fresh: [] },
-  dex: { water: 'sea', status: 'all', category: '', q: '' },
+  dex: { water: 'sea', status: 'all', category: '', q: '', seasonOnly: false },
   records: { water: '', disposition: '', spot: '' },
+  rank: { type: 'collection', water: 'all', period: 'all', speciesId: '' },
   catches: [],
   catchSpots: [],
   statsDirty: true,
@@ -170,7 +247,7 @@ async function api(path, opts = {}) {
     const err = new Error((data && data.error) || `요청을 처리하지 못했습니다. (${res.status})`);
     err.status = res.status;
     err.data = data;
-    if (res.status === 401 && !noAuthRedirect && path !== '/api/auth/login') showLogin();
+    if (res.status === 401 && !noAuthRedirect && !path.startsWith('/api/auth/')) showLogin();
     throw err;
   }
   return data;
@@ -264,6 +341,7 @@ function openResultModal(res, species, photoUrl) {
       <p class="result-detail">${detail}</p>
       <div class="result-actions">
         <button type="button" class="btn btn-primary btn-block" data-result="records">기록 보기</button>
+        <button type="button" class="btn btn-outline btn-block" data-result="share" id="result-share-btn">인증 카드 저장</button>
         <button type="button" class="btn btn-outline btn-block" data-result="dex">도감에서 보기</button>
         <button type="button" class="btn btn-quiet btn-block" data-result="again">계속 등록</button>
       </div>
@@ -273,8 +351,29 @@ function openResultModal(res, species, photoUrl) {
   state.closeModalFn = closeModal;
   root.onclick = (e) => { if (e.target === root) closeModal(); };
   root.querySelectorAll('[data-result]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const action = btn.dataset.result;
+      if (action === 'share') {
+        const shareBtn = btn;
+        const original = shareBtn.textContent;
+        shareBtn.disabled = true;
+        shareBtn.textContent = '인증 카드 만드는 중…';
+        try {
+          await downloadShareCard(buildShareModel({
+            item,
+            species,
+            firstCatch: !!r.first_catch,
+            isPb: !!r.new_pb || !!(item && item.is_pb),
+          }));
+          toast('인증 카드를 PNG로 저장했습니다.');
+        } catch (err) {
+          toast(err.message || '인증 카드를 저장하지 못했습니다.');
+        } finally {
+          shareBtn.disabled = false;
+          shareBtn.textContent = original;
+        }
+        return;
+      }
       closeModal();
       if (action === 'records') location.hash = '#/records';
       else if (action === 'dex') {
@@ -282,6 +381,7 @@ function openResultModal(res, species, photoUrl) {
         state.dex.status = 'all';
         state.dex.category = '';
         state.dex.q = '';
+        state.dex.seasonOnly = false;
         location.hash = '#/dex';
         route();
       } // 'again' → stay on the (reset) form
@@ -290,29 +390,100 @@ function openResultModal(res, species, photoUrl) {
   root.querySelector('[data-result="records"]').focus();
 }
 
-/* ───────────────────────── 로그인 / 부팅 ───────────────────────── */
+/* ───────────────────────── 로그인 / 회원가입 / 부팅 ───────────────────────── */
 
-function showLoginError(msg) {
-  const el = $('#login-error');
-  el.textContent = msg;
-  el.hidden = false;
+function setFieldError(inputId, errorId, msg) {
+  const errEl = document.getElementById(errorId);
+  const inputEl = document.getElementById(inputId);
+  if (errEl) { errEl.textContent = msg || ''; errEl.hidden = !msg; }
+  if (inputEl) inputEl.classList.toggle('is-invalid', !!msg);
+}
+
+function clearAuthErrors() {
+  ['login-username-error', 'login-password-error', 'reg-username-error', 'reg-display-name-error', 'reg-password-error'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) { el.hidden = true; el.textContent = ''; }
+  });
+  ['login-username', 'login-password', 'reg-username', 'reg-display-name', 'reg-password'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('is-invalid');
+  });
+  ['login-error', 'register-error'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) { el.hidden = true; el.textContent = ''; }
+  });
+}
+
+function setAuthTab(tab) {
+  const isLogin = tab !== 'register';
+  $('#auth-tab-login').classList.toggle('is-active', isLogin);
+  $('#auth-tab-register').classList.toggle('is-active', !isLogin);
+  $('#auth-tab-login').setAttribute('aria-selected', isLogin ? 'true' : 'false');
+  $('#auth-tab-register').setAttribute('aria-selected', !isLogin ? 'true' : 'false');
+  $('#login-form').hidden = !isLogin;
+  $('#register-form').hidden = isLogin;
+  clearAuthErrors();
 }
 
 function showLogin() {
   state.authed = false;
+  state.me = null;
   closeDrawer();
   closeModal();
   fillLoginCollage();
   $('#app-shell').hidden = true;
   $('#login-view').hidden = false;
   document.body.classList.remove('no-scroll');
+  setAuthTab('login');
+}
+
+function updateProfileHeader() {
+  const me = state.me;
+  const name = (me && me.display_name) || '내 계정';
+  const av = $('#profile-avatar');
+  const nm = $('#profile-name');
+  if (av) av.textContent = String(name).trim().charAt(0) || '?';
+  if (nm) nm.textContent = name;
+  const btn = $('#profile-btn');
+  if (btn && me) btn.setAttribute('aria-label', `${me.display_name} 프로필 설정`);
+}
+
+async function refreshMe() {
+  const res = await api('/api/auth/me', { noAuthRedirect: true });
+  if (res && res.authenticated && res.user) {
+    state.me = res.user;
+    state.meSummary = res.summary || state.meSummary;
+    updateProfileHeader();
+  }
+  return res;
+}
+
+async function refreshRankSummary() {
+  try {
+    const res = await api('/api/rankings?type=collection', { noAuthRedirect: true });
+    state.rankSummary = res.me || null;
+  } catch { /* ignore */ }
+  updateDexRankLink();
+}
+
+function updateDexRankLink() {
+  const el = $('#dex-rank-link');
+  if (!el) return;
+  const me = state.rankSummary;
+  if (!me) { el.textContent = '수집왕 랭킹 →'; return; }
+  if (!me.show_in_ranking) { el.textContent = '수집왕 랭킹 비공개 · 설정 →'; return; }
+  if (me.rank != null) { el.textContent = `수집왕 ${me.rank}위 · ${formatRankValue(me.value, '종')} →`; }
+  else { el.textContent = '수집왕 랭킹 도전 →'; }
 }
 
 async function enterApp() {
   state.authed = true;
   $('#login-view').hidden = true;
   $('#app-shell').hidden = false;
+  await refreshMe();
+  updateProfileHeader();
   await loadSpecies();
+  refreshRankSummary();
   if (!location.hash || location.hash === '#' || location.hash === '#/') {
     history.replaceState(null, '', '#/dex');
   }
@@ -321,24 +492,86 @@ async function enterApp() {
 
 async function onLoginSubmit(e) {
   e.preventDefault();
-  const input = $('#login-password');
-  const errEl = $('#login-error');
+  clearAuthErrors();
+  const uEl = $('#login-username');
+  const pEl = $('#login-password');
+  const username = uEl.value.trim().toLowerCase();
+  const pw = pEl.value;
+  let ok = true;
+  if (!username) { setFieldError('login-username', 'login-username-error', '아이디를 입력해 주세요.'); ok = false; }
+  if (!pw) { setFieldError('login-password', 'login-password-error', '비밀번호를 입력해 주세요.'); ok = false; }
+  if (!ok) { (username ? pEl : uEl).focus(); return; }
   const btn = $('#login-submit');
-  errEl.hidden = true;
-  const pw = input.value;
-  if (!pw) { showLoginError('비밀번호를 입력해 주세요.'); input.focus(); return; }
   btn.disabled = true;
-  btn.textContent = '확인 중…';
+  btn.textContent = '로그인 중…';
   try {
-    await api('/api/auth/login', { method: 'POST', body: { password: pw }, noAuthRedirect: true });
-    input.value = '';
+    await api('/api/auth/login', { method: 'POST', body: { username, password: pw }, noAuthRedirect: true });
+    pEl.value = '';
     await enterApp();
   } catch (err) {
-    showLoginError(err.message || '로그인하지 못했습니다.');
-    input.select();
+    const field = err.data && err.data.field;
+    if (field === 'username') setFieldError('login-username', 'login-username-error', err.message);
+    else if (field === 'password') setFieldError('login-password', 'login-password-error', err.message);
+    else {
+      const el = $('#login-error');
+      el.textContent = err.message || '로그인하지 못했습니다.';
+      el.hidden = false;
+    }
+    pEl.select();
   } finally {
     btn.disabled = false;
-    btn.textContent = '들어가기';
+    btn.textContent = '로그인';
+  }
+}
+
+async function onRegisterSubmit(e) {
+  e.preventDefault();
+  clearAuthErrors();
+  const uEl = $('#reg-username');
+  const nEl = $('#reg-display-name');
+  const pEl = $('#reg-password');
+  const username = uEl.value.trim().toLowerCase();
+  const displayName = nEl.value.trim();
+  const password = pEl.value;
+  let ok = true;
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+    setFieldError('reg-username', 'reg-username-error', '아이디는 영문 소문자·숫자·밑줄(_) 3~20자로 입력해 주세요.');
+    ok = false;
+  }
+  if (displayName.length > 20) {
+    setFieldError('reg-display-name', 'reg-display-name-error', '닉네임은 20자 이내로 입력해 주세요.');
+    ok = false;
+  }
+  if (password.length < 6) {
+    setFieldError('reg-password', 'reg-password-error', '비밀번호는 6자 이상 입력해 주세요.');
+    ok = false;
+  }
+  if (!ok) return;
+  const btn = $('#register-submit');
+  btn.disabled = true;
+  btn.textContent = '가입 중…';
+  try {
+    const payload = { username, password };
+    if (displayName) payload.display_name = displayName;
+    await api('/api/auth/register', { method: 'POST', body: payload, noAuthRedirect: true });
+    uEl.value = '';
+    nEl.value = '';
+    pEl.value = '';
+    toast('회원가입이 완료됐습니다. 환영합니다!');
+    await enterApp();
+  } catch (err) {
+    const field = err.data && err.data.field;
+    if (field === 'username') setFieldError('reg-username', 'reg-username-error', err.message);
+    else if (field === 'display_name') setFieldError('reg-display-name', 'reg-display-name-error', err.message);
+    else if (field === 'password') setFieldError('reg-password', 'reg-password-error', err.message);
+    else {
+      const el = $('#register-error');
+      el.textContent = err.message || '회원가입을 처리하지 못했습니다.';
+      el.hidden = false;
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '회원가입';
   }
 }
 
@@ -346,7 +579,9 @@ async function onLogout() {
   try { await api('/api/auth/logout', { method: 'POST', noAuthRedirect: true }); } catch { /* ignore */ }
   state.species = [];
   state.catches = [];
+  state.rankSummary = null;
   state.statsDirty = true;
+  state.me = null;
   history.replaceState(null, '', location.pathname);
   showLogin();
   toast('로그아웃했습니다.');
@@ -369,6 +604,7 @@ function parseRoute() {
   let tab = 'dex';
   if (path.startsWith('/add')) tab = 'add';
   else if (path.startsWith('/records')) tab = 'records';
+  else if (path.startsWith('/rankings')) tab = 'rankings';
   else if (path.startsWith('/stats')) tab = 'stats';
   return { tab, params };
 }
@@ -377,13 +613,14 @@ function route() {
   if (!state.authed) return;
   const { tab, params } = parseRoute();
   setActiveTab(tab);
-  const views = { dex: '#view-dex', add: '#view-add', records: '#view-records', stats: '#view-stats' };
+  const views = { dex: '#view-dex', add: '#view-add', records: '#view-records', rankings: '#view-rankings', stats: '#view-stats' };
   Object.entries(views).forEach(([k, sel]) => { $(sel).hidden = k !== tab; });
   closeDrawer();
   window.scrollTo(0, 0);
   if (tab === 'dex') mountDex();
   else if (tab === 'add') mountAdd(params);
   else if (tab === 'records') mountRecords();
+  else if (tab === 'rankings') mountRankings();
   else if (tab === 'stats') mountStats();
 }
 
@@ -468,6 +705,7 @@ function mountDex() {
           <p class="hero-kicker">FISHING ARCHIVE <span class="hero-rule" aria-hidden="true"></span></p>
           <h1 class="hero-title" id="dex-hero-title"></h1>
           <p class="hero-sub" id="dex-hero-sub"></p>
+          <p class="hero-season" id="dex-season-line"></p>
         </div>
         <div class="hero-tally" aria-label="수집 현황">
           <span class="tally-label">COLLECTION · 수집률</span>
@@ -477,6 +715,7 @@ function mountDex() {
           </div>
           <div class="progress hero-progress" id="dex-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="progress-fill" id="dex-progress-fill"></span></div>
           <span class="summary-sub" id="dex-summary-sub"></span>
+          <a class="hero-rank-link" id="dex-rank-link" href="#/rankings">수집왕 랭킹 →</a>
         </div>
       </div>
       <div class="hero-tabs">
@@ -550,6 +789,11 @@ function mountDex() {
   $('#dex-categories', view).addEventListener('click', (e) => {
     const btn = e.target.closest('.chip');
     if (!btn) return;
+    if (btn.dataset.seasonToggle) {
+      state.dex.seasonOnly = !state.dex.seasonOnly;
+      updateDexView();
+      return;
+    }
     state.dex.category = btn.dataset.category || '';
     updateDexView();
   });
@@ -615,10 +859,13 @@ function updateDexView() {
   prog.setAttribute('aria-valuenow', String(pct));
   $('#dex-progress-fill', view).style.width = `${pct}%`;
 
-  // category chips
+  // category chips + 지금 제철 토글
   const cats = (state.categories && state.categories[water]) || [];
   const catWrap = $('#dex-categories', view);
-  catWrap.innerHTML = [`<button type="button" class="chip chip-sm ${state.dex.category === '' ? 'is-active' : ''}" data-category="">전체</button>`]
+  catWrap.innerHTML = [
+    `<button type="button" class="chip chip-sm chip-season ${state.dex.seasonOnly ? 'is-active' : ''}" data-season-toggle="1" aria-pressed="${state.dex.seasonOnly ? 'true' : 'false'}"><i class="season-dot" aria-hidden="true"></i>지금 제철</button>`,
+    `<button type="button" class="chip chip-sm ${state.dex.category === '' ? 'is-active' : ''}" data-category="">전체</button>`,
+  ]
     .concat(cats.map((c) => `<button type="button" class="chip chip-sm ${state.dex.category === c ? 'is-active' : ''}" data-category="${esc(c)}">${esc(c)}</button>`))
     .join('');
 
@@ -629,15 +876,27 @@ function updateDexView() {
   const clear = $('#dex-search-clear', view);
   if (clear) clear.hidden = !state.dex.q;
 
+  // 현재 시즌 요약(현재 탭 수역 기준) + 랭킹 링크
+  const month = currentKstMonth();
+  const waterAll = state.species.filter((s) => s.water_type === water);
+  const seasonCount = waterAll.filter((s) => isInSeason(s, month)).length;
+  const bannedCount = waterAll.filter((s) => isBannedNow(s)).length;
+  const seasonEl = $('#dex-season-line', view);
+  if (seasonEl) {
+    seasonEl.innerHTML = `<b>${month}월</b> 제철 어종 <b>${seasonCount}종</b><span class="hs-sep" aria-hidden="true">·</span> 금어기 주의 <b class="is-ban">${bannedCount}종</b>`;
+  }
+  updateDexRankLink();
+
   // filter
-  let items = state.species.filter((s) => s.water_type === water);
+  let items = waterAll;
   if (state.dex.category) items = items.filter((s) => s.category === state.dex.category);
   if (state.dex.status === 'caught') items = items.filter((s) => s.caught);
   else if (state.dex.status === 'uncaught') items = items.filter((s) => !s.caught);
+  if (state.dex.seasonOnly) items = items.filter((s) => isInSeason(s, month));
   if (state.dex.q.trim()) items = items.filter((s) => matchesSpeciesQuery(s, state.dex.q));
 
   const caughtInView = items.filter((s) => s.caught).length;
-  $('#dex-count', view).textContent = `${items.length}종 표시 중 · 잡은 어종 ${caughtInView}종`;
+  $('#dex-count', view).textContent = `${items.length}종 표시 중 · 잡은 어종 ${caughtInView}종${state.dex.seasonOnly ? ' · 지금 제철' : ''}`;
 
   const grid = $('#dex-grid', view);
   const empty = $('#dex-empty', view);
@@ -647,7 +906,9 @@ function updateDexView() {
     const q = state.dex.q.trim();
     empty.innerHTML = (q
       ? `<strong>‘${esc(q)}’에 맞는 어종이 없습니다</strong>다른 이름이나 초성으로 검색해 보세요. (예: 광어 → ㄱㅇ)`
-      : `<strong>조건에 맞는 어종이 없습니다</strong>필터를 바꿔 보세요.`)
+      : (state.dex.seasonOnly
+        ? `<strong>${month}월 제철 어종이 없습니다</strong>다른 필터를 끄고 둘러보세요.`
+        : `<strong>조건에 맞는 어종이 없습니다</strong>필터를 바꿔 보세요.`))
       + `<div class="empty-action"><button type="button" class="btn-custom-add" data-new-species>+ ‘${esc(q || '이 어종')}’을 도감에 직접 추가</button></div>`;
     return;
   }
@@ -663,13 +924,21 @@ function updateDexView() {
     const sub = [sp.category, sp.name_en].filter(Boolean).join(' · ');
     const flag = sp.caught ? '' : '<span class="species-flag">미등록</span>';
     const custom = sp.is_custom ? '<span class="species-custom">직접 추가</span>' : '';
+    const seasonNow = isInSeason(sp, month);
+    const bannedNow = isBannedNow(sp);
+    const tier = sp.tier || 1;
+    const tags = [];
+    if (seasonNow) tags.push('<span class="sp-tag is-season">제철</span>');
+    if (bannedNow) tags.push('<span class="sp-tag is-banned">금어기</span>');
+    tags.push(`<span class="sp-tier" title="희귀도·난이도 ${tier}/3" aria-label="희귀도·난이도 ${tier}/3">${tierDots(tier)}</span>`);
     return `
-      <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기">
+      <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기" data-season="${seasonNow ? '1' : '0'}" data-banned="${bannedNow ? '1' : '0'}">
         <div class="species-art">${flag}${custom}${speciesArtHtml(sp)}</div>
         <div class="species-info">
           <span class="species-no num">No. ${no}</span>
           <span class="species-name">${esc(sp.name_ko)}</span>
           <span class="species-cat">${esc(sub)}</span>
+          <span class="species-tags">${tags.join('')}</span>
           <span class="species-meta num">${esc(meta)}</span>
         </div>
       </button>`;
@@ -717,6 +986,9 @@ function renderDrawer(sp) {
     : (sp.water_type === 'sea' ? '전국 공통 금어기 없음' : '전국 공통 금어기 없음 · 지자체 고시 확인');
   const isBanActiveNow = sp.ban_start_mmdd && sp.ban_end_mmdd
     ? mmddInRange(nowLocalDatetime().slice(5, 10), sp.ban_start_mmdd, sp.ban_end_mmdd) : false;
+  const seasonNow = isInSeason(sp);
+  const tier = sp.tier || 1;
+  const tierLabel = tier === 3 ? '대물·희귀·고난도' : tier === 2 ? '중급' : '입문·흔함';
   const sizeText = sp.min_size_cm != null
     ? `${sp.min_size_cm}cm 이하 금지${sp.min_size_note ? ` · ${esc(sp.min_size_note)}` : ''}`
     : '별도 금지체장 없음';
@@ -762,9 +1034,10 @@ function renderDrawer(sp) {
       </div>
       <p class="drawer-desc">${esc(sp.description || '')}</p>
       <dl class="facts">
-        <div class="fact"><dt>제철</dt><dd>${esc(sp.season_text || '정보 없음')}</dd></div>
+        <div class="fact"><dt>제철</dt><dd>${esc(sp.season_text || '정보 없음')}${seasonNow ? ' <span class="sp-tag is-season">지금 제철</span>' : ''}</dd></div>
+        <div class="fact"><dt>희귀도·난이도</dt><dd><span class="sp-tier" aria-label="희귀도·난이도 ${tier}/3">${tierDots(tier)}</span> <span class="fact-sub">${tierLabel}</span></dd></div>
         <div class="fact"><dt>대표 미끼·채비</dt><dd>${esc(sp.typical_bait || '—')}</dd></div>
-        <div class="fact"><dt>금어기</dt><dd class="${isBanActiveNow ? 'is-warn' : ''}">${banText}</dd></div>
+        <div class="fact"><dt>금어기</dt><dd class="${isBanActiveNow ? 'is-warn' : ''}">${banText}${isBanActiveNow ? ' · 지금 금어기' : ''}</dd></div>
         <div class="fact"><dt>금지체장</dt><dd>${sizeText}</dd></div>
       </dl>
       <p class="legal-note">금어기·금지체장은 수산자원관리법 시행령 별표(2026.6 개정 기준)의 참고 정보입니다. 지자체·해양수산부 최신 고시를 확인하세요.</p>
@@ -1519,6 +1792,7 @@ async function onSubmitCatch(e) {
     state.statsDirty = true;
     state.catchSpots = [];
     await loadSpecies();
+    refreshRankSummary();
 
     if (form.mode === 'edit') {
       toast('기록을 수정했습니다.');
@@ -1609,6 +1883,7 @@ function renderRecordsList() {
           ${c.memo ? `<p class="record-memo">${esc(c.memo)}</p>` : ''}
           <div class="record-actions">
             ${mapLinksHtml(c)}
+            <button type="button" class="btn btn-sm btn-outline record-share-btn" data-action="share">인증 카드 저장</button>
             <button type="button" class="btn btn-sm btn-outline" data-action="edit">수정</button>
             <button type="button" class="btn btn-sm btn-danger-quiet" data-action="delete">삭제</button>
           </div>
@@ -1707,6 +1982,31 @@ async function onRecordAction(e) {
   if (!card) return;
   const id = Number(card.dataset.id);
   const c = state.catches.find((x) => x.id === id);
+  if (btn.dataset.action === 'share') {
+    if (!c) return;
+    const sp = state.species.find((s) => s.id === c.species_id) || {
+      slug: c.species_slug, name_ko: c.species_name, name_en: c.species_name_en || '',
+      water_type: c.water_type, category: c.category, silhouette_key: c.silhouette_key,
+    };
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '만드는 중…';
+    try {
+      await downloadShareCard(buildShareModel({
+        item: c,
+        species: sp,
+        isPb: !!c.is_pb,
+        firstCatch: !!c.first_caught_at && c.caught_at === c.first_caught_at,
+      }));
+      toast('인증 카드를 PNG로 저장했습니다.');
+    } catch (err) {
+      toast(err.message || '인증 카드를 저장하지 못했습니다.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+    return;
+  }
   if (btn.dataset.action === 'edit') {
     location.hash = `#/add?edit=${id}`;
     return;
@@ -1726,6 +2026,7 @@ async function onRecordAction(e) {
       state.statsDirty = true;
       state.catchSpots = [];
       await loadSpecies();
+      refreshRankSummary();
       await reloadRecords();
     } catch (err) {
       toast(err.message || '삭제하지 못했습니다.');
@@ -2012,11 +2313,781 @@ function openNewSpeciesModal({ defaultWater = 'sea', defaultCategory = '', onCre
   setTimeout(() => { const inp = $('#ns-name', root); if (inp) inp.focus(); }, 40);
 }
 
+/* ───────────────────────── 인증 카드 (Canvas 1080×1350 PNG) ───────────────────────── */
+
+function buildShareModel({ item, species, isPb = false, firstCatch = false }) {
+  const sp = species || {};
+  return {
+    species_name: item.species_name || sp.name_ko || '',
+    species_name_en: item.species_name_en || sp.name_en || '',
+    species_slug: item.species_slug || sp.slug || '',
+    silhouette_key: item.silhouette_key || sp.silhouette_key || 'fusiform',
+    water_type: item.water_type || sp.water_type || 'sea',
+    category: item.category || sp.category || '',
+    length_cm: item.length_cm == null ? null : Number(item.length_cm),
+    weight_kg: item.weight_kg == null ? null : Number(item.weight_kg),
+    caught_at: item.caught_at || '',
+    spot_name: item.spot_name || '',
+    bait: item.bait || '',
+    photo_url: item.photo_url || null,
+    pb_cm: item.pb_cm == null ? null : Number(item.pb_cm),
+    is_pb: !!isPb,
+    first_catch: !!firstCatch,
+    angler: (state.me && state.me.display_name) || '',
+  };
+}
+
+function loadCanvasImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image load failed'));
+    img.src = src;
+  });
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+function drawCoverImage(ctx, img, x, y, w, h) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const scale = Math.max(w / iw, h / ih);
+  const sw = w / scale;
+  const sh = h / scale;
+  const sx = (iw - sw) / 2;
+  const sy = (ih - sh) / 2;
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+function fitFontSize(ctx, text, weight, maxSize, minSize, family, maxWidth) {
+  let size = maxSize;
+  while (size > minSize) {
+    ctx.font = `${weight} ${size}px ${family}`;
+    if (ctx.measureText(text).width <= maxWidth) break;
+    size -= 2;
+  }
+  ctx.font = `${weight} ${size}px ${family}`;
+  return size;
+}
+
+function truncateToWidth(ctx, text, maxWidth) {
+  const str = String(text ?? '');
+  if (ctx.measureText(str).width <= maxWidth) return str;
+  let s = str;
+  while (s.length > 1 && ctx.measureText(`${s}…`).width > maxWidth) s = s.slice(0, -1);
+  return `${s}…`;
+}
+
+async function buildShareCardCanvas(m) {
+  try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch { /* ignore */ }
+  const W = 1080;
+  const H = 1350;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  const isSea = m.water_type !== 'fresh';
+  const deep = isSea ? '#0D2F45' : '#183B2E';
+  const mid = isSea ? '#164863' : '#245442';
+  const washA = isSea ? '#E6F0F4' : '#E9F0E0';
+  const washB = isSea ? '#86ACBF' : '#97B594';
+  const FONT = '"Pretendard Variable", Pretendard, sans-serif';
+  const INK = '#141B22';
+  const MUTED = '#5C646A';
+  const LINE = '#D9D2C2';
+  const GOLD_INK = '#9A6414';
+  const CORAL_DARK = '#A8431F';
+  const CREAM = '#F4F0E6';
+  const setSpacing = (v) => { if ('letterSpacing' in ctx) ctx.letterSpacing = v; };
+
+  // 종이 질감 × 종이 바탕
+  ctx.fillStyle = CREAM;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(20,27,34,.035)';
+  for (let gy = 22; gy < H; gy += 28) {
+    for (let gx = 22; gx < W; gx += 28) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, 1.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // 프레임
+  ctx.strokeStyle = isSea ? 'rgba(13,47,69,.30)' : 'rgba(24,59,46,.30)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(30, 30, W - 60, H - 60);
+
+  // 마스트헤드
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = CORAL_DARK;
+  ctx.font = `800 22px ${FONT}`;
+  setSpacing('6px');
+  ctx.fillText('FISHING ARCHIVE', 72, 100);
+  setSpacing('0px');
+  ctx.fillStyle = INK;
+  ctx.font = `900 42px ${FONT}`;
+  ctx.fillText('낚시도감', 70, 150);
+
+  const d = dateParts(m.caught_at);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = MUTED;
+  ctx.font = `650 24px ${FONT}`;
+  ctx.fillText(d.date || '', W - 72, 104);
+  ctx.fillStyle = deep;
+  ctx.font = `800 19px ${FONT}`;
+  setSpacing('3px');
+  ctx.fillText('CATCH CARD · VOL.01', W - 72, 142);
+  setSpacing('0px');
+  ctx.textAlign = 'left';
+
+  // 히어로 아트 (사진 없으면 컬러 일러스트)
+  const hx = 64;
+  const hy = 188;
+  const hw = 952;
+  const hh = 612;
+  const hr = 26;
+  ctx.save();
+  roundRectPath(ctx, hx, hy, hw, hh, hr);
+  ctx.clip();
+  let drewPhoto = false;
+  if (m.photo_url) {
+    try {
+      const img = await loadCanvasImage(m.photo_url);
+      drawCoverImage(ctx, img, hx, hy, hw, hh);
+      drewPhoto = true;
+    } catch { /* fallback illustration */ }
+  }
+  if (!drewPhoto) {
+    const g = ctx.createRadialGradient(hx + hw * 0.26, hy + hh * 0.2, 40, hx + hw * 0.45, hy + hh * 0.55, hw * 0.85);
+    g.addColorStop(0, washA);
+    g.addColorStop(0.55, washB);
+    g.addColorStop(1, mid);
+    ctx.fillStyle = g;
+    ctx.fillRect(hx, hy, hw, hh);
+    ctx.strokeStyle = 'rgba(255,255,255,.26)';
+    ctx.lineWidth = 2;
+    for (const r of [170, 240, 310]) {
+      ctx.beginPath();
+      ctx.arc(hx + hw * 0.78, hy + hh * 0.3, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    try {
+      const svg = renderSilhouette(m.silhouette_key, m.species_slug).replace('<svg ', '<svg width="900" height="450" ');
+      const img = await loadCanvasImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+      ctx.save();
+      ctx.fillStyle = 'rgba(13,24,32,.15)';
+      ctx.beginPath();
+      ctx.ellipse(hx + hw / 2, hy + hh * 0.82, 330, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.drawImage(img, hx + (hw - 880) / 2, hy + 82, 880, 440);
+    } catch { /* ignore */ }
+  } else {
+    const og = ctx.createLinearGradient(0, hy + hh - 230, 0, hy + hh);
+    og.addColorStop(0, 'rgba(0,0,0,0)');
+    og.addColorStop(1, 'rgba(6,18,26,.55)');
+    ctx.fillStyle = og;
+    ctx.fillRect(hx, hy + hh - 230, hw, 230);
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(20,27,34,.14)';
+  ctx.lineWidth = 2;
+  roundRectPath(ctx, hx, hy, hw, hh, hr);
+  ctx.stroke();
+
+  // PB / 첫 포획 스탬프
+  if (m.is_pb || m.first_catch) {
+    const firstOnly = m.first_catch && !m.is_pb;
+    const topLabel = firstOnly ? 'FIRST CATCH' : 'PERSONAL BEST';
+    const subLabel = firstOnly ? '첫 포획' : (m.first_catch ? '첫 포획 · PB' : 'PB');
+    const bw = 280;
+    const bh = 94;
+    ctx.save();
+    ctx.translate(hx + hw - 34, hy + 34);
+    ctx.rotate((-4 * Math.PI) / 180);
+    ctx.fillStyle = 'rgba(9,25,35,.80)';
+    roundRectPath(ctx, -bw, 0, bw, bh, 14);
+    ctx.fill();
+    ctx.strokeStyle = firstOnly ? '#E07A4B' : '#E3B45C';
+    ctx.lineWidth = 4;
+    roundRectPath(ctx, -bw, 0, bw, bh, 14);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = firstOnly ? '#F6C2A8' : '#E3B45C';
+    ctx.font = `900 30px ${FONT}`;
+    setSpacing('3px');
+    ctx.fillText(topLabel, -bw / 2 + 1, 42);
+    setSpacing('1px');
+    ctx.font = `750 20px ${FONT}`;
+    ctx.fillStyle = '#FFF6E4';
+    ctx.fillText(subLabel, -bw / 2 + 1, 71);
+    setSpacing('0px');
+    ctx.restore();
+    ctx.textAlign = 'left';
+  }
+
+  // 어종명 + 영문명
+  ctx.textAlign = 'left';
+  ctx.fillStyle = isSea ? CORAL_DARK : '#2F6A54';
+  ctx.font = `800 23px ${FONT}`;
+  setSpacing('2px');
+  ctx.fillText(`${WATER_LABEL[m.water_type] || '바다'} · ${m.category || ''}`, 72, 862);
+  setSpacing('0px');
+
+  fitFontSize(ctx, m.species_name, 900, 104, 54, FONT, 470);
+  ctx.fillStyle = INK;
+  ctx.fillText(m.species_name, 67, 974);
+
+  ctx.fillStyle = MUTED;
+  ctx.font = `600 27px ${FONT}`;
+  ctx.fillText(truncateToWidth(ctx, m.species_name_en || '', 450), 72, 1018);
+
+  // 체장 (오른쪽 큰 숫자)
+  ctx.textAlign = 'right';
+  if (m.length_cm != null) {
+    const lenStr = fmtCm(m.length_cm);
+    const lenSize = fitFontSize(ctx, lenStr, 900, 136, 84, FONT, 360);
+    ctx.fillStyle = GOLD_INK;
+    ctx.fillText(lenStr, 1008 - 70, 970);
+    ctx.font = `800 42px ${FONT}`;
+    ctx.fillStyle = MUTED;
+    ctx.textAlign = 'left';
+    ctx.fillText('cm', 1008 - 70 + 8, 970);
+    ctx.textAlign = 'right';
+  } else {
+    ctx.fillStyle = MUTED;
+    ctx.font = `800 46px ${FONT}`;
+    ctx.fillText('체장 미기록', 1008, 956);
+    ctx.textAlign = 'right';
+  }
+  ctx.fillStyle = MUTED;
+  ctx.font = `700 19px ${FONT}`;
+  setSpacing('3px');
+  ctx.fillText('LENGTH · 체장', 1008, 1018);
+  setSpacing('0px');
+  ctx.textAlign = 'left';
+
+  // 구분선 + 사실 4칸 (2×2)
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(64, 1048);
+  ctx.lineTo(1016, 1048);
+  ctx.stroke();
+
+  const facts = [
+    ['DATE · 날짜', `${d.date}${d.time ? ` ${d.time}` : ''}`.trim() || '—'],
+    ['WEIGHT · 무게', m.weight_kg != null ? `${fmtKg(m.weight_kg)} kg` : '—'],
+    ['SPOT · 포인트', m.spot_name || '—'],
+    ['BAIT · 미끼', m.bait || '—'],
+  ];
+  const cols = [72, 556];
+  const rows = [1096, 1188];
+  facts.forEach(([label, value], i) => {
+    const x = cols[i % 2];
+    const y = rows[Math.floor(i / 2)];
+    ctx.textAlign = 'left';
+    ctx.fillStyle = MUTED;
+    ctx.font = `750 17px ${FONT}`;
+    setSpacing('2px');
+    ctx.fillText(label, x, y);
+    setSpacing('0px');
+    ctx.fillStyle = INK;
+    ctx.font = `750 29px ${FONT}`;
+    ctx.fillText(truncateToWidth(ctx, String(value), 430), x, y + 38);
+  });
+
+  // 푸터 워터마크
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(64, 1264);
+  ctx.lineTo(1016, 1264);
+  ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.fillStyle = deep;
+  ctx.font = `900 23px ${FONT}`;
+  setSpacing('2px');
+  ctx.fillText('FISHING ARCHIVE', 72, 1302);
+  const wmW = ctx.measureText('FISHING ARCHIVE').width;
+  setSpacing('0px');
+  ctx.font = `800 23px ${FONT}`;
+  ctx.fillText('· 낚시도감', 72 + wmW + 8, 1302);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = MUTED;
+  ctx.font = `650 19px ${FONT}`;
+  ctx.fillText(m.angler ? `by ${m.angler} · fishing-dex.pages.dev` : 'fishing-dex.pages.dev', 1008, 1301);
+  ctx.textAlign = 'left';
+
+  return canvas;
+}
+
+async function downloadShareCard(m) {
+  const canvas = await buildShareCardCanvas(m);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('인증 카드를 만들지 못했습니다.');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dateStr = (dateParts(m.caught_at).date || 'card').replace(/\./g, '');
+  a.href = url;
+  a.download = `fishing-dex-${m.species_slug || 'catch'}-${dateStr}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return blob;
+}
+
+/* ───────────────────────── 랭킹 탭 ───────────────────────── */
+
+function formatRankValue(value, unit) {
+  if (unit === 'cm') return `${fmtCm(value)}cm`;
+  if (unit === '종') return `${value}종`;
+  return `${value}마리`;
+}
+
+function rankValueHtml(e, unit) {
+  const v = unit === 'cm' ? fmtCm(e.value) : String(e.value);
+  return `<span class="rv-num num">${esc(v)}</span><small class="rv-unit">${esc(unit)}</small>`;
+}
+
+function rankDetailText(e, type, water) {
+  const d = e.detail || {};
+  if (type === 'collection') {
+    if (water === 'all') return `바다 ${d.sea || 0}종 · 민물 ${d.fresh || 0}종`;
+    return `${WATER_LABEL[water]} ${e.value}종`;
+  }
+  if (type === 'bigfish') {
+    const sp = d.species_name ? `${d.species_name}${d.caught_at ? ` · ${d.caught_at.replace(/-/g, '.')}` : ''}` : (d.caught_at || '').replace(/-/g, '.');
+    return sp || '체장 기록';
+  }
+  return d.last_caught_at ? `최근 조과 ${d.last_caught_at.replace(/-/g, '.')}` : '누적 조과';
+}
+
+function syncRankControls() {
+  const view = $('#view-rankings');
+  if (!view) return;
+  const r = state.rank;
+  $$('.rank-tab', view).forEach((b) => {
+    const on = b.dataset.rankType === r.type;
+    b.classList.toggle('is-active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  $$('#rank-water .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.water === r.water));
+  $$('#rank-period .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.period === r.period));
+  const periodEl = $('#rank-period', view);
+  if (periodEl) periodEl.hidden = r.type !== 'count';
+  const spWrap = $('#rank-species-wrap', view);
+  if (spWrap) spWrap.hidden = r.type !== 'bigfish';
+  const sel = $('#rank-species', view);
+  if (sel) sel.value = r.speciesId ? String(r.speciesId) : '';
+}
+
+async function mountRankings() {
+  const view = $('#view-rankings');
+  view.innerHTML = `
+    <div class="wrap rankings-wrap">
+      <div class="view-head rank-head">
+        <p class="view-eyebrow">LEADERBOARD · SEASON STANDINGS</p>
+        <h1 class="view-title">랭킹</h1>
+        <p class="view-sub">공개를 켠 낚시꾼들의 기록으로 겨루는 수집왕 · 대물왕 · 조과왕</p>
+      </div>
+      <div class="rank-tabs" role="tablist" aria-label="랭킹 종류">
+        <button type="button" role="tab" class="rank-tab" data-rank-type="collection">수집왕</button>
+        <button type="button" role="tab" class="rank-tab" data-rank-type="bigfish">대물왕</button>
+        <button type="button" role="tab" class="rank-tab" data-rank-type="count">조과왕</button>
+      </div>
+      <div class="rank-filters">
+        <div class="status-filter rank-water" id="rank-water" role="group" aria-label="수역 필터">
+          <button type="button" class="chip" data-water="all">전체</button>
+          <button type="button" class="chip" data-water="sea">바다</button>
+          <button type="button" class="chip" data-water="fresh">민물</button>
+        </div>
+        <div class="status-filter rank-period" id="rank-period" role="group" aria-label="기간 필터">
+          <button type="button" class="chip" data-period="all">전체 기간</button>
+          <button type="button" class="chip" data-period="year">올해</button>
+          <button type="button" class="chip" data-period="month">이번 달</button>
+        </div>
+        <label class="rank-species-wrap" id="rank-species-wrap">
+          <span class="visually-hidden">대물 어종 선택</span>
+          <select id="rank-species" class="input select" aria-label="대물 어종 선택"></select>
+        </label>
+      </div>
+      <p class="rank-caption" id="rank-caption"></p>
+      <div id="rank-me" class="rank-me-wrap"></div>
+      <div id="rank-board" class="rank-board"><div class="rank-loading">랭킹을 불러오는 중…</div></div>
+    </div>
+  `;
+
+  const sel = $('#rank-species', view);
+  const sea = state.species.filter((s) => s.water_type === 'sea');
+  const fresh = state.species.filter((s) => s.water_type === 'fresh');
+  const optHtml = (list) => list.map((s) => `<option value="${s.id}">${esc(s.name_ko)}</option>`).join('');
+  sel.innerHTML = `<option value="">전체 최고 체장</option><optgroup label="바다">${optHtml(sea)}</optgroup><optgroup label="민물">${optHtml(fresh)}</optgroup>`;
+
+  view.querySelector('.rank-tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.rank-tab');
+    if (!btn) return;
+    const t = btn.dataset.rankType;
+    if (state.rank.type === t) return;
+    state.rank.type = t;
+    if (t !== 'count') state.rank.period = 'all';
+    if (t !== 'bigfish') state.rank.speciesId = '';
+    syncRankControls();
+    loadRankings();
+  });
+  $('#rank-water', view).addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    state.rank.water = btn.dataset.water;
+    if (state.rank.type === 'bigfish' && state.rank.speciesId) {
+      const sp = state.species.find((s) => String(s.id) === String(state.rank.speciesId));
+      if (sp && state.rank.water !== 'all' && sp.water_type !== state.rank.water) state.rank.speciesId = '';
+    }
+    syncRankControls();
+    loadRankings();
+  });
+  $('#rank-period', view).addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    state.rank.period = btn.dataset.period;
+    syncRankControls();
+    loadRankings();
+  });
+  sel.addEventListener('change', () => {
+    state.rank.speciesId = sel.value;
+    if (sel.value) {
+      const sp = state.species.find((s) => String(s.id) === String(sel.value));
+      if (sp && state.rank.water !== 'all' && sp.water_type !== state.rank.water) state.rank.water = 'all';
+    }
+    syncRankControls();
+    loadRankings();
+  });
+
+  syncRankControls();
+  await loadRankings();
+}
+
+async function loadRankings() {
+  const r = state.rank;
+  const qs = new URLSearchParams();
+  qs.set('type', r.type);
+  qs.set('water', r.water);
+  if (r.type === 'count') qs.set('period', r.period);
+  if (r.type === 'bigfish' && r.speciesId) qs.set('species_id', r.speciesId);
+  const board = $('#rank-board');
+  if (board && !board.querySelector('.podium, .rank-rows, .rank-empty')) {
+    board.innerHTML = '<div class="rank-loading">랭킹을 불러오는 중…</div>';
+  }
+  const token = (state.rankReq = (state.rankReq || 0) + 1);
+  try {
+    const data = await api(`/api/rankings?${qs.toString()}`);
+    if (token !== state.rankReq) return;
+    if (r.type === 'collection' && r.water === 'all') {
+      state.rankSummary = data.me || null;
+      updateDexRankLink();
+    }
+    renderRankings(data);
+  } catch (err) {
+    if (token !== state.rankReq) return;
+    const b = $('#rank-board');
+    if (b) b.innerHTML = `<div class="empty-state"><strong>랭킹을 불러오지 못했습니다</strong>${esc(err.message)}</div>`;
+  }
+}
+
+function renderRankings(data) {
+  const view = $('#view-rankings');
+  if (!view) return;
+  const type = data.type;
+  const water = data.water;
+  const unit = data.unit;
+  const me = data.me || {};
+  const top = data.top || [];
+
+  const cap = $('#rank-caption', view);
+  if (cap) {
+    let text = '';
+    if (type === 'collection') text = water === 'all' ? '잡은 어종 수가 많은 순 — 바다와 민물을 모두 셉니다' : `${WATER_LABEL[water]}에서 잡은 어종 수가 많은 순`;
+    else if (type === 'bigfish') text = data.species ? `${data.species.name_ko} 개인 최고 체장(PB) 순` : (water === 'all' ? '한 마리 최고 체장 순' : `${WATER_LABEL[water]} 한 마리 최고 체장 순`);
+    else text = `${data.period === 'month' ? '이번 달' : data.period === 'year' ? '올해' : '누적'} 마릿수 순${water === 'all' ? '' : ` — ${WATER_LABEL[water]}`}`;
+    cap.textContent = text;
+  }
+
+  const meEl = $('#rank-me', view);
+  if (meEl) {
+    if (!me.show_in_ranking) {
+      meEl.innerHTML = `<div class="rank-me is-private">
+        <div class="rm-main"><span class="rm-label">내 순위</span><strong class="rm-title">랭킹 비공개 중</strong><span class="rm-sub">프로필에서 ‘랭킹 공개’를 켜면 순위가 표시됩니다.</span></div>
+        <button type="button" class="btn btn-outline btn-sm" data-open-profile="1">프로필 열기</button>
+      </div>`;
+      meEl.querySelector('[data-open-profile]')?.addEventListener('click', () => openProfileModal());
+    } else if (me.rank == null) {
+      meEl.innerHTML = `<div class="rank-me is-empty">
+        <div class="rm-main"><span class="rm-label">내 순위</span><strong class="rm-title">아직 기록이 없어요</strong><span class="rm-sub">첫 조과를 등록하면 바로 이 랭킹에 올라갑니다.</span></div>
+        <a class="btn btn-primary btn-sm" href="#/add">조과 등록</a>
+      </div>`;
+    } else {
+      const topPct = me.top_percent != null ? `상위 ${me.top_percent}%` : '';
+      meEl.innerHTML = `<div class="rank-me is-ranked ${me.in_top ? '' : 'is-outside'}">
+        <div class="rm-rank"><span class="rm-rank-num num">${me.rank}</span><span class="rm-rank-unit">위</span></div>
+        <div class="rm-main">
+          <span class="rm-label">내 순위 · ${esc(me.display_name || '')}</span>
+          <strong class="rm-title"><span class="num">${esc(formatRankValue(me.value, unit))}</span> <span class="rm-detail">${esc(me.detail ? rankDetailText({ value: me.value, detail: me.detail }, type, water) : '')}</span></strong>
+          <span class="rm-sub">${esc(topPct)}${topPct ? ' · ' : ''}참가 ${data.total_participants}명 중${me.in_top ? ' · 상위 30명 공개' : ''}</span>
+        </div>
+        ${me.rank <= 3 ? '<span class="rm-badge">TOP 3</span>' : ''}
+      </div>`;
+    }
+  }
+
+  const board = $('#rank-board', view);
+  if (!board) return;
+  if (!top.length) {
+    board.innerHTML = `<div class="empty-state rank-empty">
+      <strong>아직 공개된 랭킹 기록이 없습니다</strong>
+      첫 조과를 등록하고 1위 자리를 차지해 보세요.
+      <div class="empty-action"><a class="btn btn-primary" href="#/add">첫 조과 등록하고 랭킹 도전하기</a></div>
+    </div>`;
+    return;
+  }
+
+  const podium = top.slice(0, 3);
+  const rest = top.slice(3);
+  const medalName = ['gold', 'silver', 'bronze'];
+  const medalLabel = ['CHAMPION', 'RUNNER-UP', 'THIRD PLACE'];
+  const podiumHtml = `<section class="podium" aria-label="상위 3위">
+    ${podium.map((e, i) => `
+      <article class="podium-card ${medalName[i]} ${e.is_me ? 'is-me' : ''}" data-rank="${e.rank}">
+        <div class="podium-top">
+          <span class="podium-place num">${String(e.rank).padStart(2, '0')}</span>
+          <span class="podium-medal">${medalLabel[i]}</span>
+        </div>
+        ${type === 'bigfish' ? `<div class="podium-art">${e.detail && e.detail.photo_url ? `<img src="${esc(e.detail.photo_url)}" alt="" loading="lazy">` : renderSilhouette((e.detail && e.detail.silhouette_key) || 'fusiform', (e.detail && e.detail.species_slug) || '')}</div>` : ''}
+        <span class="podium-name">${esc(e.display_name)}</span>
+        <span class="podium-value">${rankValueHtml(e, unit)}</span>
+        <span class="podium-detail">${esc(rankDetailText(e, type, water))}</span>
+        ${e.is_me ? '<span class="podium-me">MY RECORD</span>' : ''}
+      </article>`).join('')}
+  </section>`;
+
+  const restHtml = rest.length ? `<ol class="rank-rows" aria-label="4위 이하 순위">
+    ${rest.map((e) => `
+      <li class="rank-row ${e.is_me ? 'is-me' : ''}" data-rank="${e.rank}">
+        <span class="rank-row-no num">${e.rank}</span>
+        <span class="rank-row-main">
+          <b class="rank-row-name">${esc(e.display_name)}${e.is_me ? '<span class="rank-row-me">나</span>' : ''}</b>
+          <span class="rank-row-detail">${esc(rankDetailText(e, type, water))}</span>
+        </span>
+        <span class="rank-row-val num">${esc(formatRankValue(e.value, unit))}</span>
+      </li>`).join('')}
+  </ol>` : '';
+
+  board.innerHTML = `${podiumHtml}${restHtml}`;
+}
+
+/* ───────────────────────── 프로필 모달 ───────────────────────── */
+
+function fmtJoinDate(s) {
+  if (!s) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s));
+  return m ? `${m[1]}.${m[2]}.${m[3]}` : String(s);
+}
+
+function bindPwToggles(root = document) {
+  $$('[data-pw-toggle]', root).forEach((btn) => {
+    if (btn.dataset.pwBound) return;
+    btn.dataset.pwBound = '1';
+    btn.addEventListener('click', () => {
+      const input = document.getElementById(btn.dataset.pwToggle);
+      if (!input) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.classList.toggle('is-on', show);
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      btn.setAttribute('aria-label', show ? '비밀번호 숨기기' : '비밀번호 보기');
+      btn.innerHTML = show ? ICONS.eyeOff : ICONS.eye;
+    });
+  });
+}
+
+async function openProfileModal() {
+  try { await refreshMe(); } catch { /* ignore */ }
+  if (!state.me) return;
+  const me = state.me;
+  const sum = state.meSummary || { total_catches: 0, species_caught: 0 };
+  const rankNow = state.rankSummary;
+  const rankLabel = !me.show_in_ranking ? '비공개' : (rankNow && rankNow.rank != null ? `${rankNow.rank}위` : '—');
+  const root = $('#modal-root');
+  root.innerHTML = `
+    <div class="modal-card profile-modal" role="dialog" aria-modal="true" aria-label="내 프로필">
+      <div class="pf-head">
+        <span class="pf-avatar" aria-hidden="true">${esc(String(me.display_name || '?').charAt(0))}</span>
+        <div class="pf-id">
+          <h2 class="pf-name" id="pf-name-title">${esc(me.display_name)}</h2>
+          <p class="pf-user">@${esc(me.username)} · ${esc(fmtJoinDate(me.created_at))} 가입${me.role === 'admin' ? ' · 운영자' : ''}</p>
+        </div>
+        <button type="button" class="icon-btn pf-close" id="pf-close" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
+      </div>
+      <div class="pf-summary" aria-label="기록 요약">
+        <div class="pf-stat"><span class="pf-stat-num num" id="pf-stat-catches">${sum.total_catches}</span><span class="pf-stat-label">총 기록</span></div>
+        <div class="pf-stat"><span class="pf-stat-num num" id="pf-stat-species">${sum.species_caught}</span><span class="pf-stat-label">등록 어종</span></div>
+        <div class="pf-stat"><span class="pf-stat-num num" id="pf-stat-rank">${esc(rankLabel)}</span><span class="pf-stat-label">수집왕</span></div>
+      </div>
+
+      <form id="pf-name-form" class="pf-section" novalidate>
+        <label class="section-label" for="pf-display-name">닉네임 변경</label>
+        <div class="pf-inline">
+          <input id="pf-display-name" class="input" type="text" maxlength="20" value="${esc(me.display_name)}" autocomplete="nickname">
+          <button type="submit" class="btn btn-outline" id="pf-name-submit">변경</button>
+        </div>
+        <p id="pf-name-error" class="field-error" role="alert" hidden></p>
+      </form>
+
+      <div class="pf-section">
+        <div class="pf-toggle-row">
+          <div class="pf-toggle-text">
+            <span class="section-label" id="pf-ranking-label">랭킹 공개</span>
+            <p class="pf-hint">끄면 수집왕·대물왕·조과왕 랭킹에서 내 기록이 보이지 않습니다.</p>
+          </div>
+          <label class="switch" aria-label="랭킹 공개">
+            <input id="pf-ranking-toggle" type="checkbox" role="switch" ${me.show_in_ranking ? 'checked' : ''}>
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+      </div>
+
+      <form id="pf-pw-form" class="pf-section" novalidate>
+        <label class="section-label" for="pf-current-pw">비밀번호 변경</label>
+        <input id="pf-current-pw" class="input" type="password" autocomplete="current-password" placeholder="현재 비밀번호">
+        <div class="pw-field">
+          <input id="pf-new-pw" class="input" type="password" autocomplete="new-password" placeholder="새 비밀번호 (6자 이상)">
+          <button type="button" class="pw-eye" data-pw-toggle="pf-new-pw" aria-label="새 비밀번호 보기" aria-pressed="false">${ICONS.eye}</button>
+        </div>
+        <p id="pf-pw-error" class="field-error" role="alert" hidden></p>
+        <button type="submit" class="btn btn-outline btn-block" id="pf-pw-submit">비밀번호 변경</button>
+      </form>
+
+      <div class="pf-foot">
+        <button type="button" class="btn btn-danger-quiet btn-block" id="pf-logout">로그아웃</button>
+      </div>
+    </div>`;
+  root.hidden = false;
+  document.body.classList.add('no-scroll');
+  state.closeModalFn = closeModal;
+  root.onclick = (e) => { if (e.target === root) closeModal(); };
+
+  $('#pf-close', root).addEventListener('click', closeModal);
+  bindPwToggles(root);
+
+  $('#pf-name-form', root).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = $('#pf-name-error', root);
+    errEl.hidden = true;
+    const val = $('#pf-display-name', root).value.trim().replace(/\s+/g, ' ');
+    if (!val) { errEl.textContent = '닉네임을 입력해 주세요.'; errEl.hidden = false; return; }
+    if (val.length > 20) { errEl.textContent = '닉네임은 20자 이내로 입력해 주세요.'; errEl.hidden = false; return; }
+    const btn = $('#pf-name-submit', root);
+    btn.disabled = true;
+    try {
+      const res = await api('/api/auth/me', { method: 'PATCH', body: { display_name: val } });
+      state.me = res.user;
+      state.meSummary = res.summary || state.meSummary;
+      updateProfileHeader();
+      $('#pf-name-title', root).textContent = res.user.display_name;
+      root.querySelector('.pf-avatar').textContent = res.user.display_name.charAt(0);
+      toast('닉네임을 변경했습니다.');
+      refreshRankSummary();
+      if (parseRoute().tab === 'rankings') loadRankings();
+    } catch (err) {
+      errEl.textContent = err.message || '닉네임을 변경하지 못했습니다.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  const toggle = $('#pf-ranking-toggle', root);
+  toggle.addEventListener('change', async () => {
+    const next = toggle.checked;
+    toggle.disabled = true;
+    try {
+      const res = await api('/api/auth/me', { method: 'PATCH', body: { show_in_ranking: next } });
+      state.me = res.user;
+      updateProfileHeader();
+      toast(next ? '랭킹 공개를 켰습니다.' : '랭킹을 비공개로 전환했습니다.');
+      await refreshRankSummary();
+      if (parseRoute().tab === 'rankings') loadRankings();
+      const stat = $('#pf-stat-rank', root);
+      if (stat) stat.textContent = !next ? '비공개' : (state.rankSummary && state.rankSummary.rank != null ? `${state.rankSummary.rank}위` : '—');
+    } catch (err) {
+      toggle.checked = !next;
+      toast(err.message || '설정을 저장하지 못했습니다.');
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+
+  $('#pf-pw-form', root).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = $('#pf-pw-error', root);
+    errEl.hidden = true;
+    const cur = $('#pf-current-pw', root).value;
+    const next = $('#pf-new-pw', root).value;
+    if (!cur) { errEl.textContent = '현재 비밀번호를 입력해 주세요.'; errEl.hidden = false; return; }
+    if (next.length < 6) { errEl.textContent = '새 비밀번호는 6자 이상 입력해 주세요.'; errEl.hidden = false; return; }
+    const btn = $('#pf-pw-submit', root);
+    btn.disabled = true;
+    btn.textContent = '변경 중…';
+    try {
+      await api('/api/auth/password', { method: 'POST', body: { current_password: cur, new_password: next } });
+      $('#pf-current-pw', root).value = '';
+      $('#pf-new-pw', root).value = '';
+      toast('비밀번호를 변경했습니다.');
+    } catch (err) {
+      errEl.textContent = err.message || '비밀번호를 변경하지 못했습니다.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '비밀번호 변경';
+    }
+  });
+
+  $('#pf-logout', root).addEventListener('click', async () => {
+    closeModal();
+    await onLogout();
+  });
+}
+
 /* ───────────────────────── 부팅 ───────────────────────── */
 
 function bindStaticEvents() {
   $('#login-form').addEventListener('submit', onLoginSubmit);
-  $('#logout-btn').addEventListener('click', onLogout);
+  $('#register-form').addEventListener('submit', onRegisterSubmit);
+  $$('.auth-tab').forEach((tab) => tab.addEventListener('click', () => setAuthTab(tab.dataset.authTab)));
+  bindPwToggles(document);
+  ['login-username', 'login-password'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', () => setFieldError(id, `${id}-error`, ''));
+  });
+  [['reg-username', 'reg-username-error'], ['reg-display-name', 'reg-display-name-error'], ['reg-password', 'reg-password-error']].forEach(([id, errId]) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', () => setFieldError(id, errId, ''));
+  });
+  $('#profile-btn').addEventListener('click', openProfileModal);
   $('#drawer-backdrop').addEventListener('click', closeDrawer);
   window.addEventListener('hashchange', route);
   document.addEventListener('keydown', (e) => {

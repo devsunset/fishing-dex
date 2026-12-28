@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""fishing-dex 실브라우저(Playwright Chromium) QA.
+"""fishing-dex 실브라우저(Playwright Chromium) QA — 멀티유저 · 랭킹 · 인증 카드.
 
 데스크톱 1440×900 · 모바일 390×844 · 좁은 모바일 360×740 에서
-로그인 → 도감 탭/검색/필터 → 어종 상세 → 조과 등록(사진 EXIF·리사이즈·금어기/금지체장 경고·PB 판정)
-→ 기록 필터/수정/삭제 → 통계 갱신 → 로그아웃 을 실제로 눌러 검증하고 스크린샷을 저장한다.
+회원가입/로그인(탭·눈 아이콘·인라인 오류) → 도감(지금 제철·제철/금어기 배지·난이도 점·시즌 요약·랭킹 링크)
+→ 어종 드로어 → 조과 등록(사진 EXIF·금어기 경고) → 결과 모달/기록 카드 인증 카드 PNG(1080×1350)
+→ 기록 필터·수정·삭제 → 랭킹(수집왕/대물왕/조과왕·어종별 대물·포디엄·내 순위·비공개 전환)
+→ 통계 → 프로필 모달(닉네임·비밀번호·랭킹 공개 토글·로그아웃) 을 실제로 눌러 검증하고 스크린샷을 저장한다.
 
 실행: python3 tests/browser_qa.py
 """
+import struct
 import sys
 import time
 from pathlib import Path
 
+import requests
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -18,14 +22,11 @@ from _server import ROOT, DevServer, reset_db  # noqa: E402
 
 SHOTS = Path('/workspace/downloads/fishing-dex')
 EXTRAS = SHOTS / 'extras'
+TMP = Path('/workspace/tmp-fdex-qa')
 FIXTURES = ROOT / 'tests' / 'fixtures'
-PASSWORD = '1234'
 
-for p in (ROOT / '.dev.vars',):
-    if p.exists():
-        for line in p.read_text(encoding='utf-8').splitlines():
-            if line.startswith('ADMIN_PASSWORD='):
-                PASSWORD = line.split('=', 1)[1].strip()
+DESKTOP_USER = {'username': 'qa_angler', 'password': 'fishing123', 'nickname': '강태공', 'nickname2': '강태공2', 'new_password': 'newpass123'}
+MOBILE_USER = {'username': 'qa_mobile', 'password': 'mobile123', 'nickname': '모바일낚시', 'nickname2': '모바일낚시2'}
 
 
 class Runner:
@@ -64,16 +65,30 @@ def attach_listeners(page, store):
     page.on('pageerror', lambda e: store['pageerrors'].append(str(e)))
 
 
-def real_console_errors(store):
-    """로그인 실패(비밀번호 오류 401)는 의도된 테스트라 그 네트워크 로그만 분리한다."""
+def split_console_errors(store, expected_rules):
+    """expected_rules: list of (url_suffix, status_str, max_count). 의도한 오류만 분리한다."""
     real = []
-    expected = []
+    matched = {rule: 0 for rule in expected_rules}
     for text, url in store['console']:
-        if 'Failed to load resource' in text and '401' in text and url.endswith('/api/auth/login'):
-            expected.append((text, url))
-        else:
+        hit = False
+        if 'Failed to load resource' in text:
+            for rule in expected_rules:
+                suffix, status, limit = rule
+                if url.endswith(suffix) and status in text and matched[rule] < limit:
+                    matched[rule] += 1
+                    hit = True
+                    break
+        if not hit:
             real.append((text, url))
-    return real, expected
+    return real, matched
+
+
+def norm(s):
+    return ' '.join(str(s or '').split())
+
+
+def compact(s):
+    return ''.join(str(s or '').split())
 
 
 def overflow_report(page):
@@ -89,11 +104,30 @@ def check_no_overflow(R, page, label):
     R.check(f'[{label}] 가로 넘침 없음 ({rep["iw"]}px)', ok, str(rep))
 
 
-def login(page, base, pw=PASSWORD):
-    page.goto(base + '/', wait_until='networkidle')
-    page.wait_for_selector('#login-view:not([hidden])', timeout=8000)
-    page.fill('#login-password', pw)
-    page.click('#login-submit')
+def png_info(path):
+    p = Path(path)
+    if not p.exists():
+        return None
+    b = p.read_bytes()
+    if len(b) < 33 or b[:8] != b'\x89PNG\r\n\x1a\n':
+        return {'valid': False, 'size': len(b)}
+    w, h = struct.unpack('>II', b[16:24])
+    return {'valid': True, 'w': w, 'h': h, 'size': len(b), 'bit_depth': b[24], 'color_type': b[25]}
+
+
+def download_via(page, click_selector, save_path):
+    with page.expect_download(timeout=30000) as dl_info:
+        page.click(click_selector)
+    dl = dl_info.value
+    Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+    dl.save_as(str(save_path))
+    return dl.suggested_filename, png_info(save_path)
+
+
+def click_nav(page, tab, mobile):
+    sel = f'.bottom-tab[data-tab="{tab}"]' if mobile else f'.top-tab[data-tab="{tab}"]'
+    page.click(sel)
+    time.sleep(0.15)
 
 
 def wait_dex(page, count=None):
@@ -109,447 +143,854 @@ def card_names(page, scope='#view-dex .species-card .species-name'):
     return [t.strip() for t in page.locator(scope).all_inner_texts()]
 
 
-def click_nav(page, tab, mobile):
-    sel = f'.bottom-tab[data-tab="{tab}"]' if mobile else f'.top-tab[data-tab="{tab}"]'
-    page.click(sel)
-    time.sleep(0.15)
+def login(page, base, username, password):
+    page.goto(base + '/', wait_until='networkidle')
+    page.wait_for_selector('#login-view:not([hidden])', timeout=8000)
+    page.fill('#login-username', username)
+    page.fill('#login-password', password)
+    page.click('#login-submit')
 
 
-def get_current_hash(page):
-    return page.evaluate('() => location.hash')
+def seed_rivals(base):
+    """랭킹 포디엄용 라이벌 3명 + 비공개 커스텀 어종 1개를 API 로 미리 등록한다."""
+    rivals = [
+        ('namhae_master', '남해도사', [
+            (1, '2026-12-10T07:00', 58.0, '여수 돌산', 'kept'),
+            (2, '2026-12-11T07:00', 34.0, '여수 돌산', 'kept'),
+            (10, '2026-12-12T07:00', 41.0, '여수 돌산', 'released'),
+            (9, '2026-12-13T07:00', 38.0, '여수 돌산', 'kept'),
+            (6, '2026-12-14T07:00', 72.0, '여수 돌산', 'released'),
+            (16, '2026-12-15T07:00', 22.0, '여수 돌산', 'kept'),
+        ]),
+        ('jeju_diver', '제주바다', [
+            (1, '2026-12-10T08:00', 52.0, '서귀포', 'kept'),
+            (2, '2026-12-11T08:00', 30.0, '서귀포', 'kept'),
+            (10, '2026-12-12T08:00', 36.0, '서귀포', 'released'),
+            (9, '2026-12-13T08:00', 45.0, '서귀포', 'kept'),
+            (11, '2026-12-14T08:00', 33.0, '서귀포', 'released'),
+        ]),
+        ('fresh_guru', '민물고수', [
+            (41, '2026-12-01T09:00', 28.0, '옥길천', 'kept'),
+            (42, '2026-12-02T09:00', 48.0, '옥길천', 'released'),
+            (61, '2026-12-03T09:00', 42.0, '옥길천', 'released'),
+            (58, '2026-12-04T09:00', 33.0, '옥길천', 'released'),
+        ]),
+    ]
+    for username, disp, catches in rivals:
+        s = requests.Session()
+        r = s.post(f'{base}/api/auth/register', json={'username': username, 'password': 'rivalpass1', 'display_name': disp})
+        assert r.status_code == 201, r.text
+        for sp_id, when, length, spot, disp_ in catches:
+            r = s.post(f'{base}/api/catches', json={
+                'species_id': sp_id, 'caught_at': when, 'length_cm': length, 'spot_name': spot, 'disposition': disp_,
+            })
+            assert r.status_code == 201, r.text
+        if username == 'jeju_diver':
+            r = s.post(f'{base}/api/species', json={'name_ko': '비밀어종X', 'water_type': 'sea', 'category': '아열대·손님고기'})
+            assert r.status_code == 201, r.text
 
 
-def run_flow(R, browser, base, *, label, viewport, mobile, species_query, species_name, species_slug,
-             spot, len_a, len_b, len_c, len_edit, shots=False):
-    print(f'\n═══ {label} 흐름 시작 ═══')
+def assert_share_card(R, label, filename, info):
+    R.check(f'[{label}] 인증 카드 다운로드 파일명 .png', str(filename).endswith('.png'), str(filename))
+    R.check(f'[{label}] 인증 카드 PNG 1080×1350 · 30KB 이상',
+            info and info.get('valid') and info['w'] == 1080 and info['h'] == 1350 and info['size'] > 30_000, str(info))
+
+
+def run_desktop_flow(R, browser, base):
+    print('\n═══ desktop-1440 흐름 시작 ═══')
     ctx = browser.new_context(
-        viewport=viewport,
-        device_scale_factor=2 if mobile else 1,
-        is_mobile=mobile,
-        has_touch=mobile,
-        locale='ko-KR',
-        timezone_id='Asia/Seoul',
-        geolocation={'latitude': 37.5665, 'longitude': 126.9780},
-        permissions=['geolocation'],
+        viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul',
+        geolocation={'latitude': 37.5665, 'longitude': 126.9780}, permissions=['geolocation'],
     )
     page = ctx.new_page()
     store = {'console': [], 'pageerrors': []}
     attach_listeners(page, store)
-    memo_a = f'QA {label} 첫 기록'
-    memo_c = f'QA {label} 세 번째 기록'
 
-    # 1) 첫 화면: 로그인
+    # 1) 로그인 / 회원가입 화면
     page.goto(base + '/', wait_until='networkidle')
-    R.check(f'[{label}] 첫 진입 로그인 화면', page.is_visible('#login-view') and not page.is_visible('#app-shell'))
-    R.check(f'[{label}] 로그인 화면 콘솔오류 0', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store))
-    check_no_overflow(R, page, f'{label} 로그인')
-    R.check(f'[{label}] 로그인 화면 에디토리얼 타이틀(FISHING DEX · 낚시도감)',
-            'FISHING DEX' in page.inner_text('#login-view') and '낚시도감' in page.inner_text('#login-view'))
-    if shots and not mobile:
-        page.screenshot(path=str(SHOTS / 'desktop-login.png'))
-    if shots and mobile:
-        page.screenshot(path=str(EXTRAS / 'mobile-login.png'))
+    page.wait_for_selector('#login-view:not([hidden])', timeout=8000)
+    R.check('[desktop] 첫 진입 로그인 화면', page.is_visible('#login-view') and not page.is_visible('#app-shell'))
+    R.check('[desktop] 로그인 화면 콘솔오류 0', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store))
+    check_no_overflow(R, page, 'desktop 로그인')
+    R.check('[desktop] 커버 타이틀 + 9종 컬러 일러스트 콜라주',
+            norm(page.inner_text('.cover-title')) == '낚시도감' and page.locator('#login-collage .cover-tile').count() == 9
+            and page.locator('#login-collage .cover-tile svg.sil').count() == 9)
+    R.check('[desktop] 로그인/회원가입 탭 2개', page.locator('.auth-tab').count() == 2
+            and page.is_visible('#login-form') and not page.is_visible('#register-form'))
+    page.screenshot(path=str(SHOTS / 'desktop-login.png'))
 
-    # 2) 로그인 실패
-    page.fill('#login-password', '9999')
+    # 로그인 탭: 빈 제출 인라인 오류
     page.click('#login-submit')
-    page.wait_for_selector('#login-error:not([hidden])', timeout=5000)
-    err_text = page.inner_text('#login-error')
-    R.check(f'[{label}] 잘못된 비밀번호 → 오류 표시', '비밀번호가 올바르지 않습니다' in err_text, err_text)
-    R.check(f'[{label}] 실패 후 로그인 화면 유지', page.is_visible('#login-view') and not page.is_visible('#app-shell'))
+    R.check('[desktop] 로그인 빈 제출 → 아이디/비밀번호 인라인 오류',
+            page.is_visible('#login-username-error') and page.is_visible('#login-password-error')
+            and '아이디를 입력' in page.inner_text('#login-username-error')
+            and '비밀번호를 입력' in page.inner_text('#login-password-error'))
+    # 비밀번호 보기 토글
+    page.fill('#login-password', 'abc')
+    R.check('[desktop] 비밀번호 기본 type=password', page.get_attribute('#login-password', 'type') == 'password')
+    page.click('.pw-eye[data-pw-toggle="login-password"]')
+    R.check('[desktop] 눈 아이콘 → type=text 로 보기', page.get_attribute('#login-password', 'type') == 'text'
+            and page.get_attribute('.pw-eye[data-pw-toggle="login-password"]', 'aria-pressed') == 'true')
+    page.click('.pw-eye[data-pw-toggle="login-password"]')
+    R.check('[desktop] 눈 아이콘 재클릭 → 다시 password', page.get_attribute('#login-password', 'type') == 'password')
+    # 잘못된 로그인 → 서버 오류
+    page.fill('#login-username', 'nobody_x')
+    page.fill('#login-password', 'wrongpass')
+    page.click('#login-submit')
+    page.wait_for_selector('#login-error:not([hidden])', timeout=6000)
+    R.check('[desktop] 틀린 계정 로그인 → 오류 메시지 표시 + 화면 유지',
+            '올바르지 않습니다' in page.inner_text('#login-error') and page.is_visible('#login-view') and not page.is_visible('#app-shell'),
+            page.inner_text('#login-error'))
 
-    # 3) 로그인 성공
-    page.fill('#login-password', PASSWORD)
-    page.click('#login-submit')
-    page.wait_for_selector('#app-shell:not([hidden])', timeout=8000)
+    # 회원가입 탭
+    page.click('#auth-tab-register')
+    R.check('[desktop] 회원가입 탭 전환', page.is_visible('#register-form') and not page.is_visible('#login-form'))
+    page.fill('#reg-username', 'ab')
+    page.fill('#reg-password', '123')
+    page.click('#register-submit')
+    R.check('[desktop] 회원가입 인라인 검증(아이디 3~20자·비밀번호 6자)',
+            page.is_visible('#reg-username-error') and page.is_visible('#reg-password-error')
+            and '3~20자' in page.inner_text('#reg-username-error') and '6자 이상' in page.inner_text('#reg-password-error'))
+    page.fill('#reg-username', 'QA_Angler')
+    page.fill('#reg-display-name', DESKTOP_USER['nickname'])
+    page.fill('#reg-password', DESKTOP_USER['password'])
+    page.click('.pw-eye[data-pw-toggle="reg-password"]')
+    R.check('[desktop] 회원가입 비밀번호 보기 토글', page.get_attribute('#reg-password', 'type') == 'text')
+    page.click('#register-submit')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
-    R.check(f'[{label}] 로그인 성공 → 앱 표시', page.is_visible('#app-shell') and not page.is_visible('#login-view'))
-    R.check(f'[{label}] 도감 탭 기본 열림', page.is_visible('#view-dex'))
-    if mobile:
-        R.check(f'[{label}] 모바일 하단 내비 표시 / 상단 내비 숨김', page.is_visible('.bottom-nav') and not page.is_visible('.top-nav'))
-    else:
-        R.check(f'[{label}] 데스크톱 상단 내비 표시 / 하단 내비 숨김', page.is_visible('.top-nav') and not page.is_visible('.bottom-nav'))
-    R.check(f'[{label}] 바다 90종 카드 렌더', wait_dex(page, 90))
-    check_no_overflow(R, page, f'{label} 도감 바다')
-    R.check(f'[{label}] 요약 "0 / 90종"', '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
-    R.check(f'[{label}] 아웃도어 매거진 히어로 타이틀(바다 어종 도감) + 카드 일러스트 컬러',
-            page.inner_text('#dex-hero-title').strip() == '바다 어종 도감'
-            and page.locator('#view-dex .species-card .species-art svg.sil').count() > 0
-            and 'linearGradient' in page.locator('#view-dex .species-card .species-art svg.sil').first.evaluate('el => el.outerHTML'))
+    R.check('[desktop] 회원가입 → 즉시 로그인(앱 셸)', page.is_visible('#app-shell') and not page.is_visible('#login-view'))
+    R.check('[desktop] 헤더 프로필: 닉네임 강태공 + 아바타 강', norm(page.inner_text('#profile-name')) == '강태공' and norm(page.inner_text('#profile-avatar')) == '강')
+    R.check('[desktop] 상단 5탭(도감·등록·기록·랭킹·통계)', [norm(t) for t in page.locator('.top-tab').all_inner_texts()] == ['도감', '등록', '기록', '랭킹', '통계'])
+    R.check('[desktop] 데스크톱: 상단 내비 표시 / 하단 내비 숨김', page.is_visible('.top-nav') and not page.is_visible('.bottom-nav'))
+    R.check('[desktop] 바다 90종 카드 렌더', wait_dex(page, 90))
+    check_no_overflow(R, page, 'desktop 도감 바다')
+    R.check('[desktop] 히어로 타이틀(바다 어종 도감) + 수집률 0/90', norm(page.inner_text('#dex-hero-title')) == '바다 어종 도감' and '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'))
 
-    # 4) 바다/민물 탭 전환
-    page.click('#view-dex .water-btn[data-water="fresh"]')
-    R.check(f'[{label}] 민물 탭 → 45종', wait_dex(page, 45))
-    R.check(f'[{label}] 민물 탭 활성/요약', 'is-active' in page.get_attribute('#view-dex .water-btn[data-water="fresh"]', 'class')
-            and '45' in page.inner_text('#dex-summary-num') and 'accent-fresh' in page.get_attribute('#view-dex', 'class'),
-            page.inner_text('#dex-summary-num'))
-    R.check(f'[{label}] 민물 히어로 타이틀(민물 어종 도감)', page.inner_text('#dex-hero-title').strip() == '민물 어종 도감', page.inner_text('#dex-hero-title'))
-    check_no_overflow(R, page, f'{label} 도감 민물')
-    if shots and not mobile:
-        page.evaluate('() => window.scrollTo(0, 0)')
-        time.sleep(0.25)
-        page.screenshot(path=str(SHOTS / 'desktop-dex-fresh.png'))
-    page.click('#view-dex .water-btn[data-water="sea"]')
-    R.check(f'[{label}] 바다 탭 복귀 → 90종', wait_dex(page, 90))
+    # 2) 도감 고도화: 시즌 요약 · 랭킹 링크 · 지금 제철 · 제철/금어기 배지 · 난이도 점
+    season_line = norm(page.inner_text('#dex-season-line'))
+    season_cards = page.locator('#view-dex .species-card[data-season="1"]').count()
+    banned_cards = page.locator('#view-dex .species-card[data-banned="1"]').count()
+    R.check('[desktop] 히어로 시즌 한 줄 요약(12월 제철 어종 N종 · 금어기 주의 M종)',
+            '12월' in season_line and '제철 어종' in season_line and f'{season_cards}종' in season_line and '금어기 주의' in season_line and f'{banned_cards}종' in season_line,
+            f'{season_line} / season_cards={season_cards} banned={banned_cards}')
+    R.check('[desktop] 12월 제철 배지 카드 존재 + 12월 금어기 배지 카드 존재', season_cards > 10 and banned_cards >= 2, f'{season_cards}/{banned_cards}')
+    rank_link = norm(page.inner_text('#dex-rank-link'))
+    R.check('[desktop] 히어로 랭킹 요약 링크(수집왕 도전 → / #/rankings)', '수집왕' in rank_link and rank_link.endswith('→') and page.get_attribute('#dex-rank-link', 'href') == '#/rankings', rank_link)
+    R.check('[desktop] 모든 카드에 난이도/희귀도 3점 표시', page.locator('#view-dex .species-card .sp-tier').count() == 90
+            and all(len(norm(t)) == 3 and set(norm(t)) <= {'●', '○'} for t in page.locator('#view-dex .species-card .sp-tier').all_inner_texts()))
+    gwang_tier = norm(page.locator('#view-dex .species-card[data-slug="gwang-eo"] .sp-tier').inner_text())
+    td_tier = norm(page.locator('#view-dex .species-card[data-slug="cham-da-rang-eo"] .sp-tier').inner_text())
+    R.check('[desktop] 난이도 매핑: 광어 ●○○ · 참다랑어 ●●●', gwang_tier == '●○○' and td_tier == '●●●', f'광어={gwang_tier} 참다랑어={td_tier}')
+    jwi_card = page.locator('#view-dex .species-card[data-slug="jwi-noraemi"]')
+    gwang_card = page.locator('#view-dex .species-card[data-slug="gwang-eo"]')
+    R.check('[desktop] 쥐노래미(12월 금어기) 건지 배지 "금어기"', jwi_card.locator('.sp-tag.is-banned').count() == 1 and norm(jwi_card.locator('.sp-tag.is-banned').inner_text()) == '금어기')
+    R.check('[desktop] 광어(가을~초겨울 10~12월) 제철 배지 "제철"', gwang_card.locator('.sp-tag.is-season').count() == 1 and norm(gwang_card.locator('.sp-tag.is-season').inner_text()) == '제철')
 
-    # 5) 초성 검색 + 일반 검색 + 지우기
-    page.fill('#dex-search', 'ㄱㅇ')
-    R.check(f'[{label}] 초성 "ㄱㅇ" 검색 결과 표시', wait_until(lambda: 1 <= page.locator('#view-dex .species-card').count() < 90, 5))
-    names = card_names(page)
-    R.check(f'[{label}] 초성 "ㄱㅇ" → 광어 포함', '광어' in names, str(names))
-    R.check(f'[{label}] 검색어 지우기 버튼 표시', page.is_visible('#dex-search-clear'))
-    page.click('#dex-search-clear')
-    R.check(f'[{label}] 지우기 → 90종 복귀', wait_dex(page, 90))
-    page.fill('#dex-search', '쥐노래미')
-    R.check(f'[{label}] 이름 검색 "쥐노래미" → 1종', wait_until(lambda: page.locator('#view-dex .species-card').count() == 1, 5))
-    page.fill('#dex-search', '없는물고기zz')
+    # 지금 제철 필터
+    R.check('[desktop] 지금 제철 토글 칩 표시', page.is_visible('#dex-categories .chip-season'))
+    page.click('#dex-categories .chip-season')
+    ok_season = wait_until(lambda: page.locator('#view-dex .species-card').count() == season_cards, 5)
+    R.check('[desktop] 지금 제철 클릭 → 제철 어종만 표시 + 카운트 문구', ok_season
+            and page.locator('#view-dex .species-card[data-season="0"]').count() == 0
+            and '지금 제철' in page.inner_text('#dex-count'), f"{page.locator('#view-dex .species-card').count()} vs {season_cards}")
+    page.click('#dex-categories .chip-season')
+    R.check('[desktop] 지금 제철 해제 → 90종 복귀', wait_dex(page, 90))
+
+    # 다른 사용자의 커스텀 어종은 보이지 않는다
+    page.fill('#dex-search', '비밀어종X')
     page.wait_for_selector('#dex-empty:not([hidden])', timeout=5000)
-    R.check(f'[{label}] 없는 검색어 → 빈 상태 안내', '맞는 어종이 없습니다' in page.inner_text('#dex-empty'), page.inner_text('#dex-empty'))
+    R.check('[desktop] 타 사용자 커스텀 어종(비밀어종X) 비노출', page.locator('#view-dex .species-card').count() == 0)
     page.click('#dex-search-clear')
-    R.check(f'[{label}] 검색 초기화 → 90종', wait_dex(page, 90))
-
-    # 6) 상태 필터 / 카테고리 필터
-    page.click('#dex-status .chip[data-status="caught"]')
-    time.sleep(0.2)
-    n_caught = page.locator('#view-dex .species-card').count()
-    n_uncaught_classes = page.locator('#view-dex .species-card:not(.is-caught)').count()
-    R.check(f'[{label}] "잡은 어종" 필터는 잡은 카드만', n_uncaught_classes == 0, f'count={n_caught}')
-    page.click('#dex-status .chip[data-status="uncaught"]')
-    time.sleep(0.2)
-    n_uncaught = page.locator('#view-dex .species-card').count()
-    n_caught_classes = page.locator('#view-dex .species-card.is-caught').count()
-    R.check(f'[{label}] "미등록" 필터는 미등록 카드만', n_caught_classes == 0, f'count={n_uncaught}')
-    R.check(f'[{label}] 잡은 어종 + 미등록 = 90', n_caught + n_uncaught == 90, f'{n_caught}+{n_uncaught}')
-    page.click('#dex-status .chip[data-status="all"]')
     wait_dex(page, 90)
 
-    # 카테고리 돔류
+    # 검색/필터
+    page.fill('#dex-search', 'ㄱㅇ')
+    R.check('[desktop] 초성 "ㄱㅇ" 검색 → 광어 포함', wait_until(lambda: '광어' in card_names(page) and page.locator('#view-dex .species-card').count() < 90, 5))
+    page.click('#dex-search-clear')
+    wait_dex(page, 90)
     page.locator('#dex-categories .chip', has_text='돔류').first.click()
-    R.check(f'[{label}] 카테고리 "돔류" → 5종', wait_until(lambda: page.locator('#view-dex .species-card').count() == 5, 5),
-            str(page.locator('#view-dex .species-card').count()))
-    R.check(f'[{label}] 돔류 카드 목록', set(card_names(page)) == {'참돔', '감성돔', '돌돔', '벵에돔', '자리돔'}, str(card_names(page)))
+    R.check('[desktop] 카테고리 돔류 → 5종', wait_until(lambda: page.locator('#view-dex .species-card').count() == 5, 5)
+            and set(card_names(page)) == {'참돔', '감성돔', '돌돔', '벵에돔', '자리돔'})
     page.locator('#dex-categories .chip', has_text='전체').first.click()
-    R.check(f'[{label}] 카테고리 전체 → 90종', wait_dex(page, 90))
+    wait_dex(page, 90)
 
-    # 7) 어종 상세 드로어
-    page.locator('#view-dex .species-card', has_text=species_name).first.click()
+    # 민물 전환
+    page.click('#view-dex .water-btn[data-water="fresh"]')
+    R.check('[desktop] 민물 탭 → 45종 + 민물 히어로', wait_dex(page, 45) and norm(page.inner_text('#dex-hero-title')) == '민물 어종 도감')
+    fresh_line = norm(page.inner_text('#dex-season-line'))
+    R.check('[desktop] 민물 시즌 요약도 갱신', '12월' in fresh_line and '제철 어종' in fresh_line, fresh_line)
+    page.click('#view-dex .water-btn[data-water="sea"]')
+    wait_dex(page, 90)
+
+    # 3) 어종 상세 드로어
+    page.locator('#view-dex .species-card', has_text='쥐노래미').first.click()
     page.wait_for_selector('#species-drawer:not([hidden]) #drawer-add-btn', timeout=8000)
-    R.check(f'[{label}] 어종 상세 드로어 열림', page.is_visible('#species-drawer') and page.is_visible('#drawer-backdrop'))
-    title = page.inner_text('#species-drawer .drawer-title')
-    R.check(f'[{label}] 드로어 제목 = {species_name}', species_name in title, title)
-    facts_text = page.inner_text('#species-drawer .facts')
-    R.check(f'[{label}] 드로어 제철/미끼/금어기/금지체장 표시',
-            all(k in facts_text for k in ['제철', '대표 미끼', '금어기', '금지체장']), facts_text[:120])
-    R.check(f'[{label}] 드로어 참고 고지 표시', '최신 고시' in page.inner_text('#species-drawer .legal-note'))
-    R.check(f'[{label}] 미등록 어종은 기록 없음 안내', '아직 기록이 없습니다' in page.inner_text('#species-drawer'))
-    check_no_overflow(R, page, f'{label} 어종 드로어')
-    if shots and not mobile:
-        page.screenshot(path=str(EXTRAS / 'desktop-species-drawer.png'))
-
-    # "+ 이 어종으로 등록" → 등록 폼
+    facts = page.inner_text('#species-drawer .facts')
+    R.check('[desktop] 드로어: 제철·희귀도·미끼·금어기·금지체장 + 지금 금어기 표시',
+            all(k in facts for k in ['제철', '희귀도·난이도', '대표 미끼', '금어기', '금지체장']) and '지금 금어기' in facts,
+            facts.replace('\n', ' | ')[:220])
+    R.check('[desktop] 드로어 난이도 점 + 등급 라벨', page.locator('#species-drawer .facts .sp-tier').count() == 1
+            and '중급' in page.inner_text('#species-drawer .facts'))
+    R.check('[desktop] 드로어 참고 고지 표시', '최신 고시' in page.inner_text('#species-drawer .legal-note'))
+    check_no_overflow(R, page, 'desktop 어종 드로어')
+    page.screenshot(path=str(EXTRAS / 'desktop-species-drawer.png'))
     page.click('#drawer-add-btn')
     page.wait_for_selector('#catch-form', timeout=8000)
-    R.check(f'[{label}] 이 어종으로 등록 → 폼 이동 + 어종 선택됨',
-            species_slug in get_current_hash(page) and page.is_visible('#selected-species')
-            and species_name in page.inner_text('#selected-species'), get_current_hash(page))
-    R.check(f'[{label}] 선택 어종은 검색창 숨김', not page.is_visible('#species-search'))
-    R.check(f'[{label}] 금어기/금지체장 배너 표시', page.is_visible('#legal-banner') and '금지체장' in page.inner_text('#legal-banner'))
-    banner_init = page.inner_text('#legal-banner')
-    R.check(f'[{label}] 경고 배너 한국어 받침 조사({species_name}는 · 은(는) 없음)',
-            f'{species_name}는' in banner_init and '은(는)' not in banner_init, banner_init[:160])
-    form_text = page.inner_text('#catch-form')
-    R.check(f'[{label}] 수역 라벨 "바다 / 민물" 표시 · "물때 구분" 없음',
-            '바다 / 민물' in form_text and '물때' not in form_text, form_text[:120].replace('\n', ' | '))
+    R.check('[desktop] 이 어종으로 등록 → 등록 폼 + 쥐노래미 선택', page.is_visible('#selected-species') and '쥐노래미' in page.inner_text('#selected-species'))
+    banner = page.inner_text('#legal-banner')
+    R.check('[desktop] 금어기·금지체장 경고 배너 + 받침 조사 "쥐노래미는"', 'is-warn' in page.get_attribute('#legal-banner', 'class')
+            and '금어기' in banner and '금지체장' in banner and '쥐노래미는' in banner and '은(는)' not in banner, banner[:200])
+    R.check('[desktop] 수역 라벨 "바다 / 민물"', '바다 / 민물' in page.inner_text('#catch-form'))
 
-    # 8) 사진 첨부 → EXIF 자동 입력 + 리사이즈
+    # 4) 사진 + EXIF
     page.set_input_files('#photo-input', str(FIXTURES / 'catch_exif.jpg'))
     page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
     page.wait_for_selector('#photo-status:not([hidden])', timeout=10000)
-    ps = page.inner_text('#photo-status')
-    R.check(f'[{label}] EXIF 촬영일시 자동 입력', page.input_value('#f-caught-at') == '2026-12-20T06:45', page.input_value('#f-caught-at'))
-    R.check(f'[{label}] EXIF GPS 좌표 자동 입력',
-            page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056',
-            f"{page.input_value('#f-lat')}, {page.input_value('#f-lng')}")
-    R.check(f'[{label}] 사진 상태 문구(EXIF+리사이즈)', 'EXIF에서' in ps and '1200×' in ps, ps)
-    nat = page.evaluate("() => { const i = document.querySelector('#photo-preview-img'); return { w: i.naturalWidth, h: i.naturalHeight, src: i.src.slice(0, 5) }; }")
-    R.check(f'[{label}] 미리보기 이미지 로드(1200px 이하)', nat['w'] == 1200 and nat['h'] == 900 and nat['src'] == 'blob:', str(nat))
+    R.check('[desktop] EXIF 촬영일시·GPS 자동 입력', page.input_value('#f-caught-at') == '2026-12-20T06:45'
+            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056',
+            f"{page.input_value('#f-caught-at')} / {page.input_value('#f-lat')},{page.input_value('#f-lng')}")
+    nat = page.evaluate("() => { const i = document.querySelector('#photo-preview-img'); return { w: i.naturalWidth, h: i.naturalHeight }; }")
+    R.check('[desktop] 사진 리사이즈 1200×900', nat == {'w': 1200, 'h': 900}, str(nat))
 
-    # 9) 금지체장 경고 배너 (종에 따라 다르므로 공통 규칙으로 확인)
-    page.fill('#f-length', '10')
-    banner_cls = page.get_attribute('#legal-banner', 'class')
-    R.check(f'[{label}] 10cm 입력 → 금지체장 경고 배너(is-warn)',
-            'is-warn' in banner_cls and '금지체장 미만' in page.inner_text('#legal-banner'), banner_cls)
-    R.check(f'[{label}] 경고 배너에 참고용 고지', '최신 고시' in page.inner_text('#legal-banner'))
-    page.fill('#f-length', '')
-    if species_slug == 'jwi-noraemi':
-        # 2026-12-20 은 쥐노래미 금어기(11/1~12/31) → 날짜만으로도 경고
-        R.check(f'[{label}] 쥐노래미 12/20 → 금어기 경고 자동 표시',
-                'is-warn' in page.get_attribute('#legal-banner', 'class') and '금어기' in page.inner_text('#legal-banner'),
-                page.inner_text('#legal-banner')[:160])
-        page.fill('#f-caught-at', '2026-06-15T10:00')
-        time.sleep(0.2)
-        R.check(f'[{label}] 날짜 6/15 변경 → 금어기 경고 해제',
-                'is-warn' not in page.get_attribute('#legal-banner', 'class'), page.get_attribute('#legal-banner', 'class'))
-        page.fill('#f-caught-at', '2026-12-20T06:45')
-        time.sleep(0.2)
-        R.check(f'[{label}] 날짜 12/20 복귀 → 금어기 경고 재표시',
-                'is-warn' in page.get_attribute('#legal-banner', 'class'), page.get_attribute('#legal-banner', 'class'))
-
-    # 10) 현재 위치 버튼 / 지우기
-    page.click('#geo-btn')
-    R.check(f'[{label}] 현재 위치 → 좌표 입력',
-            wait_until(lambda: page.input_value('#f-lat') == '37.5665' and page.input_value('#f-lng') == '126.978', 6),
-            f"{page.input_value('#f-lat')}, {page.input_value('#f-lng')}")
-    R.check(f'[{label}] 위치 안내 문구', '현재 위치를 좌표로' in page.inner_text('#geo-status'), page.inner_text('#geo-status'))
-    R.check(f'[{label}] 좌표 지우기 버튼 표시', page.is_visible('#geo-clear'))
-    page.click('#geo-clear')
-    R.check(f'[{label}] 좌표 지우기 → 입력 비움', page.input_value('#f-lat') == '' and page.input_value('#f-lng') == '' and not page.is_visible('#geo-clear'))
-    page.click('#geo-btn')
-    wait_until(lambda: page.input_value('#f-lat') == '37.5665', 6)
-
-    # 11) 나머지 필드 (첫 기록)
-    if species_slug == 'jwi-noraemi':
-        # 첫 기록은 금어기·금지체장 경고 상태(15cm, 방생) 그대로 저장해 화면을 남긴다
-        page.fill('#f-length', str(len_a))
-        page.fill('#f-weight', '0.08')
-        page.fill('#f-bait', '갯지렁이, 지그헤드')
-        page.fill('#f-spot', spot)
-        page.fill('#f-memo', memo_a + ' (방생)')
-        page.click('.seg-btn[data-disp="released"]')
-        R.check(f'[{label}] 금어기+금지체장 동시 경고', page.inner_text('#legal-banner').count('금지체장 미만') >= 1 and '금어기' in page.inner_text('#legal-banner'))
-        R.check(f'[{label}] 첫 포획 안내(PB 힌트)', '첫 포획' in page.inner_text('#legal-banner'))
-        check_no_overflow(R, page, f'{label} 조과 등록')
-        if shots:
-            page.screenshot(path=str(SHOTS / 'mobile-catch-form.png'), full_page=True)
-            page.screenshot(path=str(EXTRAS / 'mobile-catch-form-viewport.png'))
-    else:
-        page.fill('#f-length', str(len_a))
-        page.fill('#f-weight', '0.35')
-        page.fill('#f-bait', '생새우, 지그헤드')
-        page.fill('#f-spot', spot)
-        page.fill('#f-memo', memo_a)
-        R.check(f'[{label}] 신기록/PB 힌트 문구', '첫 포획' in page.inner_text('#legal-banner'))
-        check_no_overflow(R, page, f'{label} 조과 등록')
-        if shots:
-            page.screenshot(path=str(EXTRAS / 'desktop-catch-form.png'), full_page=True)
-
+    # 5) 첫 조과 등록 → 결과 모달 → 인증 카드 PNG 저장
+    page.fill('#f-length', '15')
+    R.check('[desktop] 15cm → 금어기 + 금지체장 미만 경고 + 첫 포획 힌트',
+            '금지체장 미만' in page.inner_text('#legal-banner') and '금어기' in page.inner_text('#legal-banner') and '첫 포획' in page.inner_text('#legal-banner'))
+    page.fill('#f-weight', '0.15')
+    page.fill('#f-bait', '갯지렁이, 지그헤드')
+    page.fill('#f-spot', '시화방조제')
+    page.fill('#f-memo', 'QA 데스크톱 첫 기록 (방생)')
+    page.click('.seg-btn[data-disp="released"]')
+    check_no_overflow(R, page, 'desktop 조과 등록')
+    page.screenshot(path=str(EXTRAS / 'desktop-catch-form.png'), full_page=True)
     page.click('#catch-submit')
     page.wait_for_selector('#modal-root .modal-card', timeout=10000)
-    kicker = page.inner_text('#modal-root .result-kicker')
-    m_title = page.inner_text('#modal-root .result-title')
-    m_detail = page.inner_text('#modal-root .result-detail')
-    R.check(f'[{label}] 첫 등록 결과 모달 "첫 포획"', kicker == '첫 포획' and species_name in m_title, f'{kicker} / {m_title}')
-    R.check(f'[{label}] 첫 등록 모달에 PB 문구', 'PB' in m_detail, m_detail)
-    R.check(f'[{label}] 모달에 어종 일러스트/사진 표시', page.locator('#modal-root .result-art svg, #modal-root .result-art img').count() == 1)
-    if shots:
-        page.screenshot(path=str(EXTRAS / f'{label}-result-modal.png'))
+    R.check('[desktop] 첫 포획 결과 모달 + 인증 카드 저장 버튼',
+            norm(page.inner_text('#modal-root .result-kicker')) == '첫 포획' and '쥐노래미' in page.inner_text('#modal-root .result-title')
+            and page.is_visible('#result-share-btn') and norm(page.inner_text('#result-share-btn')) == '인증 카드 저장')
+    R.check('[desktop] 결과 모달 사진 표시', page.locator('#modal-root .result-art img').count() == 1)
+    page.screenshot(path=str(EXTRAS / 'desktop-result-modal.png'))
+    fname, info = download_via(page, '#result-share-btn', SHOTS / 'catch-share-card.png')
+    assert_share_card(R, 'desktop 결과 모달', fname, info)
+    R.check('[desktop] 인증 카드 저장 후 결과 모달 유지 + 토스트', page.is_visible('#modal-root .modal-card')
+            and wait_until(lambda: '인증 카드' in ' '.join(page.locator('.toast').all_inner_texts()), 4))
     page.click('#modal-root [data-result="records"]')
     page.wait_for_selector('#view-records .record-card', timeout=8000)
-    R.check(f'[{label}] 기록 보기 → 기록 탭 + 방금 기록 표시',
-            page.is_visible('#view-records') and species_name in page.inner_text('#records-list')
-            and str(len_a) in page.inner_text('#records-list'), page.inner_text('#records-list')[:120])
-    card_a_loc = page.locator('#view-records .record-card', has_text=memo_a).first
-    page.wait_for_selector('#records-list .record-card', timeout=6000)
-    card_a = card_a_loc.inner_text()
-    R.check(f'[{label}] 첫 기록 카드: 포인트·미끼·좌표 링크',
-            spot in card_a and '미끼' in card_a and '카카오맵' in card_a and '네이버지도' in card_a and '어항 지도' in card_a, card_a[:200])
-    links = card_a_loc.locator('a').evaluate_all(
-        "els => els.map(a => ({href: a.href, target: a.target, rel: a.rel}))")
-    R.check(f'[{label}] 외부 지도 링크 3종(새 탭·noopener)',
-            len(links) >= 3 and all(l['target'] == '_blank' and 'noopener' in l['rel'] for l in links)
-            and any('map.kakao.com' in l['href'] and '37.5665' in l['href'] for l in links)
-            and any('map.naver.com' in l['href'] and '126.978' in l['href'] for l in links)
-            and any('harbor-fishing-map.pages.dev' in l['href'] for l in links), str(links))
-    if species_slug == 'jwi-noraemi':
-        R.check(f'[{label}] 방생 기록 표시', '방생' in card_a and 'PB' in card_a, card_a[:120])
+    R.check('[desktop] 기록 보기 → 기록 탭 + 첫 기록 카드', '쥐노래미' in page.inner_text('#records-list') and '방생' in page.inner_text('#records-list'))
+    card1 = page.locator('#view-records .record-card').first
+    R.check('[desktop] 기록 카드: 포인트·미끼·좌표 링크 3종(새 탭 noopener)', all(k in card1.inner_text() for k in ['시화방조제', '미끼', '카카오맵', '네이버지도', '어항 지도'])
+            and card1.locator('a').evaluate_all("els => els.every(a => a.target === '_blank' && a.rel.includes('noopener'))"))
+    # 기록 카드에서도 인증 카드 저장 (두 번째 생성 경로)
+    fname2, info2 = download_via(page, '#records-list .record-card [data-action="share"]', TMP / 'record-share-card.png')
+    assert_share_card(R, 'desktop 기록 카드', fname2, info2)
 
-    # 12) 두 번째 조과 (더 큰 체장 → 신기록) — 상단/하단 "등록" 탭에서 검색으로 선택
-    click_nav(page, 'add', mobile)
+    # 6) 두 번째 조과 (광어 45.5 → 첫 포획)
+    click_nav(page, 'add', False)
     page.wait_for_selector('#catch-form', timeout=8000)
-    R.check(f'[{label}] 등록 탭 새 폼 열림', not page.is_visible('#selected-species'))
-    page.fill('#species-search', species_query)
+    page.fill('#species-search', 'ㄱㅇ')
     page.wait_for_selector('#species-results .species-result', timeout=6000)
     res_names = [t.split('\n')[0].strip() for t in page.locator('#species-results .sr-name').all_inner_texts()]
-    R.check(f'[{label}] 폼 초성 검색 "{species_query}" → {species_name} 후보', species_name in res_names, str(res_names))
-    page.locator('#species-results .species-result', has_text=species_name).first.click()
-    R.check(f'[{label}] 검색 결과 선택 → 선택 카드 표시', page.is_visible('#selected-species') and species_name in page.inner_text('#selected-species'))
-    R.check(f'[{label}] 기존 기록 표시(미등록 아님)', 'PB' in page.inner_text('#selected-species'), page.inner_text('#selected-species'))
-    page.fill('#f-length', str(len_b))
-    page.fill('#f-spot', spot)
+    R.check('[desktop] 등록 폼 초성 검색 "ㄱㅇ" → 광어 후보', '광어' in res_names, str(res_names))
+    page.locator('#species-results .species-result', has_text='광어').first.click()
+    R.check('[desktop] 광어 선택 + 첫 포획 힌트', '광어' in page.inner_text('#selected-species') and '첫 포획' in page.inner_text('#legal-banner'))
+    page.fill('#f-length', '45.5')
+    page.fill('#f-weight', '1.2')
     page.fill('#f-bait', '생새우')
-    if not mobile:
-        page.fill('#f-caught-at', '2026-11-05T07:00')
-    delta_b = len_b - len_a
-    R.check(f'[{label}] 신기록 힌트 표시', '신기록' in page.inner_text('#legal-banner') and f'+{delta_b:.1f}cm' in page.inner_text('#legal-banner').replace(' ', ''), page.inner_text('#legal-banner')[-140:])
+    page.fill('#f-spot', '시화방조제')
+    page.fill('#f-memo', 'QA 데스크톱 두 번째 기록')
     page.click('#catch-submit')
     page.wait_for_selector('#modal-root .modal-card', timeout=10000)
-    kicker = page.inner_text('#modal-root .result-kicker')
-    m_title = page.inner_text('#modal-root .result-title')
-    m_detail = page.inner_text('#modal-root .result-detail')
-    R.check(f'[{label}] 두 번째 기록 → "신기록" 모달', kicker == '신기록' and f'+{delta_b:.1f}cm' in m_title and f'{len_b:.1f}cm' in m_detail, f'{kicker} / {m_title} / {m_detail}')
+    R.check('[desktop] 두 번째 조과 → 첫 포획 모달(광어 45.5cm)', '광어 45.5cm' in page.inner_text('#modal-root .result-title'), page.inner_text('#modal-root .result-title'))
     page.click('#modal-root [data-result="dex"]')
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
-    sel_card = '#view-dex .species-card.is-caught[data-slug="%s"]' % species_slug
+    sel_card = '#view-dex .species-card.is-caught[data-slug="gwang-eo"]'
     page.wait_for_selector(sel_card, timeout=8000)
-    ok_dex_upd = wait_until(lambda: f'PB {len_b:.1f}cm' in page.inner_text(sel_card) and '2마리' in page.inner_text(sel_card), 8)
-    R.check(f'[{label}] 도감에서 보기 → 도감 탭 + PB/마릿수 갱신',
-            ok_dex_upd and page.is_visible('#view-dex') and get_current_hash(page) == '#/dex',
-            page.inner_text(sel_card) if page.locator(sel_card).count() else 'no card')
+    R.check('[desktop] 도감에서 보기 → 광어 카드 PB 45.5cm · 1마리', wait_until(lambda: 'PB 45.5cm' in page.inner_text(sel_card) and '1마리' in page.inner_text(sel_card), 6), page.inner_text(sel_card))
+    R.check('[desktop] 히어로 랭킹 링크 갱신 "수집왕 4위"', wait_until(lambda: '수집왕 4위' in norm(page.inner_text('#dex-rank-link')), 6), norm(page.inner_text('#dex-rank-link')))
 
-    # 13) 세 번째 조과 (더 작은 체장 → PB 아님) → 결과 모달 확인 후 기록에서 삭제
-    click_nav(page, 'add', mobile)
+    # 7) 세 번째 조과 (광어 41.0 → PB 유지) → 기록 필터/수정/삭제
+    click_nav(page, 'add', False)
     page.wait_for_selector('#catch-form', timeout=8000)
-    page.fill('#species-search', species_name)
+    page.fill('#species-search', '광어')
     page.wait_for_selector('#species-results .species-result', timeout=6000)
-    page.locator('#species-results .species-result', has_text=species_name).first.click()
-    page.fill('#f-length', str(len_c))
-    page.fill('#f-spot', spot)
-    page.fill('#f-memo', memo_c)
-    if not mobile:
-        page.fill('#f-caught-at', '2026-11-06T08:00')
+    page.locator('#species-results .species-result', has_text='광어').first.click()
+    R.check('[desktop] 기존 PB 표시 + 신기록 아님 힌트', 'PB 45.5cm' in page.inner_text('#selected-species'))
+    page.fill('#f-length', '41')
+    page.fill('#f-spot', '시화방조제')
+    page.fill('#f-memo', 'QA 데스크톱 세 번째 기록')
     page.click('#catch-submit')
     page.wait_for_selector('#modal-root .modal-card', timeout=10000)
-    kicker = page.inner_text('#modal-root .result-kicker')
-    m_detail = page.inner_text('#modal-root .result-detail')
-    R.check(f'[{label}] 세 번째 기록 → "등록 완료"(PB 유지)', kicker == '등록 완료' and f'{len_b:.1f}cm' in m_detail and '유지' in m_detail, f'{kicker} / {m_detail}')
+    R.check('[desktop] 세 번째 기록 → 등록 완료(PB 유지)', norm(page.inner_text('#modal-root .result-kicker')) == '등록 완료' and '유지' in page.inner_text('#modal-root .result-detail'),
+            page.inner_text('#modal-root .result-detail'))
     page.click('#modal-root [data-result="records"]')
     page.wait_for_selector('#view-records .record-card', timeout=8000)
-    n_before = page.locator('#view-records .record-card').count()
-    R.check(f'[{label}] 기록 3건 표시', wait_until(lambda: page.locator('#view-records .record-card').count() == n_before and n_before >= 3, 5), str(n_before))
+    R.check('[desktop] 기록 3건 표시', wait_until(lambda: page.locator('#view-records .record-card').count() == 3, 5))
 
-    # 14) 기록 필터 (바다/민물 · 포획/방생 · 포인트)
     page.click('#rec-water .chip[data-water="fresh"]')
-    wait_until(lambda: page.locator('#view-records .record-card').count() == 0 and page.is_visible('#records-empty'), 6)
-    R.check(f'[{label}] 기록 필터 "민물" → 민물 기록 없음(빈 상태 안내)',
-            page.locator('#view-records .record-card').count() == 0 and '조건에 맞는 기록이 없습니다' in page.inner_text('#records-empty'),
-            page.locator('#view-records .record-card').count())
+    R.check('[desktop] 기록 필터 민물 → 빈 상태 안내', wait_until(lambda: page.locator('#view-records .record-card').count() == 0 and '조건에 맞는 기록이 없습니다' in page.inner_text('#records-empty'), 6))
     page.click('#rec-water .chip[data-water="sea"]')
-    wait_until(lambda: page.locator('#view-records .record-card').count() >= 3, 6)
-    R.check(f'[{label}] 기록 필터 "바다" → 바다만', all(t.strip() == '바다' for t in page.locator('#view-records .record-water').all_inner_texts()))
+    wait_until(lambda: page.locator('#view-records .record-card').count() == 3, 6)
+    R.check('[desktop] 기록 필터 바다 → 3건', page.locator('#view-records .record-card').count() == 3)
     page.click('#rec-disp .chip[data-disp="released"]')
-    ok_rel = wait_until(lambda: page.locator('#view-records .record-card .disp-tag.released').count() == page.locator('#view-records .record-card').count()
-                        and (page.locator('#view-records .record-card').count() >= 1 or page.is_visible('#records-empty')), 6)
-    R.check(f'[{label}] 기록 필터 "방생" → 방생만(또는 없음 안내)', ok_rel,
-            f"cards={page.locator('#view-records .record-card').count()}")
+    R.check('[desktop] 기록 필터 방생 → 1건', wait_until(lambda: page.locator('#view-records .record-card').count() == 1, 6))
     page.click('#rec-disp .chip[data-disp="kept"]')
-    ok_kept = wait_until(lambda: page.locator('#view-records .record-card').count() >= 1
-                         and page.locator('#view-records .record-card .disp-tag.kept').count() == page.locator('#view-records .record-card').count(), 6)
-    R.check(f'[{label}] 기록 필터 "포획" → 포획만', ok_kept,
-            f"cards={page.locator('#view-records .record-card').count()}")
+    R.check('[desktop] 기록 필터 포획 → 2건', wait_until(lambda: page.locator('#view-records .record-card').count() == 2, 6))
     page.click('#rec-disp .chip[data-disp=""]')
-    wait_until(lambda: page.locator('#view-records .record-card').count() >= n_before, 6)
-    spot_opts = page.locator('#rec-spot option').all_inner_texts()
-    R.check(f'[{label}] 포인트 필터 옵션에 "{spot}"', any(spot in o for o in spot_opts), str(spot_opts))
-    page.select_option('#rec-spot', label=spot)
-    ok_spot = wait_until(lambda: page.locator('#view-records .record-card').count() >= 1
-                         and all(spot in t for t in page.locator('#view-records .record-spot').all_inner_texts()), 6)
-    R.check(f'[{label}] 포인트 필터 적용 → 해당 포인트만', ok_spot,
-            str(page.locator('#view-records .record-spot').all_inner_texts()))
-    page.select_option('#rec-spot', label='포인트: 전체')
-    wait_until(lambda: page.locator('#view-records .record-card').count() >= n_before, 6)
-    check_no_overflow(R, page, f'{label} 기록 목록')
-    if shots:
-        wait_until(lambda: page.locator('.toast').count() == 0, 6)
-        page.screenshot(path=str(EXTRAS / ('mobile-records.png' if mobile else 'desktop-records.png')), full_page=True)
+    wait_until(lambda: page.locator('#view-records .record-card').count() == 3, 6)
+    R.check('[desktop] 포인트 필터 옵션에 시화방조제', any('시화방조제' in o for o in page.locator('#rec-spot option').all_inner_texts()))
+    check_no_overflow(R, page, 'desktop 기록 목록')
 
-    # 15) 기록 수정: 가장 최근(세 번째) 기록의 메모/체장 수정
-    edit_card = page.locator('#view-records .record-card', has_text=memo_c).first
+    # 수정 → 삭제
+    edit_card = page.locator('#view-records .record-card', has_text='QA 데스크톱 세 번째 기록').first
     edit_card.locator('[data-action="edit"]').click()
     page.wait_for_selector('#catch-form', timeout=8000)
-    R.check(f'[{label}] 수정 폼 열림("기록 수정") + 프리필',
-            '기록 수정' in page.inner_text('#view-add .view-title') and float(page.input_value('#f-length')) == float(len_c),
-            f"{page.inner_text('#view-add .view-title')} / {page.input_value('#f-length')}")
-    R.check(f'[{label}] 수정 폼 어종/포인트 프리필', species_name in page.inner_text('#selected-species') and page.input_value('#f-spot') == spot)
-    page.fill('#f-length', str(len_edit))
+    R.check('[desktop] 수정 폼 프리필(기록 수정·광어·41cm)', '기록 수정' in page.inner_text('#view-add .view-title') and '광어' in page.inner_text('#selected-species')
+            and float(page.input_value('#f-length')) == 41.0)
+    page.fill('#f-length', '46.5')
     page.fill('#f-memo', 'QA 수정 완료 메모')
     page.click('#catch-submit')
     page.wait_for_selector('#view-records .record-card', timeout=8000)
-    ok_edit = wait_until(lambda: 'QA 수정 완료 메모' in page.inner_text('#records-list'), 6)
-    R.check(f'[{label}] 수정 저장 → 기록 목록 반영', ok_edit and f'{len_edit:.1f}cm' in page.inner_text('#records-list'), page.inner_text('#records-list')[:200])
-    R.check(f'[{label}] 수정 토스트 표시', wait_until(lambda: '수정했습니다' in ' '.join(page.locator('.toast').all_inner_texts()), 3))
-
-    # 16) 기록 삭제: 방금 수정한(원래 세 번째) 기록 → 확인 모달 취소 → 다시 삭제
-    target = page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').first
-    target.locator('[data-action="delete"]').click()
+    R.check('[desktop] 수정 저장 → 기록 목록 46.5cm + 메모 반영', wait_until(lambda: 'QA 수정 완료 메모' in page.inner_text('#records-list') and '46.5cm' in page.inner_text('#records-list'), 6))
+    page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').first.locator('[data-action="delete"]').click()
     page.wait_for_selector('#modal-root .confirm-card', timeout=5000)
-    R.check(f'[{label}] 삭제 확인 모달', '기록을 삭제할까요' in page.inner_text('#modal-root .confirm-card'))
     page.click('#modal-root [data-cf="cancel"]')
-    R.check(f'[{label}] 삭제 취소 → 기록 유지', page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').count() == 1)
+    R.check('[desktop] 삭제 취소 → 기록 유지', page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').count() == 1)
     page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').first.locator('[data-action="delete"]').click()
     page.wait_for_selector('#modal-root .confirm-card', timeout=5000)
     page.click('#modal-root [data-cf="ok"]')
-    R.check(f'[{label}] 삭제 확인 → 카드 제거 + 토스트',
-            wait_until(lambda: page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').count() == 0, 6)
-            and wait_until(lambda: '삭제했습니다' in ' '.join(page.locator('.toast').all_inner_texts()), 4))
+    R.check('[desktop] 삭제 확인 → 카드 제거(2건 남음)', wait_until(lambda: page.locator('#view-records .record-card').count() == 2
+                                                        and page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').count() == 0, 6))
 
-    # 17) 통계: 이 흐름에서 남긴 2건(첫 기록 + 두 번째 기록) 반영 확인
-    click_nav(page, 'stats', mobile)
-    page.wait_for_selector('#view-stats .stat-cards', timeout=8000)
-    R.check(f'[{label}] 통계 탭 렌더', page.is_visible('#view-stats .stat-cards'))
-    st_text = page.inner_text('#view-stats')
-    st_data = page.evaluate("() => fetch('/api/stats').then(r => r.json())")
-    R.check(f'[{label}] 통계 요약 일치(API↔화면)',
-            st_data['summary']['total_catches'] >= 2 and str(st_data['summary']['total_catches']) in st_text, str(st_data['summary']))
-    R.check(f'[{label}] 통계 상단 바다/민물 수집 카드', page.locator('#view-stats .stat-card.sea').count() == 1 and page.locator('#view-stats .stat-card.fresh').count() == 1)
-    R.check(f'[{label}] 월별 차트 12칸', page.locator('#view-stats .month-chart .m-col').count() == 12)
-    cur_cnt = page.locator('#view-stats .month-chart .m-col.is-current .m-count').inner_text().strip()
-    min_cur = 1 if not mobile else 2
-    R.check(f'[{label}] 이번 달 막대 = 이번 달 조과 수', int(cur_cnt) == sum(m['count'] for m in st_data['monthly'] if m['ym'] == st_data['monthly'][-1]['ym']) and int(cur_cnt) >= min_cur, cur_cnt)
-    R.check(f'[{label}] PB TOP 5에 {species_name} {len_b:.1f}cm 표시',
-            species_name in page.inner_text('#view-stats .top-list') and f'{len_b:.1f}' in page.inner_text('#view-stats .top-list'),
-            page.inner_text('#view-stats .top-list')[:160])
-    R.check(f'[{label}] 자주 잡은 포인트에 "{spot}"', spot in page.inner_text('#view-stats .panel-grid'))
-    R.check(f'[{label}] 자주 쓴 미끼에 "생새우"', '생새우' in page.inner_text('#view-stats .panel-grid'))
-    # 삭제한 기록이 통계에서도 빠졌는지 (이번 흐름에서 만든 메모가 통계 수치와 불일치하지 않는지)
-    R.check(f'[{label}] 통계 총 마릿수 = API 총계', str(st_data['summary']['total_catches']) in page.inner_text('#view-stats .stat-row'))
-    check_no_overflow(R, page, f'{label} 통계')
-    if shots:
-        wait_until(lambda: page.locator('.toast').count() == 0, 6)
-        page.screenshot(path=str(EXTRAS / ('mobile-stats.png' if mobile else 'desktop-stats.png')), full_page=True)
+    # 8) 랭킹 탭
+    click_nav(page, 'rankings', False)
+    page.wait_for_selector('#view-rankings .rank-tab', timeout=8000)
+    R.check('[desktop] 랭킹 3보드 탭(수집왕·대물왕·조과왕)', [norm(t) for t in page.locator('#view-rankings .rank-tab').all_inner_texts()] == ['수집왕', '대물왕', '조과왕'])
+    R.check('[desktop] 수집왕 포디엄 3장 로드', wait_until(lambda: page.locator('#rank-board .podium-card').count() == 3, 8))
+    podium = page.locator('#rank-board .podium-card')
+    R.check('[desktop] 수집왕 포디엄 01/02/03 = 남해도사(6종)·제주바다(5종)·민물고수(4종)',
+            [norm(podium.nth(i).locator('.podium-place').inner_text()) for i in range(3)] == ['01', '02', '03']
+            and [norm(podium.nth(i).locator('.podium-name').inner_text()) for i in range(3)] == ['남해도사', '제주바다', '민물고수']
+            and [compact(podium.nth(i).locator('.podium-value').inner_text()) for i in range(3)] == ['6종', '5종', '4종'],
+            [compact(podium.nth(i).inner_text()) for i in range(3)])
+    R.check('[desktop] 포디엄 골드/실버/브론즈 카드 클래스', 'gold' in podium.nth(0).get_attribute('class') and 'silver' in podium.nth(1).get_attribute('class') and 'bronze' in podium.nth(2).get_attribute('class'))
+    rows = page.locator('#rank-board .rank-row')
+    R.check('[desktop] 4위 리스트 로우: 내 계정(강태공) 하이라이트 is-me + 2종',
+            rows.count() >= 1 and 'is-me' in rows.first.get_attribute('class') and '강태공' in rows.first.inner_text()
+            and norm(rows.first.locator('.rank-row-no').inner_text()) == '4' and '2종' in compact(rows.first.inner_text()),
+            rows.first.inner_text() if rows.count() else 'no rows')
+    me_card = page.locator('#rank-me .rank-me')
+    R.check('[desktop] 내 순위 카드: 4위 · 2종 · 상위 100% · 참가 4명', '4' in norm(me_card.locator('.rm-rank-num').inner_text())
+            and '2종' in norm(me_card.locator('.rm-title').inner_text()) and '상위 100%' in norm(me_card.inner_text()) and '참가 4명' in norm(me_card.inner_text()),
+            norm(me_card.inner_text()))
+    R.check('[desktop] 랭킹 캡션', '잡은 어종 수' in norm(page.inner_text('#rank-caption')))
 
-    # 18) 도감 탭 최종 상태 스크린샷 (도감 바다 탭)
-    click_nav(page, 'dex', mobile)
-    wait_dex(page, 90)
-    page.click('#view-dex .water-btn[data-water="sea"]')
-    time.sleep(0.2)
-    if page.locator('#view-dex .species-card', has_text=species_name).count():
-        card = page.inner_text('#view-dex .species-card:has-text("%s")' % species_name)
-        R.check(f'[{label}] 도감 카드 최종: PB {len_b:.1f}cm · 2마리', f'PB {len_b:.1f}cm' in card and '2마리' in card, card)
+    # 수역 필터 (바다) → 민물고수 제외 3명, 내 계정이 3위 포디엄(MY RECORD)
+    page.click('#rank-water .chip[data-water="sea"]')
+    R.check('[desktop] 수집왕 바다 필터 → 민물고수 제외, 3명 포디엄(3위 내 계정 강태공 2종)',
+            wait_until(lambda: page.locator('#rank-board .podium-card').count() == 3
+                       and norm(page.locator('#rank-board .podium-card.silver .podium-name').inner_text()) == '제주바다'
+                       and norm(page.locator('#rank-board .podium-card.bronze .podium-name').inner_text()) == '강태공'
+                       and 'is-me' in page.locator('#rank-board .podium-card.bronze').get_attribute('class')
+                       and 'MY RECORD' in page.locator('#rank-board .podium-card.bronze').inner_text()
+                       and '민물고수' not in page.inner_text('#rank-board'), 8)
+            and page.locator('#rank-board .rank-row').count() == 0, compact(page.inner_text('#rank-board'))[:220])
+    page.click('#rank-water .chip[data-water="all"]')
+    wait_until(lambda: page.locator('#rank-board .rank-row').count() >= 1
+               and norm(page.locator('#rank-board .podium-card.bronze .podium-name').inner_text()) == '민물고수'
+               and 'is-me' in page.locator('#rank-board .rank-row').first.get_attribute('class'), 8)
+
+    # 대물왕 + 어종별 선택
+    page.click('#view-rankings .rank-tab[data-rank-type="bigfish"]')
+    R.check('[desktop] 대물왕: 어종 선택 드롭다운 표시 · 기간 필터 숨김', wait_until(lambda: page.is_visible('#rank-species'), 5)
+            and not page.is_visible('#rank-period'))
+    ok_bf = wait_until(lambda: page.locator('#rank-board .podium-card').count() == 3
+                       and norm(page.locator('#rank-board .podium-card.gold .podium-name').inner_text()) == '남해도사'
+                       and '72.0' in norm(page.locator('#rank-board .podium-card.gold .podium-value').inner_text()), 8)
+    R.check('[desktop] 대물왕 전체: 1위 남해도사 72.0cm(농어) / 2위 제주바다 52.0cm / 3위 민물고수 48.0cm',
+            ok_bf and '농어' in page.locator('#rank-board .podium-card.gold').inner_text(),
+            norm(page.inner_text('#rank-board'))[:220])
+    R.check('[desktop] 대물왕 4위 내 계정(강태공 45.5cm · 광어) 하이라이트',
+            page.locator('#rank-board .rank-row.is-me').count() == 1 and '45.5cm' in norm(page.locator('#rank-board .rank-row.is-me').inner_text())
+            and '광어' in page.locator('#rank-board .rank-row.is-me').inner_text(), norm(page.inner_text('#rank-board'))[-160:])
+    R.check('[desktop] 대물왕 포디엄 일러스트 렌더(사진 없으면 컬러 일러스트)',
+            page.locator('#rank-board .podium-art svg.sil').count() + page.locator('#rank-board .podium-art img').count() == 3)
+    check_no_overflow(R, page, 'desktop 랭킹(대물왕 전체)')
+    R.check('[desktop] 대물왕 드롭다운 옵션: 전체 최고 체장 + 바다/민물 그룹 + 광어·감성돔·우럭·참돔·배스',
+            page.locator('#rank-species option').count() >= 136
+            and all(any(o.strip() == n for o in page.locator('#rank-species option').all_inner_texts()) for n in ['광어', '감성돔', '우럭', '참돔', '배스']))
     page.evaluate('() => window.scrollTo(0, 0)')
-    wait_until(lambda: page.locator('.toast').count() == 0, 6)
+    wait_until(lambda: page.locator('.toast').count() == 0, 4)
     time.sleep(0.2)
-    if shots:
-        if mobile:
-            page.screenshot(path=str(SHOTS / 'mobile-dex-sea.png'))
-            page.screenshot(path=str(EXTRAS / 'mobile-dex-sea-full.png'), full_page=True)
-        else:
-            page.screenshot(path=str(SHOTS / 'desktop-dex-sea.png'))
-            page.screenshot(path=str(EXTRAS / 'desktop-dex-sea-full.png'), full_page=True)
-    check_no_overflow(R, page, f'{label} 도감 최종')
+    page.screenshot(path=str(SHOTS / 'desktop-rankings.png'))
+    page.screenshot(path=str(EXTRAS / 'desktop-rankings-full.png'), full_page=True)
 
-    # 19) 로그아웃 → 세션 해제 확인 → 재로그인
-    page.click('#logout-btn')
-    page.wait_for_selector('#login-view:not([hidden])', timeout=5000)
-    R.check(f'[{label}] 로그아웃 → 로그인 화면', page.is_visible('#login-view') and not page.is_visible('#app-shell'))
-    me = page.evaluate("() => fetch('/api/auth/me').then(r => r.json())")
-    R.check(f'[{label}] 로그아웃 후 /api/auth/me → 미인증', me.get('authenticated') is False, str(me))
-    status_species = page.request.get(base + '/api/species').status
-    R.check(f'[{label}] 로그아웃 후 보호 API → 401', status_species == 401, str(status_species))
-    login(page, base)
-    page.wait_for_selector('#app-shell:not([hidden])', timeout=8000)
+    # 어종별 대물: 광어 선택
+    page.select_option('#rank-species', label='광어')
+    ok_gw = wait_until(lambda: '광어 개인 최고 체장(PB) 순' in norm(page.inner_text('#rank-caption'))
+                       and norm(page.locator('#rank-board .podium-card.gold .podium-name').inner_text()) == '남해도사', 8)
+    R.check('[desktop] 어종별 대물(광어): 1위 남해도사 58.0 · 2위 제주바다 52.0 · 3위 내 계정 강태공 45.5(MY RECORD)',
+            ok_gw and '58.0' in norm(page.locator('#rank-board .podium-card.gold').inner_text())
+            and '52.0' in norm(page.locator('#rank-board .podium-card.silver').inner_text())
+            and 'is-me' in page.locator('#rank-board .podium-card.bronze').get_attribute('class')
+            and 'MY RECORD' in page.locator('#rank-board .podium-card.bronze').inner_text()
+            and page.locator('#rank-board .rank-row').count() == 0,
+            norm(page.inner_text('#rank-board'))[:240])
+    R.check('[desktop] 광어 대물 3위 포디엄에 내 순위 카드 TOP 3 배지', 'TOP 3' in page.inner_text('#rank-me'))
+    check_no_overflow(R, page, 'desktop 랭킹(광어 대물)')
+    page.select_option('#rank-species', label='전체 최고 체장')
+    wait_until(lambda: norm(page.locator('#rank-board .podium-card.gold .podium-name').inner_text()) == '남해도사'
+               and '72.0' in norm(page.locator('#rank-board .podium-card.gold .podium-value').inner_text()), 8)
+    page.click('#view-rankings .rank-tab[data-rank-type="collection"]')
+    wait_until(lambda: not page.is_visible('#rank-species') and norm(page.locator('#rank-board .podium-card.gold .podium-name').inner_text()) == '남해도사'
+               and '6' in norm(page.locator('#rank-board .podium-card.gold .podium-value').inner_text()), 8)
+
+    # 조과왕 + 기간 필터
+    page.click('#view-rankings .rank-tab[data-rank-type="count"]')
+    R.check('[desktop] 조과왕: 기간 필터 표시 · 어종 드롭다운 숨김', wait_until(lambda: page.is_visible('#rank-period'), 5) and not page.is_visible('#rank-species'))
+    ok_cnt = wait_until(lambda: page.locator('#rank-board .podium-card').count() == 3
+                        and '6' in norm(page.locator('#rank-board .podium-card.gold .podium-value').inner_text())
+                        and '마리' in norm(page.locator('#rank-board .podium-card.gold .podium-value').inner_text()), 8)
+    R.check('[desktop] 조과왕 전체: 남해도사 6 · 제주바다 5 · 민물고수 4 · 4위 강태공 2마리',
+            ok_cnt and '강태공' in page.locator('#rank-board .rank-row.is-me').inner_text() and '2마리' in norm(page.locator('#rank-board .rank-row.is-me').inner_text())
+            and '누적 마릿수' in norm(page.inner_text('#rank-caption')), norm(page.inner_text('#rank-board'))[:200])
+    page.click('#rank-period .chip[data-period="month"]')
+    R.check('[desktop] 조과왕 이번 달 필터 → 캡션 "이번 달" + 순위 유지', wait_until(lambda: '이번 달 마릿수 순' in norm(page.inner_text('#rank-caption')), 6)
+            and '6' in norm(page.locator('#rank-board .podium-card.gold .podium-value').inner_text()), norm(page.inner_text('#rank-caption')))
+    page.click('#rank-period .chip[data-period="year"]')
+    R.check('[desktop] 조과왕 올해 필터 → 캡션 "올해"', wait_until(lambda: '올해 마릿수 순' in norm(page.inner_text('#rank-caption')), 6))
+    page.click('#rank-water .chip[data-water="fresh"]')
+    R.check('[desktop] 조과왕 민물+올해 → 1위 민물고수(4마리), 내 카드 "아직 기록이 없어요"',
+            wait_until(lambda: page.locator('#rank-board .podium-card').count() == 1
+                       and '민물고수' in norm(page.locator('#rank-board .podium-card.gold .podium-name').inner_text())
+                       and '아직 기록이 없어요' in norm(page.inner_text('#rank-me')), 8), norm(page.inner_text('#rank-me')))
+    page.click('#rank-water .chip[data-water="all"]')
+    page.click('#rank-period .chip[data-period="all"]')
+    page.click('#view-rankings .rank-tab[data-rank-type="collection"]')
+    wait_until(lambda: page.locator('#rank-board .podium-card').count() == 3 and '민물고수' in norm(page.locator('#rank-board .podium-card.bronze .podium-name').inner_text()), 8)
+
+    # 9) 통계
+    click_nav(page, 'stats', False)
+    page.wait_for_selector('#view-stats .stat-cards', timeout=8000)
+    st_data = page.evaluate("() => fetch('/api/stats').then(r => r.json())")
+    st_text = page.inner_text('#view-stats')
+    R.check('[desktop] 통계 탭: 총 2건 · PB TOP에 광어 45.5cm · 쥐노래미', st_data['summary']['total_catches'] == 2
+            and '2' in page.inner_text('#view-stats .stat-row') and '광어' in page.inner_text('#view-stats .top-list') and '45.5' in page.inner_text('#view-stats .top-list')
+            and '쥐노래미' in page.inner_text('#view-stats .top-list'))
+    R.check('[desktop] 통계 월별 차트 12칸 · 포인트/미끼 요약', page.locator('#view-stats .month-chart .m-col').count() == 12
+            and '시화방조제' in page.inner_text('#view-stats .panel-grid') and '생새우' in page.inner_text('#view-stats .panel-grid'))
+    check_no_overflow(R, page, 'desktop 통계')
+    page.screenshot(path=str(EXTRAS / 'desktop-stats.png'), full_page=True)
+
+    # 10) 프로필 모달
+    page.click('#profile-btn')
+    page.wait_for_selector('.profile-modal', timeout=5000)
+    R.check('[desktop] 프로필 모달: 닉네임·아이디·가입일·요약(총 기록 2·등록 어종 2·수집왕 4위)',
+            norm(page.inner_text('#pf-name-title')) == '강태공' and '@qa_angler' in page.inner_text('.pf-user') and '가입' in page.inner_text('.pf-user')
+            and norm(page.inner_text('#pf-stat-catches')) == '2' and norm(page.inner_text('#pf-stat-species')) == '2'
+            and '4위' in norm(page.inner_text('#pf-stat-rank')), norm(page.inner_text('.profile-modal'))[:220])
+    R.check('[desktop] 랭킹 공개 토글 켜짐 상태', page.is_checked('#pf-ranking-toggle'))
+    check_no_overflow(R, page, 'desktop 프로필 모달')
+    page.screenshot(path=str(EXTRAS / 'desktop-profile-modal.png'))
+
+    # 닉네임 변경
+    page.fill('#pf-display-name', DESKTOP_USER['nickname2'])
+    page.click('#pf-name-submit')
+    R.check('[desktop] 닉네임 변경 → 헤더·모달 즉시 반영', wait_until(lambda: norm(page.inner_text('#profile-name')) == '강태공2'
+                                                    and norm(page.inner_text('#pf-name-title')) == '강태공2', 6))
+    me_now = page.evaluate("() => fetch('/api/auth/me').then(r => r.json())")
+    R.check('[desktop] 닉네임 변경 서버 반영', me_now['user']['display_name'] == '강태공2', str(me_now.get('user')))
+
+    # 랭킹 공개 OFF
+    page.click('#pf-ranking-toggle')
+    R.check('[desktop] 랭킹 공개 OFF → 서버 show_in_ranking=false', wait_until(
+        lambda: page.evaluate("() => fetch('/api/auth/me').then(r => r.json())")['user']['show_in_ranking'] is False, 6))
+    R.check('[desktop] 프로필 수집왕 표시 "비공개"', wait_until(lambda: norm(page.inner_text('#pf-stat-rank')) == '비공개', 4))
+    page.click('#pf-close')
+    click_nav(page, 'rankings', False)
+    R.check('[desktop] 비공개 상태 랭킹: 내 로우 숨김 + "랭킹 비공개 중" 카드',
+            wait_until(lambda: page.locator('#rank-board .rank-row.is-me').count() == 0 and '비공개' in norm(page.inner_text('#rank-me'))
+                       and '랭킹 비공개 중' in norm(page.inner_text('#rank-me')) and page.locator('#rank-board .podium-card').count() == 3, 8),
+            norm(page.inner_text('#rank-me')))
+    R.check('[desktop] 비공개 상태에서도 3위 포디엄 유지(내 기록만 빠짐)', '민물고수' in norm(page.locator('#rank-board .podium-card.bronze').inner_text()))
+    # 랭킹 화면의 "프로필 열기" → 다시 공개
+    page.click('#rank-me [data-open-profile]')
+    page.wait_for_selector('.profile-modal', timeout=5000)
+    R.check('[desktop] 프로필 모달 랭킹 토글 꺼짐 상태', not page.is_checked('#pf-ranking-toggle'))
+    page.click('#pf-ranking-toggle')
+    R.check('[desktop] 랭킹 공개 ON 복원 → 서버 true', wait_until(
+        lambda: page.evaluate("() => fetch('/api/auth/me').then(r => r.json())")['user']['show_in_ranking'] is True, 6))
+    page.click('#pf-close')
+    R.check('[desktop] 공개 복원 → 랭킹에 내 계정 4위(강태공2) 재등장',
+            wait_until(lambda: page.locator('#rank-board .rank-row.is-me').count() == 1
+                       and '강태공2' in page.locator('#rank-board .rank-row.is-me').inner_text(), 8),
+            norm(page.inner_text('#rank-board'))[-160:])
+
+    # 비밀번호 변경 (오답 → 오류, 정답 → 성공)
+    page.click('#profile-btn')
+    page.wait_for_selector('.profile-modal', timeout=5000)
+    page.fill('#pf-current-pw', 'wrongpw')
+    page.fill('#pf-new-pw', DESKTOP_USER['new_password'])
+    page.click('#pf-pw-submit')
+    page.wait_for_selector('#pf-pw-error:not([hidden])', timeout=6000)
+    R.check('[desktop] 비밀번호 변경: 현재 비밀번호 오류 인라인 표시', '현재 비밀번호가 올바르지 않습니다' in page.inner_text('#pf-pw-error'), page.inner_text('#pf-pw-error'))
+    page.fill('#pf-current-pw', DESKTOP_USER['password'])
+    page.click('#pf-pw-submit')
+    R.check('[desktop] 비밀번호 변경 성공 토스트 + 입력 비움', wait_until(lambda: '비밀번호를 변경했습니다' in ' '.join(page.locator('.toast').all_inner_texts()), 6)
+            and page.input_value('#pf-current-pw') == '' and page.input_value('#pf-new-pw') == '')
+    page.click('#pf-close')
+
+    # 프로필 모달에서 로그아웃 → 로그인 화면 → 옛 비밀번호 오류 → 새 비밀번호 재로그인
+    page.click('#profile-btn')
+    page.wait_for_selector('.profile-modal', timeout=5000)
+    page.click('#pf-logout')
+    page.wait_for_selector('#login-view:not([hidden])', timeout=6000)
+    R.check('[desktop] 프로필 로그아웃 → 로그인 화면 + /api/auth/me 미인증',
+            page.is_visible('#login-view') and not page.is_visible('#app-shell')
+            and page.evaluate("() => fetch('/api/auth/me').then(r => r.json())")['authenticated'] is False)
+    R.check('[desktop] 로그아웃 후 보호 API 401', page.request.get(base + '/api/species').status == 401)
+    page.fill('#login-username', DESKTOP_USER['username'])
+    page.fill('#login-password', DESKTOP_USER['password'])
+    page.click('#login-submit')
+    page.wait_for_selector('#login-error:not([hidden])', timeout=6000)
+    R.check('[desktop] 옛 비밀번호 로그인 → 오류 표시', '올바르지 않습니다' in page.inner_text('#login-error'))
+    page.fill('#login-password', DESKTOP_USER['new_password'])
+    page.click('#login-submit')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
-    R.check(f'[{label}] 재로그인 성공', page.is_visible('#app-shell') and page.is_visible('#view-dex'))
-    click_nav(page, 'records', mobile)
+    R.check('[desktop] 새 비밀번호 재로그인 성공 + 닉네임 유지(강태공2)', page.is_visible('#app-shell') and norm(page.inner_text('#profile-name')) == '강태공2')
+    wait_dex(page, 90)
+    click_nav(page, 'records', False)
     page.wait_for_selector('#view-records .record-card', timeout=8000)
-    R.check(f'[{label}] 재로그인 후 기록 유지', page.locator('#view-records .record-card').count() >= 2)
-    page.click('#logout-btn')
-    page.wait_for_selector('#login-view:not([hidden])', timeout=5000)
+    R.check('[desktop] 재로그인 후 기록 2건 유지', page.locator('#view-records .record-card').count() == 2)
+    click_nav(page, 'dex', False)
+    wait_dex(page, 90)
+    R.check('[desktop] 재로그인 후 도감: 쥐노래미·광어 등록 카드(PB 45.5cm) + 히어로 랭킹 요약(수집왕 4위)',
+            'PB 45.5cm' in page.inner_text('#view-dex .species-card.is-caught[data-slug="gwang-eo"]')
+            and wait_until(lambda: '수집왕 4위' in norm(page.inner_text('#dex-rank-link')), 6),
+            norm(page.inner_text('#dex-rank-link')))
+    page.evaluate('() => window.scrollTo(0, 0)')
+    wait_until(lambda: page.locator('.toast').count() == 0, 4)
+    time.sleep(0.25)
+    page.screenshot(path=str(SHOTS / 'desktop-dex-sea.png'))
+    page.screenshot(path=str(EXTRAS / 'desktop-dex-sea-full.png'), full_page=True)
+    check_no_overflow(R, page, 'desktop 도감 최종')
 
     # 콘솔 오류 / pageerror
-    real, expected = real_console_errors(store)
-    R.check(f'[{label}] 콘솔 오류 0건 (의도한 로그인 실패 401 네트워크 로그 {len(expected)}건 제외)', len(real) == 0, str(real[:3]))
-    R.check(f'[{label}] pageerror 0건', len(store['pageerrors']) == 0, str(store['pageerrors'][:3]))
+    real, matched = split_console_errors(store, [('/api/auth/login', '401', 2), ('/api/auth/password', '401', 1)])
+    R.check('[desktop] 콘솔 오류 0건 (의도한 로그인 401×2 · 비밀번호 401×1 제외)', len(real) == 0, str(real[:4]))
+    R.check('[desktop] pageerror 0건', len(store['pageerrors']) == 0, str(store['pageerrors'][:3]))
+    ctx.close()
 
+
+def run_custom_species_check(R, browser, base):
+    print('\n═══ 사용자 직접 추가 어종 + 일러스트 인증 카드 흐름 ═══')
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    login(page, base, DESKTOP_USER['username'], DESKTOP_USER['new_password'])
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    wait_dex(page, 90)
+    # 로그인 후 사용자 A 도감은 135종(기본) — 비밀어종X 없음
+    sp_info = page.evaluate("() => fetch('/api/species').then(r => r.json())")
+    R.check('[custom] 도감 어종 135종 (타 사용자 커스텀 비밀어종X 제외)', len(sp_info['items']) == 135 and all(x['name_ko'] != '비밀어종X' for x in sp_info['items']))
+
+    page.fill('#dex-search', '없는물고기zz')
+    page.wait_for_selector('#dex-empty:not([hidden])', timeout=5000)
+    page.click('#dex-empty [data-new-species]')
+    page.wait_for_selector('#modal-root #ns-form', timeout=5000)
+    R.check('[custom] 새 어종 모달 열림 + 체형 10종 + 컬러 일러스트 미리보기', page.locator('#ns-shapes .ns-shape').count() == 10
+            and 'linearGradient' in page.locator('#ns-preview svg.sil').first.evaluate('el => el.outerHTML'))
+    page.fill('#ns-name', 'QA보라돌돔')
+    page.fill('#ns-category', '아열대·손님고기')
+    page.fill('#ns-name-en', 'QA violet rockfish')
+    page.click('#ns-shapes .ns-shape[data-shape="rockfish"]')
+    page.click('#ns-submit')
+    page.wait_for_selector('#modal-root #ns-form', state='detached', timeout=8000)
+    card = page.locator('#view-dex .species-card', has_text='QA보라돌돔')
+    R.check('[custom] 도감에 새 어종 카드(직접 추가 · No. 136 · 난이도 점)', wait_until(lambda: card.count() == 1, 8)
+            and '직접 추가' in card.first.inner_text() and 'No. 136' in card.first.inner_text()
+            and card.first.locator('.sp-tier').count() == 1, card.first.inner_text() if card.count() else 'no card')
+    R.check('[custom] 새 어종 추가 후 요약 0 / 91종', '91' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
+    R.check('[custom] 검색어 초기화 + 커스텀 분류 칩', page.input_value('#dex-search') == '' and page.locator('#dex-categories .chip', has_text='아열대·손님고기').count() == 1)
+    check_no_overflow(R, page, 'custom 도감')
+
+    # 조과 등록 화면에서 새 어종 추가 → 즉시 자동 선택
+    click_nav(page, 'add', False)
+    page.wait_for_selector('#catch-form', timeout=8000)
+    page.click('#species-add-custom')
+    page.wait_for_selector('#modal-root #ns-form', timeout=5000)
+    page.fill('#ns-name', 'QA손님고기')
+    page.click('#ns-form [data-ns-water="fresh"]')
+    page.click('#ns-shapes .ns-shape[data-shape="bream"]')
+    R.check('[custom] 민물 + 돔형 미리보기', 'fresh' in page.get_attribute('#ns-preview', 'class') and 'sil-bream' in page.get_attribute('#ns-preview svg.sil', 'class'))
+    page.click('#ns-submit')
+    page.wait_for_selector('#modal-root #ns-form', state='detached', timeout=8000)
+    R.check('[custom] 저장 직후 등록 폼에 새 어종 자동 선택', wait_until(lambda: page.is_visible('#selected-species') and 'QA손님고기' in page.inner_text('#selected-species'), 6))
+    page.fill('#f-length', '22.5')
+    page.fill('#f-spot', '제주 서귀포')
+    page.fill('#f-bait', '생새우')
+    page.click('#catch-submit')
+    page.wait_for_selector('#modal-root .modal-card', timeout=10000)
+    R.check('[custom] 새 어종 첫 조과 모달(첫 포획 + 일러스트)', norm(page.inner_text('#modal-root .result-kicker')) == '첫 포획'
+            and 'QA손님고기' in page.inner_text('#modal-root .result-title') and page.locator('#modal-root .result-art svg.sil-bream').count() == 1)
+    page.click('#modal-root [data-result="dex"]')
+    page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
+    R.check('[custom] 도감에서 보기 → 민물 탭 자동 전환', wait_until(lambda: 'accent-fresh' in page.get_attribute('#view-dex', 'class'), 6))
+    fresh_card = page.locator('#view-dex .species-card', has_text='QA손님고기')
+    R.check('[custom] 민물 도감 등록 카드: No. 137 · PB 22.5cm · 1마리', wait_until(lambda: fresh_card.count() == 1, 8)
+            and 'No. 137' in fresh_card.first.inner_text() and 'PB 22.5cm' in fresh_card.first.inner_text()
+            and '1마리' in fresh_card.first.inner_text() and 'is-caught' in fresh_card.first.get_attribute('class'),
+            fresh_card.first.inner_text() if fresh_card.count() else 'no card')
+    check_no_overflow(R, page, 'custom 민물 도감')
+
+    # 사진 없는 기록 → 인증 카드(컬러 일러스트 fallback) PNG 저장 검증
+    click_nav(page, 'records', False)
+    page.wait_for_selector('#view-records .record-card', timeout=8000)
+    rc_card = page.locator('#view-records .record-card', has_text='QA손님고기').first
+    fname, info = download_via(page, '#view-records .record-card:has-text("QA손님고기") [data-action="share"]', TMP / 'illustration-share-card.png')
+    assert_share_card(R, 'custom 일러스트', fname, info)
+    R.check('[custom] 사진 없는 기록 카드에 일러스트 인증 카드 저장 버튼', rc_card.locator('[data-action="share"]').count() == 1)
+
+    # 중복 이름 → 409
+    click_nav(page, 'add', False)
+    page.wait_for_selector('#catch-form', timeout=8000)
+    page.click('#species-add-custom')
+    page.wait_for_selector('#modal-root #ns-form', timeout=5000)
+    page.fill('#ns-name', '광어')
+    page.click('#ns-submit')
+    page.wait_for_selector('#ns-error:not([hidden])', timeout=6000)
+    R.check('[custom] 중복 어종명 → 409 안내 + 모달 유지', '이미 도감에 있는 어종' in page.inner_text('#ns-error') and page.is_visible('#ns-form'))
+    page.click('#ns-cancel')
+    R.check('[custom] 취소 → 모달 닫힘', not page.is_visible('#ns-form'))
+
+    real, matched = split_console_errors(store, [('/api/species', '409', 1)])
+    R.check('[custom] 콘솔 오류 0건 (의도한 중복 409 네트워크 로그 1건 제외)', len(real) == 0, str(real[:3]))
+    R.check('[custom] pageerror 0건', len(store['pageerrors']) == 0, str(store['pageerrors'][:2]))
+    ctx.close()
+
+
+def run_mobile_flow(R, browser, base):
+    print('\n═══ mobile-390 흐름 시작 ═══')
+    mobile = True
+    ctx = browser.new_context(
+        viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+        locale='ko-KR', timezone_id='Asia/Seoul',
+        geolocation={'latitude': 37.5665, 'longitude': 126.9780}, permissions=['geolocation'],
+    )
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+
+    page.goto(base + '/', wait_until='networkidle')
+    page.wait_for_selector('#login-view:not([hidden])', timeout=8000)
+    R.check('[mobile-390] 로그인 화면 + 콘솔오류 0', page.is_visible('#login-view') and len(store['console']) == 0 and len(store['pageerrors']) == 0)
+    check_no_overflow(R, page, '390 로그인')
+    R.check('[mobile-390] 로그인 화면 9종 콜라주 + 탭', page.locator('#login-collage .cover-tile').count() == 9 and page.locator('.auth-tab').count() == 2)
+    page.screenshot(path=str(EXTRAS / 'mobile-login.png'))
+
+    # 모바일 회원가입 (탭 + 눈 아이콘)
+    page.click('#auth-tab-register')
+    page.fill('#reg-username', MOBILE_USER['username'])
+    page.fill('#reg-display-name', MOBILE_USER['nickname'])
+    page.fill('#reg-password', MOBILE_USER['password'])
+    page.click('.pw-eye[data-pw-toggle="reg-password"]')
+    R.check('[mobile-390] 비밀번호 보기 토글', page.get_attribute('#reg-password', 'type') == 'text')
+    page.click('#register-submit')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
+    R.check('[mobile-390] 회원가입 → 앱 + 헤더 아바타 모', norm(page.inner_text('#profile-avatar')) == '모' and norm(page.inner_text('#profile-name')) == '모바일낚시')
+    R.check('[mobile-390] 모바일: 하단 5탭 표시 / 상단 내비 숨김', page.is_visible('.bottom-nav') and not page.is_visible('.top-nav')
+            and [norm(t) for t in page.locator('.bottom-tab').all_inner_texts()] == ['도감', '등록', '기록', '랭킹', '통계'])
+    tabs_fit = page.evaluate("""() => {
+      const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+      return Array.from(document.querySelectorAll('.bottom-tab')).map(t => {
+        const r = t.getBoundingClientRect(); const s = t.querySelector('span');
+        return { left: r.left, right: r.right, navL: nav.left, navR: nav.right, clip: s.scrollWidth > s.clientWidth + 1 };
+      });
+    }""")
+    R.check('[mobile-390] 하단 5탭 균등 배치 · 글자 잘림 0건', all(t['left'] >= t['navL'] - 1 and t['right'] <= t['navR'] + 1 and not t['clip'] for t in tabs_fit), str(tabs_fit))
+    R.check('[mobile-390] 바다 90종 렌더', wait_dex(page, 90))
+    check_no_overflow(R, page, '390 도감 바다')
+    season_line = norm(page.inner_text('#dex-season-line'))
+    season_cards = page.locator('#view-dex .species-card[data-season="1"]').count()
+    R.check('[mobile-390] 시즌 요약 + 제철/금어기 배지', '12월' in season_line and f'{season_cards}종' in season_line and season_cards > 10
+            and page.locator('#view-dex .sp-tag.is-banned').count() >= 2 and page.locator('#view-dex .sp-tag.is-season').count() == season_cards)
+    page.click('#dex-categories .chip-season')
+    R.check('[mobile-390] 지금 제철 필터 동작', wait_until(lambda: page.locator('#view-dex .species-card').count() == season_cards, 5))
+    page.click('#dex-categories .chip-season')
+    wait_dex(page, 90)
+
+    # 어종 드로어 → 등록
+    page.locator('#view-dex .species-card', has_text='쥐노래미').first.click()
+    page.wait_for_selector('#species-drawer:not([hidden]) #drawer-add-btn', timeout=8000)
+    R.check('[mobile-390] 드로어: 제철·희귀도·지금 금어기 + 참고 고지', '희귀도·난이도' in page.inner_text('#species-drawer .facts') and '지금 금어기' in page.inner_text('#species-drawer .facts')
+            and '최신 고시' in page.inner_text('#species-drawer .legal-note'))
+    check_no_overflow(R, page, '390 어종 드로어')
+    page.click('#drawer-add-btn')
+    page.wait_for_selector('#catch-form', timeout=8000)
+    banner = page.inner_text('#legal-banner')
+    R.check('[mobile-390] 쥐노래미 금어기 경고 + 받침 조사 "쥐노래미는"', 'is-warn' in page.get_attribute('#legal-banner', 'class')
+            and '금어기' in banner and '쥐노래미는' in banner and '은(는)' not in banner, banner[:160])
+    # 사진 + EXIF (모바일)
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_exif.jpg'))
+    page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
+    page.wait_for_selector('#photo-status:not([hidden])', timeout=10000)
+    R.check('[mobile-390] EXIF 자동 입력(2026-12-20T06:45 · GPS)', page.input_value('#f-caught-at') == '2026-12-20T06:45'
+            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056')
+    page.fill('#f-length', '15')
+    page.fill('#f-bait', '갯지렁이')
+    page.fill('#f-spot', '영흥도 진두항')
+    page.fill('#f-memo', 'QA 모바일 첫 기록 (방생)')
+    page.click('.seg-btn[data-disp="released"]')
+    R.check('[mobile-390] 금지체장 미만 + 금어기 동시 경고 + 첫 포획 힌트', '금지체장 미만' in page.inner_text('#legal-banner') and '금어기' in page.inner_text('#legal-banner') and '첫 포획' in page.inner_text('#legal-banner'))
+    check_no_overflow(R, page, '390 조과 등록')
+    page.screenshot(path=str(EXTRAS / 'mobile-catch-form.png'), full_page=True)
+    page.click('#catch-submit')
+    page.wait_for_selector('#modal-root .modal-card', timeout=10000)
+    R.check('[mobile-390] 첫 포획 모달 + 인증 카드 저장 버튼', norm(page.inner_text('#modal-root .result-kicker')) == '첫 포획'
+            and '쥐노래미' in page.inner_text('#modal-root .result-title') and page.is_visible('#result-share-btn'))
+    fname, info = download_via(page, '#result-share-btn', TMP / 'mobile-share-card.png')
+    assert_share_card(R, 'mobile-390 결과 모달', fname, info)
+    page.screenshot(path=str(EXTRAS / 'mobile-result-modal.png'))
+    page.click('#modal-root [data-result="records"]')
+    page.wait_for_selector('#view-records .record-card', timeout=8000)
+    R.check('[mobile-390] 기록 카드: 쥐노래미·방생·인증 카드 저장 버튼', '쥐노래미' in page.inner_text('#records-list') and '방생' in page.inner_text('#records-list')
+            and page.locator('#view-records .record-card [data-action="share"]').count() == 1)
+    check_no_overflow(R, page, '390 기록 목록')
+
+    # 두 번째: 우럭 28.5 (받침 있는 이름 "우럭은")
+    click_nav(page, 'add', mobile)
+    page.wait_for_selector('#catch-form', timeout=8000)
+    page.fill('#species-search', '우럭')
+    page.wait_for_selector('#species-results .species-result', timeout=6000)
+    page.locator('#species-results .species-result', has_text='우럭').first.click()
+    R.check('[mobile-390] 우럭 선택 → 받침 조사 "우럭은 23cm 이하"', wait_until(lambda: '우럭은 23cm 이하' in page.inner_text('#legal-banner') and '우럭은(는)' not in page.inner_text('#legal-banner'), 5), page.inner_text('#legal-banner')[:160])
+    page.fill('#f-length', '28.5')
+    page.fill('#f-bait', '갯지렁이')
+    page.fill('#f-spot', '영흥도 진두항')
+    page.fill('#f-memo', 'QA 모바일 두 번째 기록')
+    page.click('#catch-submit')
+    page.wait_for_selector('#modal-root .modal-card', timeout=10000)
+    R.check('[mobile-390] 우럭 첫 포획 모달(28.5cm)', '우럭 28.5cm' in page.inner_text('#modal-root .result-title'), page.inner_text('#modal-root .result-title'))
+    page.click('#modal-root [data-result="dex"]')
+    page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
+    wait_dex(page, 90)
+    R.check('[mobile-390] 도감 우럭 카드 PB 28.5cm · 1마리', wait_until(lambda: 'PB 28.5cm' in page.inner_text('#view-dex .species-card.is-caught[data-slug="u-reok"]'), 6))
+    R.check('[mobile-390] 히어로 수집률 2/90 + 랭킹 링크 수집왕 5위', '2' in page.inner_text('#dex-summary-num')
+            and wait_until(lambda: '수집왕 5위' in norm(page.inner_text('#dex-rank-link')), 6), norm(page.inner_text('#dex-rank-link')))
+
+    # 랭킹 탭 (모바일)
+    click_nav(page, 'rankings', mobile)
+    page.wait_for_selector('#view-rankings .rank-tab', timeout=8000)
+    R.check('[mobile-390] 랭킹 수집왕 포디엄 3장 로드', wait_until(lambda: page.locator('#rank-board .podium-card').count() == 3, 8))
+    check_no_overflow(R, page, '390 랭킹 수집왕')
+    podium_boxes = page.evaluate("""() => Array.from(document.querySelectorAll('#rank-board .podium-card')).map(c => {
+      const r = c.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width };
+    })""")
+    R.check('[mobile-390] 포디엄 3카드가 화면(390) 안에 균등 배치', all(b['l'] >= 0 and b['r'] <= 390 and b['w'] >= 80 for b in podium_boxes), str(podium_boxes))
+    R.check('[mobile-390] 포디엄: 남해도사·제주바다·민물고수 / 리스트에 내 계정(모바일낚시) 하이라이트',
+            [norm(page.locator('#rank-board .podium-card').nth(i).locator('.podium-name').inner_text()) for i in range(3)] == ['남해도사', '제주바다', '민물고수']
+            and '모바일낚시' in page.locator('#rank-board .rank-row.is-me').inner_text()
+            and 'is-me' in page.locator('#rank-board .rank-row.is-me').get_attribute('class'),
+            norm(page.inner_text('#rank-board'))[-200:])
+    R.check('[mobile-390] 내 순위 카드 5위 · 2종 · 상위 100% (참가 5명)',
+            '5' in norm(page.locator('#rank-me .rm-rank-num').inner_text()) and '2종' in compact(page.locator('#rank-me .rm-title').inner_text())
+            and '참가 5명' in norm(page.inner_text('#rank-me')) and '상위 100%' in norm(page.inner_text('#rank-me')), norm(page.inner_text('#rank-me')))
+    page.evaluate('() => window.scrollTo(0, 0)')
+    wait_until(lambda: page.locator('.toast').count() == 0, 4)
+    time.sleep(0.25)
+    page.screenshot(path=str(SHOTS / 'mobile-rankings.png'))
+    page.screenshot(path=str(EXTRAS / 'mobile-rankings-full.png'), full_page=True)
+
+    # 모바일 대물왕/조과왕
+    page.click('#view-rankings .rank-tab[data-rank-type="bigfish"]')
+    R.check('[mobile-390] 대물왕 드롭다운 표시 + 포디엄(남해도사 72.0cm)',
+            wait_until(lambda: page.is_visible('#rank-species') and page.locator('#rank-board .podium-card').count() == 3
+                       and '72.0' in norm(page.locator('#rank-board .podium-card.gold .podium-value').inner_text()), 8))
+    check_no_overflow(R, page, '390 랭킹 대물왕')
+    page.select_option('#rank-species', label='우럭')
+    R.check('[mobile-390] 우럭 대물 랭킹 → 1위 남해도사 34.0 / 2위 제주바다 30.0 / 3위 모바일낚시 28.5(내 포디엄)',
+            wait_until(lambda: '우럭 개인 최고 체장(PB) 순' in norm(page.inner_text('#rank-caption'))
+                       and norm(page.locator('#rank-board .podium-card.gold .podium-name').inner_text()) == '남해도사'
+                       and 'is-me' in page.locator('#rank-board .podium-card.bronze').get_attribute('class')
+                       and '28.5' in norm(page.locator('#rank-board .podium-card.bronze').inner_text()), 8),
+            norm(page.inner_text('#rank-board'))[:200])
+    page.select_option('#rank-species', label='전체 최고 체장')
+    page.click('#view-rankings .rank-tab[data-rank-type="count"]')
+    R.check('[mobile-390] 조과왕: 기간 필터 + 1위 남해도사 6마리',
+            wait_until(lambda: not page.is_visible('#rank-species') and page.is_visible('#rank-period')
+                       and '6' in norm(page.locator('#rank-board .podium-card.gold .podium-value').inner_text()), 8))
+    page.click('#rank-period .chip[data-period="month"]')
+    R.check('[mobile-390] 조과왕 이번 달 필터 동작', wait_until(lambda: '이번 달 마릿수 순' in norm(page.inner_text('#rank-caption')), 6))
+    check_no_overflow(R, page, '390 랭킹 조과왕')
+    page.click('#view-rankings .rank-tab[data-rank-type="collection"]')
+    wait_until(lambda: not page.is_visible('#rank-period') and page.locator('#rank-board .podium-card').count() == 3, 8)
+
+    # 통계
+    click_nav(page, 'stats', mobile)
+    page.wait_for_selector('#view-stats .stat-cards', timeout=8000)
+    R.check('[mobile-390] 통계: 총 2마리 · PB TOP에 우럭 28.5 / 쥐노래미',
+            '2' in page.inner_text('#view-stats .stat-row') and '우럭' in page.inner_text('#view-stats .top-list') and '28.5' in page.inner_text('#view-stats .top-list'))
+    check_no_overflow(R, page, '390 통계')
+
+    # 프로필 모달 (모바일)
+    page.click('#profile-btn')
+    page.wait_for_selector('.profile-modal', timeout=5000)
+    R.check('[mobile-390] 프로필 모달: 모바일낚시 · @qa_mobile · 총 기록 2 · 등록 어종 2 · 랭킹 토글 켜짐',
+            norm(page.inner_text('#pf-name-title')) == '모바일낚시' and '@qa_mobile' in page.inner_text('.pf-user')
+            and norm(page.inner_text('#pf-stat-catches')) == '2' and norm(page.inner_text('#pf-stat-species')) == '2'
+            and page.is_checked('#pf-ranking-toggle'))
+    check_no_overflow(R, page, '390 프로필 모달')
+    modal_fit = page.evaluate("""() => { const m = document.querySelector('.profile-modal'); return { sw: m.scrollWidth, cw: m.clientWidth }; }""")
+    R.check('[mobile-390] 프로필 모달 내부 가로 넘침 없음', modal_fit['sw'] <= modal_fit['cw'] + 1, str(modal_fit))
+    page.screenshot(path=str(EXTRAS / 'mobile-profile-modal.png'))
+    page.fill('#pf-display-name', MOBILE_USER['nickname2'])
+    page.click('#pf-name-submit')
+    R.check('[mobile-390] 닉네임 변경 → 모바일낚시2', wait_until(lambda: norm(page.inner_text('#pf-name-title')) == '모바일낚시2', 6))
+    page.click('#pf-ranking-toggle')
+    R.check('[mobile-390] 랭킹 공개 OFF → 서버 반영', wait_until(
+        lambda: page.evaluate("() => fetch('/api/auth/me').then(r => r.json())")['user']['show_in_ranking'] is False, 6))
+    page.click('#pf-ranking-toggle')
+    R.check('[mobile-390] 랭킹 공개 ON 복원', wait_until(
+        lambda: page.evaluate("() => fetch('/api/auth/me').then(r => r.json())")['user']['show_in_ranking'] is True, 6))
+    page.click('#pf-close')
+
+    # 로그아웃 → 재로그인
+    page.click('#profile-btn')
+    page.wait_for_selector('.profile-modal', timeout=5000)
+    page.click('#pf-logout')
+    page.wait_for_selector('#login-view:not([hidden])', timeout=6000)
+    R.check('[mobile-390] 로그아웃 → 로그인 화면', page.is_visible('#login-view') and not page.is_visible('#app-shell'))
+    page.fill('#login-username', MOBILE_USER['username'])
+    page.fill('#login-password', MOBILE_USER['password'])
+    page.click('#login-submit')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
+    wait_dex(page, 90)
+    R.check('[mobile-390] 재로그인 성공 + 닉네임 모바일낚시2 유지', page.is_visible('#app-shell') and norm(page.inner_text('#profile-name')) == '모바일낚시2')
+    click_nav(page, 'records', mobile)
+    page.wait_for_selector('#view-records .record-card', timeout=8000)
+    R.check('[mobile-390] 재로그인 후 기록 2건 유지', page.locator('#view-records .record-card').count() == 2)
+
+    # 최종 도감 스크린샷 (모바일 390 — 5탭 + 제철/금어기 배지 + 랭킹 요약)
+    click_nav(page, 'dex', mobile)
+    wait_dex(page, 90)
+    R.check('[mobile-390] 최종 도감: 수집률 2/90 · 등록 카드 하이라이트 · 히어로 랭킹 요약',
+            '2' in page.inner_text('#dex-summary-num') and page.locator('#view-dex .species-card.is-caught').count() == 2
+            and wait_until(lambda: '수집왕 5위' in norm(page.inner_text('#dex-rank-link')), 6),
+            f"{page.inner_text('#dex-summary-num')} / {norm(page.inner_text('#dex-rank-link'))}")
+    page.evaluate('() => window.scrollTo(0, 0)')
+    wait_until(lambda: page.locator('.toast').count() == 0, 4)
+    time.sleep(0.25)
+    page.screenshot(path=str(SHOTS / 'mobile-dex-sea.png'))
+    page.screenshot(path=str(EXTRAS / 'mobile-dex-sea-full.png'), full_page=True)
+    check_no_overflow(R, page, '390 도감 최종')
+
+    real, matched = split_console_errors(store, [])
+    R.check('[mobile-390] 콘솔 오류 0건', len(real) == 0, str(real[:3]))
+    R.check('[mobile-390] pageerror 0건', len(store['pageerrors']) == 0, str(store['pageerrors'][:2]))
     ctx.close()
 
 
@@ -563,157 +1004,80 @@ def run_narrow_check(R, browser, base):
     page.goto(base + '/', wait_until='networkidle')
     page.wait_for_selector('#login-view:not([hidden])', timeout=8000)
     check_no_overflow(R, page, '360 로그인')
-    page.fill('#login-password', PASSWORD)
+    page.click('#auth-tab-register')
+    R.check('[360] 회원가입 탭 폼 넘침 없음', page.is_visible('#register-form'))
+    page.click('#auth-tab-login')
+    page.fill('#login-username', MOBILE_USER['username'])
+    page.fill('#login-password', MOBILE_USER['password'])
     page.click('#login-submit')
-    page.wait_for_selector('#app-shell:not([hidden])', timeout=8000)
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
     wait_dex(page, 90)
     check_no_overflow(R, page, '360 도감 바다')
+    tabs_fit = page.evaluate("""() => {
+      const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+      return Array.from(document.querySelectorAll('.bottom-tab')).map(t => {
+        const r = t.getBoundingClientRect(); const s = t.querySelector('span');
+        return { l: r.left, r: r.right, navL: nav.left, navR: nav.right, clip: s.scrollWidth > s.clientWidth + 1 };
+      });
+    }""")
+    R.check('[360] 하단 5탭 화면 안 · 글자 잘림 없음', all(t['l'] >= t['navL'] - 1 and t['r'] <= t['navR'] + 1 and not t['clip'] for t in tabs_fit), str(tabs_fit))
+    page.click('#dex-categories .chip-season')
+    time.sleep(0.2)
+    R.check('[360] 지금 제철 필터 + 배지', page.locator('#view-dex .species-card').count() > 10 and page.locator('#view-dex .species-card[data-season="0"]').count() == 0)
+    check_no_overflow(R, page, '360 도감 제철')
+    page.click('#dex-categories .chip-season')
+    wait_dex(page, 90)
     page.click('#view-dex .water-btn[data-water="fresh"]')
-    wait_dex(page, 45)
+    R.check('[360] 민물 45종', wait_dex(page, 45))
     check_no_overflow(R, page, '360 도감 민물')
     page.click('#view-dex .water-btn[data-water="sea"]')
     wait_dex(page, 90)
-    page.locator('#view-dex .species-card').first.click()
-    page.wait_for_selector('#species-drawer:not([hidden]) #drawer-add-btn', timeout=8000)
-    check_no_overflow(R, page, '360 어종 드로어')
-    page.click('#drawer-close-btn')
-    click_nav(page, 'add', True)
-    page.wait_for_selector('#catch-form', timeout=8000)
-    check_no_overflow(R, page, '360 조과 등록')
-    R.check('[360] 수역 라벨 "바다 / 민물"', '바다 / 민물' in page.inner_text('#catch-form'))
-    page.fill('#species-search', '우럭')
-    page.wait_for_selector('#species-results .species-result', timeout=6000)
-    page.locator('#species-results .species-result', has_text='우럭').first.click()
-    ok_ureok = wait_until(lambda: '우럭은' in page.inner_text('#legal-banner'), 5)
-    nb = page.inner_text('#legal-banner')
-    R.check('[360] 받침 어종 조사 "우럭은 23cm 이하" 표시', ok_ureok and '우럭은 23cm 이하' in nb and '우럭은(는)' not in nb, nb[:160])
-    check_no_overflow(R, page, '360 조과 등록(우럭 선택)')
+
+    # 랭킹
+    click_nav(page, 'rankings', True)
+    page.wait_for_selector('#view-rankings .rank-tab', timeout=8000)
+    R.check('[360] 랭킹 포디엄 3장', wait_until(lambda: page.locator('#rank-board .podium-card').count() == 3, 8))
+    check_no_overflow(R, page, '360 랭킹 수집왕')
+    pod = page.evaluate("""() => Array.from(document.querySelectorAll('#rank-board .podium-card')).map(c => { const r = c.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })""")
+    R.check('[360] 포디엄 3카드 좌우 안착(360px)', all(l >= 0 and r <= 360 for l, r in pod), str(pod))
+    page.click('#view-rankings .rank-tab[data-rank-type="bigfish"]')
+    R.check('[360] 대물왕 드롭다운 + 포디엄', wait_until(lambda: page.is_visible('#rank-species') and page.locator('#rank-board .podium-card').count() == 3, 8))
+    check_no_overflow(R, page, '360 랭킹 대물왕')
+    page.select_option('#rank-species', label='감성돔')
+    R.check('[360] 감성돔 대물 랭킹 응답(1위 남해도사 41.0)', wait_until(lambda: '감성돔' in norm(page.inner_text('#rank-caption'))
+                                                         and '41.0' in norm(page.locator('#rank-board .podium-card.gold').inner_text()), 8))
+    page.click('#view-rankings .rank-tab[data-rank-type="count"]')
+    R.check('[360] 조과왕 기간 필터 + 포디엄', wait_until(lambda: page.is_visible('#rank-period') and page.locator('#rank-board .podium-card').count() == 3, 8))
+    page.click('#rank-period .chip[data-period="month"]')
+    R.check('[360] 조과왕 이번 달', wait_until(lambda: '이번 달' in norm(page.inner_text('#rank-caption')), 6))
+    check_no_overflow(R, page, '360 랭킹 조과왕')
+
+    # 프로필 모달
+    page.click('#profile-btn')
+    page.wait_for_selector('.profile-modal', timeout=5000)
+    fit = page.evaluate("""() => { const m = document.querySelector('.profile-modal'); return { sw: m.scrollWidth, cw: m.clientWidth }; }""")
+    R.check('[360] 프로필 모달 내부 가로 넘침 없음', fit['sw'] <= fit['cw'] + 1, str(fit))
+    check_no_overflow(R, page, '360 프로필 모달')
+    page.click('#pf-close')
+
+    # 기록 · 통계 · 등록
     click_nav(page, 'records', True)
-    page.wait_for_selector('#view-records .records-filters', timeout=8000)
-    time.sleep(0.4)
+    page.wait_for_selector('#view-records .record-card', timeout=8000)
     check_no_overflow(R, page, '360 기록')
     click_nav(page, 'stats', True)
     page.wait_for_selector('#view-stats .stat-cards', timeout=8000)
     check_no_overflow(R, page, '360 통계')
-    real, expected = real_console_errors(store)
+    click_nav(page, 'add', True)
+    page.wait_for_selector('#catch-form', timeout=8000)
+    check_no_overflow(R, page, '360 조과 등록')
+    page.fill('#species-search', '우럭')
+    page.wait_for_selector('#species-results .species-result', timeout=6000)
+    page.locator('#species-results .species-result', has_text='우럭').first.click()
+    R.check('[360] 받침 어종 조사 "우럭은 23cm 이하"', wait_until(lambda: '우럭은 23cm 이하' in page.inner_text('#legal-banner') and '우럭은(는)' not in page.inner_text('#legal-banner'), 5))
+    check_no_overflow(R, page, '360 조과 등록(우럭 선택)')
+
+    real, matched = split_console_errors(store, [])
     R.check('[360] 콘솔 오류 0건', len(real) == 0 and len(store['pageerrors']) == 0, str(real[:2] + store['pageerrors'][:2]))
-    ctx.close()
-
-
-def run_custom_species_check(R, browser, base):
-    """새 희귀 어종 직접 추가 → 즉시 자동 선택 → 도감 표시 + 컬러 일러스트 렌더 검증."""
-    print('\n═══ 새 어종 직접 추가 흐름 ═══')
-    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
-    page = ctx.new_page()
-    store = {'console': [], 'pageerrors': []}
-    attach_listeners(page, store)
-
-    login(page, base)
-    page.wait_for_selector('#app-shell:not([hidden])', timeout=8000)
-    wait_dex(page, 90)
-
-    # 1) 도감 탭: 검색 결과 없음 → 빈 상태의 '직접 추가' 버튼
-    page.fill('#dex-search', '없는물고기zz')
-    page.wait_for_selector('#dex-empty:not([hidden])', timeout=5000)
-    R.check('[custom] 도감 빈 검색 결과에 새 어종 직접 추가 버튼',
-            page.locator('#dex-empty [data-new-species]').count() == 1)
-    page.click('#dex-empty [data-new-species]')
-    page.wait_for_selector('#modal-root #ns-form', timeout=5000)
-    R.check('[custom] 새 어종 모달 열림 + 체형 10종 선택지',
-            page.is_visible('#ns-form') and page.locator('#ns-shapes .ns-shape').count() == 10)
-    R.check('[custom] 모달 미리보기 컬러 일러스트(그라데이션)',
-            page.locator('#ns-preview svg.sil').count() == 1
-            and 'linearGradient' in page.locator('#ns-preview svg.sil').first.evaluate('el => el.outerHTML'))
-    page.fill('#ns-name', 'QA보라돌돔')
-    page.fill('#ns-category', '아열대·손님고기')
-    page.fill('#ns-name-en', 'QA violet rockfish')
-    page.click('#ns-shapes .ns-shape[data-shape="rockfish"]')
-    R.check('[custom] 체형 선택 → 미리보기 rockfish 로 교체',
-            'is-active' in page.get_attribute('#ns-shapes .ns-shape[data-shape="rockfish"]', 'class')
-            and 'sil-rockfish' in page.get_attribute('#ns-preview svg.sil', 'class'))
-    page.click('#ns-submit')
-    page.wait_for_selector('#modal-root #ns-form', state='detached', timeout=8000)
-    card = page.locator('#view-dex .species-card', has_text='QA보라돌돔')
-    R.check('[custom] 도감에 새 어종 카드 표시', wait_until(lambda: card.count() == 1, 8))
-    ctext = card.first.inner_text() if card.count() else ''
-    R.check('[custom] 카드: 직접 추가 표시 + No. 136 + 분류',
-            '직접 추가' in ctext and 'No. 136' in ctext and '아열대·손님고기' in ctext, ctext.replace('\n', ' | '))
-    svg_html = card.first.locator('.species-art svg.sil').evaluate('el => el.outerHTML') if card.count() else ''
-    R.check('[custom] 카드 컬러 일러스트 렌더(rockfish·그라데이션·유색 패스)',
-            'sil-rockfish' in svg_html and 'linearGradient' in svg_html and 'fill="url(#fg-' in svg_html, svg_html[:120])
-    R.check('[custom] 새 어종 추가 후 요약 0 / 91종', '91' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
-    R.check('[custom] 도감 검색어 초기화', page.input_value('#dex-search') == '')
-    check_no_overflow(R, page, 'custom 도감')
-
-    # 2) 조과 등록 화면: 찾는 어종 없음 → 새 어종 직접 추가 → 즉시 자동 선택
-    click_nav(page, 'add', False)
-    page.wait_for_selector('#catch-form', timeout=8000)
-    R.check('[custom] 조과 등록 화면 새 어종 직접 추가 버튼 표시', page.is_visible('#species-add-custom'))
-    page.fill('#species-search', '찾을수없는어종zz')
-    page.wait_for_selector('#species-results .species-results-empty', timeout=5000)
-    R.check('[custom] 검색 결과 없음 안내 + 하단 직접 추가 버튼 유지',
-            page.is_visible('#species-add-custom') and '없습니다' in page.inner_text('#species-results'))
-    page.click('#species-add-custom')
-    page.wait_for_selector('#modal-root #ns-form', timeout=5000)
-    page.fill('#ns-name', 'QA손님고기')
-    page.click('#ns-form [data-ns-water="fresh"]')
-    page.click('#ns-shapes .ns-shape[data-shape="bream"]')
-    R.check('[custom] 민물 + 돔형 선택 → 미리보기 fresh·bream',
-            'fresh' in page.get_attribute('#ns-preview', 'class')
-            and 'sil-bream' in page.get_attribute('#ns-preview svg.sil', 'class'))
-    page.click('#ns-submit')
-    page.wait_for_selector('#modal-root #ns-form', state='detached', timeout=8000)
-    R.check('[custom] 저장 직후 등록 폼에 새 어종 자동 선택',
-            wait_until(lambda: page.is_visible('#selected-species') and 'QA손님고기' in page.inner_text('#selected-species'), 6),
-            page.inner_text('#selected-species') if page.is_visible('#selected-species') else 'not selected')
-    R.check('[custom] 선택 후 검색창·직접추가 버튼 숨김',
-            not page.is_visible('#species-search') and not page.is_visible('#species-add-custom'))
-    R.check('[custom] 선택 어종 일러스트 표시',
-            page.locator('#selected-species .ss-art svg.sil-bream').count() == 1)
-    R.check('[custom] 새 어종 한국어 조사 안내(받침 있는 이름)',
-            'QA손님고기' in page.inner_text('#legal-banner') or '기타·희귀종' in page.inner_text('#selected-species'),
-            page.inner_text('#legal-banner')[:120])
-
-    page.fill('#f-length', '22.5')
-    page.fill('#f-spot', '제주 서귀포')
-    page.fill('#f-bait', '생새우')
-    page.click('#catch-submit')
-    page.wait_for_selector('#modal-root .modal-card', timeout=10000)
-    R.check('[custom] 새 어종 첫 조과 결과 모달(첫 포획 + 컬러 일러스트)',
-            page.inner_text('#modal-root .result-kicker').strip() == '첫 포획'
-            and 'QA손님고기' in page.inner_text('#modal-root .result-title')
-            and page.locator('#modal-root .result-art svg.sil-bream').count() == 1)
-    page.click('#modal-root [data-result="dex"]')
-    page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
-    R.check('[custom] 도감에서 보기 → 민물 탭 자동 전환', wait_until(lambda: 'accent-fresh' in page.get_attribute('#view-dex', 'class'), 6))
-    fresh_card = page.locator('#view-dex .species-card', has_text='QA손님고기')
-    R.check('[custom] 민물 도감에 등록 카드 표시(직접 추가 + PB 22.5cm)', wait_until(lambda: fresh_card.count() == 1, 8))
-    ftext = fresh_card.first.inner_text() if fresh_card.count() else ''
-    R.check('[custom] 등록 카드: No. 137 · 직접 추가 · PB 22.5cm · 1마리',
-            'No. 137' in ftext and '직접 추가' in ftext and 'PB 22.5cm' in ftext and '1마리' in ftext
-            and 'is-caught' in fresh_card.first.get_attribute('class'), ftext.replace('\n', ' | '))
-    check_no_overflow(R, page, 'custom 민물 도감')
-
-    # 3) 중복 이름으로 추가 시도 → 409 오류 표시 유지
-    click_nav(page, 'add', False)
-    page.wait_for_selector('#catch-form', timeout=8000)
-    page.click('#species-add-custom')
-    page.wait_for_selector('#modal-root #ns-form', timeout=5000)
-    page.fill('#ns-name', '광어')
-    page.click('#ns-submit')
-    page.wait_for_selector('#ns-error:not([hidden])', timeout=6000)
-    R.check('[custom] 중복 어종명 → 409 안내 + 모달 유지',
-            '이미 도감에 있는 어종' in page.inner_text('#ns-error') and page.is_visible('#ns-form'),
-            page.inner_text('#ns-error'))
-    page.click('#ns-cancel')
-    R.check('[custom] 취소 → 모달 닫힘', not page.is_visible('#ns-form'))
-
-    real, expected = real_console_errors(store)
-    # 의도한 중복 이름 409 응답의 네트워크 로그는 분리한다
-    dup_logs = [e for e in real if '409' in e[0] and e[1].endswith('/api/species')]
-    real = [e for e in real if e not in dup_logs]
-    R.check(f'[custom] 콘솔 오류 0건 (의도한 중복 409 네트워크 로그 {len(dup_logs)}건 제외)',
-            len(real) == 0 and len(store['pageerrors']) == 0, str(real[:2] + store['pageerrors'][:2]))
     ctx.close()
 
 
@@ -721,30 +1085,18 @@ def main():
     port = 8789
     SHOTS.mkdir(parents=True, exist_ok=True)
     EXTRAS.mkdir(parents=True, exist_ok=True)
+    TMP.mkdir(parents=True, exist_ok=True)
     reset_db()
     R = Runner()
     with DevServer(port) as srv, sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         base = srv.base
         try:
-            run_flow(
-                R, browser, base,
-                label='desktop-1440',
-                viewport={'width': 1440, 'height': 900}, mobile=False,
-                species_query='ㄱㅇ', species_name='광어', species_slug='gwang-eo',
-                spot='시화방조제', len_a=41.0, len_b=45.0, len_c=38.0, len_edit=46.5,
-                shots=True,
-            )
-            run_flow(
-                R, browser, base,
-                label='mobile-390',
-                viewport={'width': 390, 'height': 844}, mobile=True,
-                species_query='ㅈㄴㄹㅁ', species_name='쥐노래미', species_slug='jwi-noraemi',
-                spot='영흥도 진두항', len_a=15.0, len_b=28.5, len_c=22.0, len_edit=29.0,
-                shots=True,
-            )
-            run_narrow_check(R, browser, base)
+            seed_rivals(base)
+            run_desktop_flow(R, browser, base)
             run_custom_species_check(R, browser, base)
+            run_mobile_flow(R, browser, base)
+            run_narrow_check(R, browser, base)
         finally:
             browser.close()
 
