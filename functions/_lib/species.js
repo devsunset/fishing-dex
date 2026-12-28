@@ -66,6 +66,7 @@ const TIER_BY_CATEGORY = {
   '민어·조기류': 2, '홍어·가오리류': 2, '양태·삼세기류': 2, '갈치류': 2, '옥돔류': 2,
   '임연수어류': 2, '성대류': 2,
   '바리류': 3, '다랑어·참치류': 3, '아열대·손님고기': 3, '달고기류': 3,
+  '메기·쏠종개류': 2, '독어종·기타': 3,
   // 민물
   '붕어·잉어류': 1, '피라미·버들치류': 1, '황어·끄리류': 1, '모래무지·참마자류': 1,
   '동사리류': 1, '살치·치리류': 1, '망둑·밀어류': 1, '납자루류': 1, '종개·미꾸리류': 1,
@@ -83,6 +84,7 @@ const TIER3_SLUGS = new Set([
   // 2026-12-29 추가분 중 대물·희귀
   'hwang-da-rang-eo', 'beom-gajami', 'jaba-ri', 'dak-sae-u', 'hong-eo', 'ki-jo-gae',
   'eoreum-chi', 'miho-jonggae', 'buan-jonggae', 'kkochi-dongjagae', 'ganeun-dol-gogi',
+  'ssugi-mi',
 ]);
 
 const TIER2_SLUGS = new Set([
@@ -168,7 +170,7 @@ export function inferSilhouetteKey({ category = '', name_ko = '' } = {}) {
   if (/조개|가리비|바지락|키조개|홍합/.test(c)) return 'shell';
   if (/자라/.test(c)) return 'turtle';
   if (/가물치|쏘가리|꺽지|배스|농어/.test(c)) return 'bass';
-  if (/메기|동자개|자가사리|퉁가리/.test(c)) return 'catfish';
+  if (/메기|동자개|자가사리|퉁가리|쏠종개/.test(c)) return 'catfish';
   if (/가자미/.test(c)) return 'flounder-right';
   if (/넙치|광어|강도다리/.test(c)) return 'flounder-left';
   if (/서대/.test(c)) return 'sole';
@@ -189,7 +191,7 @@ export function inferSilhouetteKey({ category = '', name_ko = '' } = {}) {
   if (/송어|산천어|열목어|연어|은어/.test(c)) return 'trout';
   if (/잉어|붕어|향어|백련어|초어/.test(c)) return 'carp';
   if (/돔|벵에|달고기|망상어/.test(c)) return 'bream';
-  if (/우럭|볼락|바리|양태|삼세기|성대|감펭|쏨뱅이|미역치/.test(c)) return 'rockfish';
+  if (/우럭|볼락|바리|양태|삼세기|성대|감펭|쏨뱅이|미역치|쑤기미/.test(c)) return 'rockfish';
   if (/피라미|버들치|살치|치리|송사리|빙어|누치|모래무지|마자|몰개|돌고기/.test(c)) return 'minnow';
   return 'bass';
 }

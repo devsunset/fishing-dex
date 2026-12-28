@@ -1,7 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261229a';
-import { readExifFromFile } from './exif.js?v=20261229a';
-import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261229a';
+import { renderSilhouette } from './silhouettes.js?v=20261229b';
+import { readExifFromFile } from './exif.js?v=20261229b';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261229b';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -500,12 +500,22 @@ function openResultModal(res, species, photoUrl) {
         <button type="button" class="link-btn is-danger" data-result="delete">방금 기록 삭제</button>
       </div>
     </div>`;
+  // 닫기(× 버튼 · 배경 탭 · Escape) → 도감 탭(#/dex)으로 이동한다. (`계속 등록`만 #/add 유지)
+  const goToDex = () => {
+    state.dex.water = species.water_type;
+    state.dex.status = 'all';
+    state.dex.category = '';
+    state.dex.q = '';
+    closeModal();
+    if (location.hash === '#/dex') route();
+    else location.hash = '#/dex';
+  };
   root.hidden = false;
   document.body.classList.add('no-scroll');
-  state.closeModalFn = closeModal;
-  root.onclick = (e) => { if (e.target === root) closeModal(); };
+  state.closeModalFn = goToDex;
+  root.onclick = (e) => { if (e.target === root) goToDex(); };
   const resultClose = root.querySelector('.modal-x');
-  if (resultClose) resultClose.addEventListener('click', closeModal);
+  if (resultClose) resultClose.addEventListener('click', goToDex);
   root.querySelectorAll('[data-new-badge]').forEach((el) => {
     el.addEventListener('click', () => {
       const b = newBadges.find((x) => x.key === el.dataset.newBadge);
@@ -564,16 +574,14 @@ function openResultModal(res, species, photoUrl) {
         location.hash = `#/raids/${res.raid.id}`;
         return;
       }
+      if (action === 'records') {
+        closeModal();
+        location.hash = '#/records';
+        return;
+      }
+      if (action === 'dex') { goToDex(); return; }
+      // 'again' → 모달만 닫고 초기화된 등록 폼(#/add)에 머문다
       closeModal();
-      if (action === 'records') location.hash = '#/records';
-      else if (action === 'dex') {
-        state.dex.water = species.water_type;
-        state.dex.status = 'all';
-        state.dex.category = '';
-        state.dex.q = '';
-        location.hash = '#/dex';
-        route();
-      } // 'again' → stay on the (reset) form
     });
   });
   root.querySelector('[data-result="records"]').focus();
@@ -962,6 +970,7 @@ function mountDex() {
         </div>
       </div>
 
+      <div id="dex-cross-hint" class="cross-water-hint" hidden></div>
       <div id="dex-grid" class="species-grid"></div>
       <div id="dex-empty" class="empty-state" hidden></div>
     </div>
@@ -1101,6 +1110,31 @@ function updateDexView() {
 
   const caughtInView = items.filter((s) => s.caught).length;
   $('#dex-count', view).textContent = `${items.length}종 표시 중 · 잡은 어종 ${caughtInView}종`;
+
+  // 반대 수역(바다↔민물)에 일치하는 어종이 있고 현재 탭 결과가 없거나 더 적으면 교차 검색 안내
+  const query = state.dex.q.trim();
+  const otherWater = water === 'sea' ? 'fresh' : 'sea';
+  const crossList = query ? state.species.filter((s) => s.water_type === otherWater && matchesSpeciesQuery(s, query)) : [];
+  const crossEl = $('#dex-cross-hint', view);
+  const showCross = !!query && crossList.length > 0 && (items.length === 0 || crossList.length > items.length);
+  if (crossEl) {
+    crossEl.hidden = !showCross;
+    if (showCross) {
+      const otherLabel = WATER_LABEL[otherWater];
+      crossEl.innerHTML = `<button type="button" class="cross-water-btn" id="dex-cross-btn" data-cross-water="${otherWater}">
+        <span class="cw-text"><b>${otherLabel} 탭</b>에 "${esc(crossList[0].name_ko)}" 외 ${crossList.length - 1}종이 있습니다.</span>
+        <span class="cw-go">${otherLabel}에서 보기 →</span>
+      </button>`;
+      crossEl.querySelector('#dex-cross-btn').addEventListener('click', () => {
+        state.dex.water = otherWater;
+        state.dex.status = 'all';
+        state.dex.category = '';
+        updateDexView();
+      });
+    } else {
+      crossEl.innerHTML = '';
+    }
+  }
 
   const grid = $('#dex-grid', view);
   const empty = $('#dex-empty', view);
@@ -2241,6 +2275,8 @@ function renderSelectedSpecies() {
   if (results) { results.innerHTML = ''; results.hidden = true; }
   const hintEl = $('#species-results-hint', view);
   if (hintEl) hintEl.hidden = true;
+  const crossEl = $('#species-cross-hint', view);
+  if (crossEl) { crossEl.hidden = true; crossEl.innerHTML = ''; }
   if (addBtn) addBtn.hidden = true;
   $('#species-change-btn', sel).addEventListener('click', () => {
     form.species = null;
@@ -2259,11 +2295,13 @@ function renderFormSpeciesResults() {
   const form = state.form;
   const ul = $('#species-results');
   const hint = $('#species-results-hint');
+  const crossEl = $('#species-cross-hint');
   if (!form || !ul) return;
   if (form.species) {
     ul.innerHTML = '';
     ul.hidden = true;
     if (hint) hint.hidden = true;
+    if (crossEl) { crossEl.hidden = true; crossEl.innerHTML = ''; }
     return;
   }
   ul.hidden = false;
@@ -2271,6 +2309,36 @@ function renderFormSpeciesResults() {
   const waterList = state.species.filter((s) => s.water_type === form.water);
   const list = q ? waterList.filter((s) => matchesSpeciesQuery(s, q)) : waterList;
   const waterLabel = WATER_LABEL[form.water];
+  const otherWater = form.water === 'sea' ? 'fresh' : 'sea';
+  const otherList = q ? state.species.filter((s) => s.water_type === otherWater && matchesSpeciesQuery(s, q)) : [];
+  const showCross = !!q && otherList.length > 0 && (list.length === 0 || otherList.length > list.length);
+  if (crossEl) {
+    crossEl.hidden = !showCross;
+    if (showCross) {
+      const otherLabel = WATER_LABEL[otherWater];
+      crossEl.innerHTML = `<button type="button" class="cross-water-btn" id="species-cross-btn" data-cross-water="${otherWater}">
+        <span class="cw-text"><b>${otherLabel} 탭</b>에 "${esc(otherList[0].name_ko)}" 외 ${otherList.length - 1}종이 있습니다.</span>
+        <span class="cw-go">${otherLabel}에서 보기 →</span>
+      </button>`;
+      crossEl.querySelector('#species-cross-btn').addEventListener('click', () => {
+        const view = $('#view-add');
+        form.water = otherWater;
+        form.pbContext = null;
+        if (view) {
+          view.classList.toggle('accent-sea', otherWater === 'sea');
+          view.classList.toggle('accent-fresh', otherWater === 'fresh');
+          $$('.water-btn', view).forEach((b) => b.classList.toggle('is-active', b.dataset.water === otherWater));
+        }
+        renderSelectedSpecies();
+        renderAiIdentifyCard();
+        renderFormSpeciesResults();
+        updateLegalBanner();
+        updateAddSummary();
+      });
+    } else {
+      crossEl.innerHTML = '';
+    }
+  }
   if (hint) {
     hint.hidden = false;
     hint.textContent = q
@@ -2434,6 +2502,7 @@ function addViewSkeleton() {
           </div>
           <p id="species-results-hint" class="species-results-hint" hidden></p>
           <ul id="species-results" class="species-results" role="listbox" aria-label="어종 검색 결과"></ul>
+          <div id="species-cross-hint" class="cross-water-hint" hidden></div>
           <button type="button" id="species-add-custom" class="species-add-custom" hidden>찾는 어종이 없나요? <b>새 어종 직접 추가</b></button>
         </div>
       </section>
@@ -2836,7 +2905,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261229a';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261229b';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
