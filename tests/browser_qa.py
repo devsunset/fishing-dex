@@ -133,12 +133,12 @@ def run_source_checks(R):
     R.check('[source] index.html 에 favicon.svg 참조 없음', 'favicon.svg' not in html and not (ROOT / 'public' / 'favicon.svg').exists())
     R.check('[source] index.html 새 아이콘 링크 5종 + manifest + theme-color #0E1B26 + 헤더 아이콘 img',
             all(k in html for k in [
-                '/favicon.ico?v=20261228f', '/favicon-32.png?v=20261228f', '/favicon-16.png?v=20261228f',
-                '/apple-touch-icon.png?v=20261228f', '/manifest.webmanifest?v=20261228f',
+                '/favicon.ico?v=20261228g', '/favicon-32.png?v=20261228g', '/favicon-16.png?v=20261228g',
+                '/apple-touch-icon.png?v=20261228g', '/manifest.webmanifest?v=20261228g',
                 '<meta name="theme-color" content="#0E1B26">',
-                '<img src="/icons/icon-192.png?v=20261228f"',
+                '<img src="/icons/icon-192.png?v=20261228g"',
             ]))
-    R.check('[source] 버전 20261228f 통일 (c·d·e 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e']) and '?v=20261228f' in html)
+    R.check('[source] 버전 20261228g 통일 (c·d·e·f 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e', '20261228f']) and '?v=20261228g' in html)
     R.check('[source] 사진 단일 메모리 읽기: handlePhotoFile file.arrayBuffer() 1회 → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in js
             and 'await readExifFromFile(exifBlob)' in js
@@ -178,6 +178,19 @@ def run_source_checks(R):
     R.check('[source] HEIC EXIF: exif.js 가 ISO BMFF(meta·iinf·infe Exif·iloc·idat) 와 idat/file offset 을 탐색',
             all(k in exif_js for k in ['parseHeicExif', 'findExifItemId', 'findItemLocation', 'isHeicHeader', 'exif_tiff_header_offset', "'infe'"])
             and "b.type === 'idat'" in exif_js and 'if (!convertedFromHeic)' not in js)
+    R.check('[source] 레이드 v1: 랭킹 서브탭 · 라우트(#/raids · #/raids/:id · #/raids/join/:code) · 목록/초대/만들기/상세 · 결과 카드 · 3기준 보드',
+            all(k in js for k in ['rankSubnav', '#/rankings', 'href="#/raids"', '/api/raids/join', '/api/raids/${rid}', 'mountRaids', 'mountRaidDetail',
+                                  'mountRaidJoin', 'openRaidCreateModal', 'openRaidJoinModal', 'buildRaidShareCardCanvas', 'downloadRaidShareCard',
+                                  'data-raid-board', 'data-raid-kick', 'data-rc-metric', 'data-rc-water', 'pendingRaidInviteCode',
+                                  'raidInviteUrl', 'updateAddSummary', 'raid-link-banner', '#/add?raid='])
+            and 'id="login-invite-hint"' in html
+            and all(k in css for k in ['.rank-subnav', '.rank-subnav-item', '.raid-card', '.raid-hero', '.raid-invite-card',
+                                       '.raid-create-modal', '.raid-board-section', '.raid-members-section', '.raid-feed', '.add-summary', '.sum-row']))
+    R.check('[source] 조과 등록 좌측 3카드(사진·AI 어종 판별·등록 요약 CTA) + 모바일 하단 요약 order · 1440 좌측 sticky',
+            all(k in js for k in ['사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.', 'add-summary-card', 'ai-identify-tip',
+                                  'id="catch-submit"', '등록 요약', 'sum-raid-link'])
+            and all(k in css for k in ['display: contents', 'add-col-media > .add-summary-card', 'add-col-media > .photo-card',
+                                       '.add-summary .sum-row', 'max-height: calc(100dvh - 94px)', '.add-form .species-results { max-height: 280px; }']))
 
 
 def png_info(path):
@@ -343,7 +356,7 @@ def run_desktop_flow(R, browser, base):
     # 새 앱 아이콘(2번) · 파비콘 · manifest · 헤더 로고
     icon_paths = ['/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                   '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']
-    icon_res = {p: requests.get(f'{base}{p}?v=20261228f', timeout=10) for p in icon_paths}
+    icon_res = {p: requests.get(f'{base}{p}?v=20261228g', timeout=10) for p in icon_paths}
     R.check('[desktop] 새 아이콘·파비콘·manifest HTTP 200 (7종)', all(r.status_code == 200 for r in icon_res.values()),
             str({p: r.status_code for p, r in icon_res.items()}))
     R.check('[desktop] PNG 크기 검증(512/192/180/32/16) + ICO 멀티(16·32)',
@@ -363,7 +376,7 @@ def run_desktop_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: r.width, h: r.height, nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[desktop] 헤더 로고 = 2번 아이콘 img(28×28) 정상 로드',
-            logo and 'icons/icon-192.png?v=20261228f' in logo['src'] and logo['complete'] and logo['nw'] > 0
+            logo and 'icons/icon-192.png?v=20261228g' in logo['src'] and logo['complete'] and logo['nw'] > 0
             and round(logo['w']) == 28 and round(logo['h']) == 28, str(logo))
     check_no_overflow(R, page, 'desktop 도감 바다')
     R.check('[desktop] 도감 헤드: 바다 90 활성 탭 + 수집률 0 / 90', '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'))
@@ -1150,7 +1163,7 @@ def run_mobile_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: Math.round(r.width), h: Math.round(r.height), nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[mobile-390] 헤더 로고 = 2번 아이콘 img(26×26) 정상 로드',
-            logo_m and 'icons/icon-192.png?v=20261228f' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
+            logo_m and 'icons/icon-192.png?v=20261228g' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
             and logo_m['w'] == 26 and logo_m['h'] == 26, str(logo_m))
     check_no_overflow(R, page, '390 도감 바다')
     fold = page.evaluate("""() => {
@@ -1594,10 +1607,10 @@ def run_photo_decode_check(R, browser, base):
     r = requests.get(base + '/')
     html = r.text
     R.check('[cache] / HTML Cache-Control: no-cache', 'no-cache' in (r.headers.get('cache-control') or ''), r.headers.get('cache-control'))
-    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228f',
-            all(q in html for q in ['/styles.css?v=20261228f', '/app.js?v=20261228f', '/favicon.ico?v=20261228f',
-                                    '/favicon-32.png?v=20261228f', '/favicon-16.png?v=20261228f',
-                                    '/apple-touch-icon.png?v=20261228f', '/manifest.webmanifest?v=20261228f']))
+    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228g',
+            all(q in html for q in ['/styles.css?v=20261228g', '/app.js?v=20261228g', '/favicon.ico?v=20261228g',
+                                    '/favicon-32.png?v=20261228g', '/favicon-16.png?v=20261228g',
+                                    '/apple-touch-icon.png?v=20261228g', '/manifest.webmanifest?v=20261228g']))
     for path in ['/styles.css', '/app.js', '/exif.js', '/silhouettes.js', '/vendor/heic-to.csp.js',
                  '/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                  '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']:
@@ -1649,7 +1662,7 @@ def run_photo_decode_check(R, browser, base):
                fit: getComputedStyle(img).objectFit };
     }""")
     R.check('[icon] 헤더 로고: 2번 아이콘 img 정상 로드 · 정사각(26×26) · 둥근 마스크(6px) · object-fit cover',
-            bool(mark) and 'icons/icon-192.png?v=20261228f' in mark['src'] and mark['complete'] and mark['nw'] > 0
+            bool(mark) and 'icons/icon-192.png?v=20261228g' in mark['src'] and mark['complete'] and mark['nw'] > 0
             and abs(mark['w'] - mark['h']) <= 1 and 24 <= mark['w'] <= 30 and mark['radius'] == '6px' and mark['fit'] == 'cover', str(mark))
 
     # #/add 기본 화면: 라벨 정리 · 미등록 반복 배지 제거 · 넘침 없음
@@ -2201,7 +2214,7 @@ def run_ai_identify_check(R, browser, base, mock):
 
 
 def run_add_redesign_check(R, browser, base, mock):
-    print('\n═══ 조과 등록 데스크톱 2열 리디자인 점검 ═══')
+    print('\n═══ 조과 등록 데스크톱 2열 균형 리디자인 점검 ═══')
     uname = f'qa_add_{int(time.time()) % 100000}'
     cookie = api_cookie(base, uname, 'addpass12', '등록리뉴얼')
     ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
@@ -2212,36 +2225,82 @@ def run_add_redesign_check(R, browser, base, mock):
     page.goto(base + '/#/add', wait_until='networkidle')
     page.wait_for_selector('#catch-form', timeout=12000)
     page.wait_for_selector('#species-results .species-result', timeout=10000)
+    time.sleep(0.3)
+
     geom = page.evaluate("""() => {
-      const form = document.querySelector('#catch-form');
+      const q = (s) => { const el = document.querySelector(s); return el ? el.getBoundingClientRect() : null; };
+      const form = q('#catch-form');
       const layout = document.querySelector('.add-layout');
-      const media = document.querySelector('.add-col-media').getBoundingClientRect();
-      const fields = document.querySelector('.add-col-fields').getBoundingClientRect();
+      const mediaEl = document.querySelector('.add-col-media');
+      const media = q('.add-col-media'), fields = q('.add-col-fields');
       const cs = getComputedStyle(layout);
+      const mediaCards = Array.from(document.querySelectorAll('.add-col-media .add-card')).map(c => ({
+        head: ((c.querySelector('.add-card-head .section-label') || {}).textContent || '').trim(),
+        h: Math.round(c.getBoundingClientRect().height), w: Math.round(c.getBoundingClientRect().width),
+        top: Math.round(c.getBoundingClientRect().top), bottom: Math.round(c.getBoundingClientRect().bottom) }));
       const heads = Array.from(document.querySelectorAll('.add-card-head .section-label')).map(e => e.textContent.trim());
+      const btn = q('#catch-submit');
       return { display: cs.display, cols: cs.gridTemplateColumns.split(' ').filter(Boolean).length,
                mediaRight: Math.round(media.right), fieldsLeft: Math.round(fields.left),
-               sticky: getComputedStyle(document.querySelector('.add-col-media')).position,
-               heads, cards: document.querySelectorAll('.add-card').length,
-               formW: Math.round(form.getBoundingClientRect().width) };
+               mediaTop: Math.round(media.top), mediaBottom: Math.round(media.bottom), mediaW: Math.round(media.width),
+               fieldsTop: Math.round(fields.top), fieldsBottom: Math.round(fields.bottom),
+               sticky: getComputedStyle(mediaEl).position, heads, cards: document.querySelectorAll('.add-card').length,
+               mediaCards, submitInMedia: !!document.querySelector('.add-col-media #catch-submit'),
+               submitBottom: btn ? Math.round(btn.bottom) : 9999, submitW: btn ? Math.round(btn.width) : 0,
+               formW: Math.round(form.width), gap: Math.round(fields.left - media.right),
+               aiTipVisible: !document.querySelector('#ai-identify-tip').hidden,
+               aiHidden: document.querySelector('#ai-identify').hidden,
+               overflowMedia: document.querySelector('.add-col-media').scrollHeight > document.querySelector('.add-col-media').clientHeight + 1 };
     }""")
-    R.check('[add-desktop] 2열 그리드(좌 사진·AI / 우 입력) · 좌측 sticky · 카드 4개 · 섹션 헤더 4종',
+    R.check('[add-desktop] 2열 그리드(좌 사진·AI·등록 요약 / 우 입력) · 좌측 sticky · 카드 6개 · 섹션 헤더 순서',
             geom['display'] == 'grid' and geom['cols'] == 2 and geom['mediaRight'] <= geom['fieldsLeft']
-            and geom['sticky'] == 'sticky' and geom['cards'] == 4
-            and geom['heads'] == ['사진', '수역 · 어종', '촬영 일시 · 크기', '채비 · 포인트 · 메모']
-            and 900 <= geom['formW'] <= 1080, str(geom))
-    R.check('[add-desktop] 왼쪽 칼럼=사진·AI 카드, 오른쪽 칼럼=어종·일시·채비·등록 버튼',
-            page.locator('.add-col-media #photo-input').count() == 1 and page.locator('.add-col-media #ai-identify').count() == 1
-            and page.locator('.add-col-fields #species-search').count() == 1 and page.locator('.add-col-fields #f-caught-at').count() == 1
-            and page.locator('.add-col-fields #catch-submit').count() == 1)
+            and geom['sticky'] == 'sticky' and geom['cards'] == 6
+            and geom['heads'] == ['사진', 'AI 어종 판별', '등록 요약', '수역 · 어종', '촬영 일시 · 크기', '채비 · 포인트 · 메모']
+            and 900 <= geom['formW'] <= 1080, str(geom)[:400])
+    R.check('[add-desktop] 좌측 컬럼 = 사진(01) → AI 어종 판별(AI) → 등록 요약(CTA) 3카드 · 같은 폭 · 순서 · 우측과 24px 호흡',
+            20 <= geom['gap'] <= 28
+            and [c['head'] for c in geom['mediaCards']] == ['사진', 'AI 어종 판별', '등록 요약']
+            and len({c['w'] for c in geom['mediaCards']}) == 1 and geom['mediaCards'][0]['w'] >= 400
+            and geom['mediaCards'][0]['top'] < geom['mediaCards'][1]['top'] < geom['mediaCards'][2]['top'], str(geom['mediaCards']))
+    R.check('[add-desktop] 왼쪽 빈 사막 제거 — 좌측 컬럼 높이 600px 이상 · 우측 컬럼 높이의 절반 이상 · 좌측 내부 스크롤 없음',
+            (geom['mediaBottom'] - geom['mediaTop']) >= 600
+            and (geom['mediaBottom'] - geom['mediaTop']) >= (geom['fieldsBottom'] - geom['fieldsTop']) * 0.5
+            and geom['overflowMedia'] is False, str({k: geom[k] for k in ['mediaTop', 'mediaBottom', 'fieldsTop', 'fieldsBottom', 'overflowMedia']}))
+    R.check('[add-desktop] 1440×900 첫 화면 안에 메인 CTA(도감에 등록하기) 노출 · 좌측 요약 카드 버튼 1개',
+            geom['submitInMedia'] and geom['submitBottom'] <= 900 and geom['submitW'] >= 300,
+            f"submitBottom={geom['submitBottom']} submitW={geom['submitW']}")
+    R.check('[add-desktop] 사진 선택 전 — AI 카드에 팁 안내 문구 · #ai-identify 숨김 · 요약 기본값(바다·선택 전)',
+            geom['aiTipVisible'] and geom['aiHidden']
+            and '사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.' in page.inner_text('#ai-identify-tip')
+            and '바다' in page.inner_text('#add-summary') and '선택 전' in page.inner_text('#add-summary'), page.inner_text('#add-summary'))
     check_no_overflow(R, page, '1440 조과 등록(초기)')
+    wait_until(lambda: page.locator('.toast').count() == 0, 4)
+    time.sleep(0.2)
+    page.screenshot(path=str(SHOTS / 'desktop-add-balanced.png'))
+    shot0 = png_info(SHOTS / 'desktop-add-balanced.png')
+    R.check('[add-desktop] 스크린샷 desktop-add-balanced.png (1440×900)', shot0 and shot0.get('w') == 1440 and shot0.get('h') == 900, str(shot0))
+
+    # 실시간 등록 요약 — 어종 선택 · 체장 · 무게 · 포인트 입력 즉시 반영
+    page.locator('#species-results .species-result').first.click()
+    page.fill('#f-length', '33.5')
+    page.fill('#f-weight', '0.8')
+    page.fill('#f-spot', '시화방조제')
+    summ = norm(page.inner_text('#add-summary'))
+    R.check('[add-desktop] 등록 요약 실시간 반영 — 어종명 · 33.5cm · 0.8kg · 시화방조제 · 촬영일시',
+            '광어' in summ and '33.5cm' in summ and '0.8kg' in summ and '시화방조제' in summ and '2026.' in summ, summ)
+    R.check('[add-desktop] 어종 선택 후 AI 카드(팁) 유지 + 후보 카드 없음 + 금어기/금지체장 배너 표시',
+            page.is_visible('#ai-identify-tip') and page.locator('#ai-identify .ai-cand').count() == 0
+            and page.locator('#legal-banner:not([hidden])').count() == 1)
+
+    # 사진 업로드 → 로딩 → AI 후보 (기존 동작 회귀)
     mock.mode = 'slow'
     page.set_input_files('#photo-input', str(FIXTURES / 'catch_exif.jpg'))
     page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
-    R.check('[add-desktop] 사진 업로드 → 미리보기 아래 AI 카드 로딩 + EXIF 자동 입력(2026-12-20T06:45 · GPS)',
+    R.check('[add-desktop] 사진 업로드 → 미리보기 + AI 카드 로딩 + EXIF 자동 입력(2026-12-20T06:45 · GPS)',
             wait_until(lambda: page.locator('#ai-identify .ai-card.is-loading').count() == 1, 5)
             and page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
             and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056')
+    R.check('[add-desktop] EXIF 촬영일시가 등록 요약에도 즉시 반영', '2026.12.20' in page.inner_text('#add-summary'), page.inner_text('#add-summary'))
     R.check('[add-desktop] AI 후보 도착(is-done · 우럭 88%)',
             wait_until(lambda: 'is-done' in (page.evaluate(AI_CLASS_JS) or '') and '우럭' in page.inner_text('#ai-identify'), 20),
             page.inner_text('#ai-identify')[:100])
@@ -2297,7 +2356,7 @@ def run_theme_check(R, browser, base):
     html = requests.get(base + '/').text
     R.check('[theme] FOUC 방지: fdx_theme 인라인 스크립트가 </head> 안 · stylesheet 링크보다 먼저',
             html.index("localStorage.getItem('fdx_theme')") < html.index('</head>')
-            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261228f'), 'order')
+            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261228g'), 'order')
 
     # 로그인 후 도감에서 4개 스킨 전환
     uname = f'qa_theme_{int(time.time()) % 100000}'
@@ -2405,7 +2464,7 @@ def run_heic_exif_check(R, browser, base):
     }
     b64 = {k: base64.b64encode(v).decode() for k, v in files.items()}
     res = page.evaluate("""async (b64s) => {
-      const m = await import('/exif.js?v=20261228f');
+      const m = await import('/exif.js?v=20261228g');
       const out = {};
       for (const [k, s] of Object.entries(b64s)) {
         const bin = atob(s); const u8 = new Uint8Array(bin.length);
@@ -2434,6 +2493,341 @@ def run_heic_exif_check(R, browser, base):
             jg.get('found') is True and jg.get('dateTime') == '2026-12-20T06:45' and jg.get('lat') == 37.353472 and jg.get('lng') == 126.775056, str(jg))
     R.check('[heic-exif] pageerror 0건', len(store['pageerrors']) == 0, str(store['pageerrors'][:2]))
     ctx.close()
+
+
+def run_raid_check(R, browser, base):
+    print('\n═══ 레이드(프라이빗 낚시 내기방) 실브라우저 점검 ═══')
+    ts = int(time.time()) % 100000
+    host_user = f'raid_h_{ts}'
+    mate_user = f'raid_m_{ts}'
+    host_cookie = api_cookie(base, host_user, 'raidpass1', '레이드방장')
+
+    ctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                              locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': host_cookie, 'url': base}])
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    dialogs = []
+    page.on('dialog', lambda d: (dialogs.append(d.type + ':' + d.message), d.dismiss()))
+
+    # 1) 랭킹 탭 서브탭 → 레이드 목록(빈 상태)
+    page.goto(base + '/#/rankings', wait_until='networkidle')
+    page.wait_for_selector('#view-rankings .rank-tab', timeout=10000)
+    R.check('[raid] 랭킹 탭 상단 서브탭 = 전체 랭킹 | 레이드 (전체 랭킹 활성)',
+            [norm(t) for t in page.locator('#view-rankings .rank-subnav-item').all_inner_texts()] == ['전체 랭킹', '레이드']
+            and 'is-active' in (page.get_attribute('#view-rankings .rank-subnav-item[data-subnav="all"]', 'class') or '')
+            and 'is-active' not in (page.get_attribute('#view-rankings .rank-subnav-item[data-subnav="raids"]', 'class') or ''))
+    page.click('#view-rankings .rank-subnav-item[data-subnav="raids"]')
+    wait_until(lambda: page.url.endswith('#/raids') and page.locator('#raids-body .raid-empty, #raids-body .raid-card').count() > 0, 8)
+    R.check('[raid] 레이드 서브탭 클릭 → #/raids 이동 · 빈 상태 안내 + 상단 CTA 2버튼(+ 레이드 만들기 · 초대 코드로 참가)',
+            page.url.endswith('#/raids') and page.is_visible('#raid-create-btn') and page.is_visible('#raid-join-btn')
+            and '아직 참여 중인 레이드가 없습니다' in page.inner_text('#raids-body'))
+    R.check('[raid] 랭킹 서브탭 활성 = 레이드', 'is-active' in (page.get_attribute('#view-rankings .rank-subnav-item[data-subnav="raids"]', 'class') or ''))
+    R.check('[raid] 레이드 화면 네이티브 컨트롤 0건', page.evaluate("""() => document.querySelectorAll('#view-rankings select, #view-rankings datalist, #view-rankings input[type="datetime-local"], #view-rankings input[type="date"], #view-rankings input[type="time"]').length""") == 0)
+    check_no_overflow(R, page, '390 레이드 목록(빈 상태)')
+
+    # 2) 레이드 만들기 모달 — 커스텀 날짜·시간 피커 재사용
+    page.click('#raid-create-btn')
+    page.wait_for_selector('#raid-create-modal', timeout=5000)
+    R.check('[raid] 만들기 모달 — 제목·포인트·수역(전체/바다/민물)·주력 기준(다종왕·대물왕·조과왕)·기간',
+            page.locator('#raid-create-modal [data-rc-water]').count() == 3 and page.locator('#raid-create-modal [data-rc-metric]').count() == 3
+            and page.is_visible('#rc-title') and page.is_visible('#rc-spot') and page.is_visible('#rc-starts') and page.is_visible('#rc-ends'))
+    page.fill('#rc-title', '주말 시화방조제 우럭 대전')
+    page.fill('#rc-spot', '시화방조제')
+    page.click('#raid-create-modal [data-rc-water="sea"]')
+    page.click('#raid-create-modal [data-rc-metric="bigfish"]')
+    page.click('#rc-starts')
+    page.wait_for_selector('#dt-modal', timeout=5000)
+    R.check('[raid] 기간 선택도 커스텀 날짜·시간 피커(#dt-modal) — 날짜 셀 28개 이상 · 네이티브 컨트롤 0건',
+            page.locator('#dt-modal .dt-day').count() >= 28
+            and page.evaluate("""() => document.querySelectorAll('input[type="datetime-local"], input[type="date"], input[type="time"]').length""") == 0)
+    page.click('#dt-cancel')
+    page.wait_for_selector('#raid-create-modal', timeout=5000)
+    R.check('[raid] 날짜 피커 취소 → 만들기 모달로 복귀 + 입력값 유지',
+            page.input_value('#rc-title') == '주말 시화방조제 우럭 대전' and page.input_value('#rc-spot') == '시화방조제'
+            and 'is-active' in (page.get_attribute('[data-rc-water="sea"]', 'class') or '')
+            and 'is-active' in (page.get_attribute('[data-rc-metric="bigfish"]', 'class') or ''))
+    page.click('#rc-starts')
+    page.wait_for_selector('#dt-modal', timeout=5000)
+    page.click('#dt-modal .dt-day[data-day="27"]')
+    page.click('#dt-apply')
+    page.wait_for_selector('#raid-create-modal', timeout=5000)
+    start_label = norm(page.inner_text('#rc-starts'))
+    R.check('[raid] 시작 일시 적용 → 12.27 날짜로 갱신 + 만들기 모달 복귀', '12.27' in start_label, start_label)
+    page.fill('#rc-title', '')
+    page.click('#rc-submit')
+    R.check('[raid] 제목 비움 제출 → 인라인 오류(#rc-error) · native alert 0건',
+            page.is_visible('#rc-error') and '제목을 입력' in page.inner_text('#rc-error') and len(dialogs) == 0)
+    page.fill('#rc-title', '주말 시화방조제 우럭 대전')
+    page.click('#rc-submit')
+    wait_until(lambda: '#/raids/' in page.url and page.locator('.raid-hero').count() == 1, 12)
+    R.check('[raid] 만들기 제출 → #/raids/:id 방 상세 이동 · 생성 성공', page.locator('.raid-hero').count() == 1 and '/raids/' in page.url, page.url)
+    rid = int(page.url.split('#/raids/')[1].split('?')[0])
+    code = norm(page.inner_text('#raid-code'))
+
+    # 3) 방 상세 — 요약 헤더 · 초대 코드 · 리더보드 3탭 · 방장 관리 · 빈 상태
+    hero_txt = norm(page.inner_text('.raid-hero'))
+    R.check('[raid] 방 상세 요약 헤더 — 제목·기간·수역·포인트·주력 기준(대물왕)·초대 코드 6자리',
+            norm(page.inner_text('.raid-hero-title')) == '주말 시화방조제 우럭 대전' and bool(re.fullmatch(r'[A-Z0-9]{6}', code))
+            and '대물왕' in hero_txt and '바다' in hero_txt and '시화방조제' in hero_txt and '12.27' in hero_txt
+            and '멤버 1명' in hero_txt, hero_txt[:260])
+    R.check('[raid] 메인 CTA(+ 이 레이드에 조과 등록) + 초대 링크 복사·코드 복사·새로고침 버튼',
+            page.is_visible('#raid-add-catch') and (page.get_attribute('#raid-add-catch', 'href') or '').startswith(f'#/add?raid={rid}')
+            and page.is_visible('#raid-copy-link') and page.is_visible('#raid-copy-code') and page.is_visible('#raid-refresh'))
+    R.check('[raid] 리더보드 탭 3개(다종왕·대물왕·조과왕) · 주력 기준 대물왕 활성 + ★ 표시',
+            [norm(t).replace('★', '').strip() for t in page.locator('.raid-board-section .rank-tab').all_inner_texts()] == ['다종왕', '대물왕', '조과왕']
+            and 'is-active' in (page.get_attribute('.raid-board-section .rank-tab[data-raid-board="bigfish"]', 'class') or '')
+            and '★' in page.inner_text('.raid-board-section .rank-tab[data-raid-board="bigfish"]'))
+    R.check('[raid] 방장에게 레이드 종료·삭제 버튼 표시 · 나가기 버튼 없음 · 멤버 1명이라 강퇴 버튼 없음',
+            page.is_visible('#raid-end-btn') and page.is_visible('#raid-delete-btn')
+            and page.locator('#raid-leave-btn').count() == 0 and page.locator('[data-raid-kick]').count() == 0)
+    R.check('[raid] 빈 방 — 대물왕 기록 없음 안내 · 조과 피드 비어 있음 · 등록 유도 CTA',
+            '아직 대물왕 기록이 없습니다' in page.inner_text('#raid-board') and '첫 조과 등록하기' in page.inner_text('#raid-board')
+            and '아직 등록된 조과가 없습니다' in page.inner_text('.raid-feed-section')
+            and page.locator('.raid-feed-card').count() == 0)
+    # 빈 방에서도 결과 카드 저장 버튼은 동작 가능
+    R.check('[raid] 결과 인증 카드 저장 버튼 표시', page.is_visible('#raid-share-card-btn'))
+    check_no_overflow(R, page, '390 레이드 상세(빈 방)')
+
+    # 4) + 이 레이드에 조과 등록 → #/add?raid=ID · 레이드 연계 배너 + 자동 반영
+    page.click('#raid-add-catch')
+    page.wait_for_selector('#catch-form', timeout=10000)
+    page.wait_for_selector('#species-results .species-result', timeout=8000)
+    R.check('[raid] + 이 레이드에 조과 등록 → #/add?raid=ID · 레이드 연계 배너(방 제목·코드) 표시',
+            f'raid={rid}' in page.url and page.is_visible('#raid-link-banner')
+            and '주말 시화방조제 우럭 대전' in page.inner_text('#raid-link-banner') and code in page.inner_text('#raid-link-banner'))
+    R.check('[raid] 바다 전용 레이드 → 추가 폼 수역 자동 바다 · 등록 요약에 연계 레이드 행',
+            'is-active' in (page.get_attribute('#catch-form .water-btn[data-water="sea"]', 'class') or '')
+            and '연계 레이드' in page.inner_text('#add-summary') and '주말 시화방조제 우럭 대전' in page.inner_text('#add-summary'))
+    page.fill('#species-search', '우럭')
+    page.wait_for_selector('#species-results .species-result', timeout=5000)
+    page.locator('#species-results .species-result').first.click()
+    page.fill('#f-length', '41.5')
+    page.fill('#f-spot', '비밀포인트')
+    page.fill('#f-memo', '비밀메모')
+    page.click('#catch-submit')
+    page.wait_for_selector('.result-modal', timeout=10000)
+    R.check('[raid] 등록 완료 모달 — 레이드 자동 반영 안내 + 레이드 보기 버튼',
+            '주말 시화방조제 우럭 대전' in page.inner_text('.result-modal') and page.is_visible('[data-result="raid"]'))
+    page.click('[data-result="raid"]')
+    wait_until(lambda: page.locator('.raid-hero').count() == 1 and page.locator('.raid-feed-card').count() == 1, 10)
+    R.check('[raid] 결과 모달 → 레이드 보기 → 상세 피드 1건 · 대물왕 1위 41.5cm · 내 순위 1위',
+            page.locator('.raid-feed-card').count() == 1 and '41.5cm' in norm(page.inner_text('.raid-feed-card'))
+            and '41.5' in norm(page.inner_text('#raid-board .podium-card.gold .podium-value'))
+            and norm(page.inner_text('.raid-me-wrap .rm-rank-num')) == '1', norm(page.inner_text('#raid-board'))[:160])
+    R.check('[raid] 피드·화면에 포인트명·메모·좌표 비노출', '비밀포인트' not in page.content() and '비밀메모' not in page.content())
+
+    # 5) 초대 링크·코드 복사 → 토스트
+    page.click('#raid-copy-link')
+    R.check('[raid] 초대 링크 복사 클릭 → 토스트 안내', wait_until(lambda: any('초대 링크' in t for t in page.locator('.toast').all_inner_texts()), 4),
+            str(page.locator('.toast').all_inner_texts()))
+    page.click('#raid-copy-code')
+    R.check('[raid] 코드 복사 클릭 → 토스트 안내', wait_until(lambda: any(code in t and '복사' in t for t in page.locator('.toast').all_inner_texts()), 4))
+    wait_until(lambda: page.locator('.toast').count() == 0, 5)
+
+    # 6) 로그인 전 초대 링크 → 로그인/가입 후 자동 초대 확인 화면 → 참가
+    mctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                               locale='ko-KR', timezone_id='Asia/Seoul')
+    mpage = mctx.new_page()
+    mstore = {'console': [], 'pageerrors': []}
+    attach_listeners(mpage, mstore)
+    mdialogs = []
+    mpage.on('dialog', lambda d: (mdialogs.append(d.type + ':' + d.message), d.dismiss()))
+    mpage.goto(f'{base}/#/raids/join/{code}', wait_until='networkidle')
+    mpage.wait_for_selector('#login-view:not([hidden])', timeout=8000)
+    R.check('[raid] 로그인 전 초대 링크 → 로그인 화면 + 초대 안내 문구(코드 포함)',
+            mpage.is_visible('#login-invite-hint') and code in mpage.inner_text('#login-invite-hint'), mpage.inner_text('#login-invite-hint'))
+    mpage.click('#auth-tab-register')
+    mpage.fill('#reg-username', mate_user)
+    mpage.fill('#reg-display-name', '메이트낚시')
+    mpage.fill('#reg-password', 'raidpass1')
+    mpage.click('#register-submit')
+    wait_until(lambda: mpage.locator('.raid-invite-card').count() == 1, 12)
+    inv_txt = norm(mpage.inner_text('.raid-invite-card'))
+    R.check('[raid] 가입 후 자동으로 초대 확인 화면(#/raids/join/CODE) — 방 제목·코드·방장·기간·주력 기준·멤버 수',
+            '/raids/join/' in mpage.url and '주말 시화방조제 우럭 대전' in inv_txt and code in inv_txt
+            and '레이드방장' in inv_txt and '대물왕' in inv_txt and '1명' in inv_txt, inv_txt[:240])
+    check_no_overflow(R, mpage, '390 초대 확인 화면')
+    mpage.click('#raid-invite-join')
+    wait_until(lambda: mpage.locator('.raid-hero').count() == 1 and '/join/' not in mpage.url, 10)
+    R.check('[raid] 참가하기 → 방 상세 이동 · 멤버 2명 · 멤버에게는 나가기 버튼(종료·삭제·강퇴 버튼 없음)',
+            '멤버 2명' in norm(mpage.inner_text('.raid-hero-meta')) and mpage.locator('.raid-member').count() == 2
+            and mpage.is_visible('#raid-leave-btn') and mpage.locator('#raid-end-btn').count() == 0
+            and mpage.locator('#raid-delete-btn').count() == 0 and mpage.locator('[data-raid-kick]').count() == 0)
+
+    # 7) 멤버가 조과 2건 연계 등록(API) → 방장 새로고침으로 실시간 반영 확인
+    mcookie = next(c['value'] for c in mctx.cookies() if c['name'] == 'fdx_session')
+    ms = requests.Session()
+    ms.cookies.set('fdx_session', mcookie)
+    spp = ms.get(f'{base}/api/species').json()['items']
+    by_name = {x['name_ko']: x for x in spp}
+    ra = ms.post(f'{base}/api/catches', json={'species_id': by_name['우럭']['id'], 'caught_at': '2026-12-28T12:00', 'length_cm': 52.0, 'raid_id': rid})
+    rb = ms.post(f'{base}/api/catches', json={'species_id': by_name['광어']['id'], 'caught_at': '2026-12-28T12:30', 'length_cm': 30.0, 'raid_id': rid})
+    R.check('[raid] 멤버가 raid_id 로 조과 2건 등록 201', ra.status_code == 201 and rb.status_code == 201)
+    mpage.click('#raid-refresh')
+    wait_until(lambda: mpage.locator('.raid-feed-card').count() == 3, 8)
+    mem_bf = norm(mpage.inner_text('#raid-board .podium-card.gold'))
+    R.check('[raid] 멤버 새로고침 → 피드 3건 · 대물왕 1위 메이트낚시 52.0cm(내 기록) · 2위 레이드방장 41.5cm',
+            mpage.locator('.raid-feed-card').count() == 3 and '메이트낚시' in mem_bf and '52.0' in mem_bf
+            and 'is-me' in (mpage.get_attribute('#raid-board .podium-card.gold', 'class') or '')
+            and '레이드방장' in norm(mpage.inner_text('#raid-board .podium-card.silver')) and '41.5' in norm(mpage.inner_text('#raid-board .podium-card.silver')),
+            mem_bf[:160])
+    mpage.click('[data-raid-board="species"]')
+    wait_until(lambda: mpage.locator('#raid-board .podium-card').count() >= 2 and '종' in mpage.inner_text('#raid-board'), 5)
+    sp_gold, sp_silver = norm(mpage.inner_text('#raid-board .podium-card.gold')), norm(mpage.inner_text('#raid-board .podium-card.silver'))
+    R.check('[raid] 다종왕 탭 — 메이트낚시 2종 1위 · 레이드방장 1종 2위',
+            '메이트낚시' in sp_gold and '2종' in sp_gold and '레이드방장' in sp_silver and '1종' in sp_silver, f'{sp_gold} / {sp_silver}')
+    mpage.click('[data-raid-board="count"]')
+    wait_until(lambda: '마리' in mpage.inner_text('#raid-board'), 5)
+    cnt_gold = norm(mpage.inner_text('#raid-board .podium-card.gold'))
+    R.check('[raid] 조과왕 탭 — 메이트낚시 2마리 1위 · 레이드방장 1마리 2위',
+            '메이트낚시' in cnt_gold and '2마리' in cnt_gold and '1마리' in norm(mpage.inner_text('#raid-board .podium-card.silver')), cnt_gold[:160])
+    mpage.click('[data-raid-board="bigfish"]')
+
+    # 8) 방장 화면 새로고침 → 반영 + 강퇴 → 멤버 잠금
+    page.click('#raid-refresh')
+    wait_until(lambda: page.locator('.raid-feed-card').count() == 3, 8)
+    R.check('[raid] 방장 새로고침 → 피드 3건 · 멤버 2명 · 강퇴 버튼 1개 · 2위로 내려간 내 순위 표시',
+            page.locator('.raid-feed-card').count() == 3 and page.locator('.raid-member').count() == 2
+            and page.locator('[data-raid-kick]').count() == 1
+            and norm(page.inner_text('.raid-me-wrap .rm-rank-num')) == '2', norm(page.inner_text('.raid-me-wrap'))[:160])
+    page.evaluate('() => window.scrollTo(0, 0)')
+    wait_until(lambda: page.locator('.toast').count() == 0, 5)
+    time.sleep(0.25)
+    page.screenshot(path=str(SHOTS / 'mobile-raid-detail.png'))
+    shot = png_info(SHOTS / 'mobile-raid-detail.png')
+    R.check('[raid] 스크린샷 mobile-raid-detail.png (390×660)', shot and shot.get('w') == 390 and shot.get('h') == 660, str(shot))
+    check_no_overflow(R, page, '390 레이드 상세(조과 반영)')
+
+    # 9) 다크 스킨 레이드 상세 — 스크린샷 + 토큰 대비
+    page.evaluate("() => localStorage.setItem('fdx_theme', 'dark')")
+    page.reload(wait_until='networkidle')
+    page.wait_for_selector('.raid-hero', timeout=10000)
+    time.sleep(0.3)
+    dark = page.evaluate("""() => ({
+      theme: document.documentElement.dataset.theme,
+      pageBg: getComputedStyle(document.body).backgroundColor,
+      heroBg: getComputedStyle(document.querySelector('.raid-hero')).backgroundColor,
+      titleColor: getComputedStyle(document.querySelector('.raid-hero-title')).color,
+      metaColor: getComputedStyle(document.querySelector('.raid-hero-meta')).color,
+      feedBg: getComputedStyle(document.querySelector('.raid-feed-card')).backgroundColor,
+      codeColor: getComputedStyle(document.querySelector('#raid-code')).color,
+    })""")
+    R.check('[raid] 다크 스킨 적용 — 페이지 #0F1318 · 카드 #171D25 · 제목 #F0F3F7 · 보조 #9AA5B4 토큰',
+            dark['theme'] == 'dark' and dark['pageBg'] == 'rgb(15, 19, 24)' and dark['heroBg'] == 'rgb(23, 29, 37)'
+            and dark['feedBg'] == 'rgb(23, 29, 37)' and dark['titleColor'] == 'rgb(240, 243, 247)' and dark['metaColor'] == 'rgb(154, 165, 180)', str(dark))
+    page.evaluate('() => window.scrollTo(0, 0)')
+    time.sleep(0.2)
+    page.screenshot(path=str(SHOTS / 'mobile-raid-dark.png'))
+    shot_d = png_info(SHOTS / 'mobile-raid-dark.png')
+    R.check('[raid] 스크린샷 mobile-raid-dark.png (390×660)', shot_d and shot_d.get('w') == 390 and shot_d.get('h') == 660, str(shot_d))
+    check_no_overflow(R, page, '390 레이드 상세(다크)')
+    page.evaluate("() => localStorage.setItem('fdx_theme', 'light')")
+    page.reload(wait_until='networkidle')
+    page.wait_for_selector('.raid-hero', timeout=10000)
+    R.check('[raid] 라이트 스킨 복귀', page.evaluate("() => document.documentElement.dataset.theme") == 'light')
+
+    # 10) 방장이 멤버 강퇴 → 멤버는 잠금 화면 → 초대 코드 모달로 재참가 → 나가기
+    page.click('[data-raid-kick]')
+    page.wait_for_selector('.confirm-card', timeout=5000)
+    R.check('[raid] 강퇴 클릭 → 커스텀 확인 모달(멤버 이름 표시 · native confirm 0건)',
+            '메이트낚시' in page.inner_text('.confirm-card') and len(dialogs) == 0)
+    page.click('.confirm-card [data-cf="ok"]')
+    wait_until(lambda: page.locator('.raid-member').count() == 1, 8)
+    R.check('[raid] 강퇴 확정 → 멤버 1명 · 강퇴 멤버 조과 피드 제거(1건) · 대물왕 방장 41.5cm 1위로 재계산',
+            page.locator('.raid-member').count() == 1 and page.locator('.raid-feed-card').count() == 1
+            and '레이드방장' in norm(page.inner_text('#raid-board .podium-card.gold'))
+            and '41.5' in norm(page.inner_text('#raid-board .podium-card.gold')), norm(page.inner_text('#raid-board'))[:160])
+
+    if f'#/raids/{rid}' in mpage.url:
+        mpage.reload(wait_until='networkidle')
+    else:
+        mpage.goto(f'{base}/#/raids/{rid}', wait_until='networkidle')
+    mpage.wait_for_selector('.raid-error-state', timeout=8000)
+    R.check('[raid] 강퇴된 멤버 방 접근 → "멤버만 볼 수 있습니다" 잠금 안내 + 초대 코드로 참가 버튼',
+            '멤버만 볼 수 있습니다' in mpage.inner_text('.raid-error-state') and mpage.is_visible('#raid-locked-join'))
+    mpage.click('#raid-locked-join')
+    mpage.wait_for_selector('#raid-join-modal', timeout=5000)
+    mpage.fill('#raid-join-code', 'zzzzzz')
+    mpage.click('#raid-join-submit')
+    wait_until(lambda: mpage.is_visible('#raid-join-error'), 6)
+    R.check('[raid] 초대 코드 모달 — 자동 대문자 변환 + 없는 코드 인라인 오류(찾을 수 없습니다)',
+            mpage.input_value('#raid-join-code') == 'ZZZZZZ' and '찾을 수 없습니다' in mpage.inner_text('#raid-join-error')
+            and '초대 코드' in mpage.inner_text('#raid-join-modal'), mpage.inner_text('#raid-join-error'))
+    mpage.fill('#raid-join-code', code.lower())
+    mpage.click('#raid-join-submit')
+    wait_until(lambda: mpage.locator('.raid-hero').count() == 1 and '/join/' not in mpage.url and mpage.locator('#raid-join-modal').count() == 0, 10)
+    R.check('[raid] 모달에서 정상 코드(소문자 입력→자동 대문자) 참가 → 방 상세 이동 · 멤버 2명',
+            mpage.locator('.raid-member').count() == 2 and norm(mpage.inner_text('.raid-hero-meta')).endswith('멤버 2명') or '멤버 2명' in norm(mpage.inner_text('.raid-hero-meta')))
+
+    mpage.click('#raid-leave-btn')
+    mpage.wait_for_selector('.confirm-card', timeout=5000)
+    mpage.click('.confirm-card [data-cf="ok"]')
+    wait_until(lambda: mpage.url.endswith('#/raids') and '아직 참여 중인 레이드가 없습니다' in mpage.inner_text('#raids-body'), 8)
+    R.check('[raid] 멤버 본인 나가기 확정 → 내 레이드 목록(빈 상태)으로 이동 · native confirm 0건',
+            '아직 참여 중인 레이드가 없습니다' in mpage.inner_text('#raids-body') and len(mdialogs) == 0)
+
+    # 11) 방장 종료 → 상태 종료됨 · CTA 숨김 → 결과 인증 카드 PNG 다운로드
+    page.click('#raid-end-btn')
+    page.wait_for_selector('.confirm-card', timeout=5000)
+    page.click('.confirm-card [data-cf="ok"]')
+    wait_until(lambda: page.locator('.raid-status-chip.is-ended').count() == 1, 8)
+    R.check('[raid] 레이드 종료 확정 → 상태 "종료됨" · 조과 등록 CTA 숨김 · 종료 안내 · 종료 버튼 사라짐',
+            '종료됨' in page.inner_text('.raid-hero-badges') and page.locator('#raid-end-btn').count() == 0
+            and page.locator('#raid-add-catch').count() == 0 and '종료된 레이드입니다' in page.inner_text('.raid-hero-actions'))
+    fn, info = download_via(page, '#raid-share-card-btn', str(TMP / 'raid-result-card.png'))
+    assert_share_card(R, 'raid', fn, info)
+    R.check('[raid] 결과 인증 카드 파일명에 초대 코드 포함 (fishing-dex-raid-CODE.png)', code in fn, fn)
+    R.check('[raid] 결과 인증 카드 저장 후 토스트 안내', wait_until(lambda: any('결과 인증 카드' in t for t in page.locator('.toast').all_inner_texts()), 5))
+
+    # 12) 목록 — 진행 중(새 방) + 종료됨 카드 · mobile-raids-list.png
+    hs = requests.Session()
+    hs.cookies.set('fdx_session', host_cookie)
+    r_new = hs.post(f'{base}/api/raids', json={'title': '연말 광어 내기', 'spot_name': '영흥도', 'water_type': 'sea', 'metric': 'species',
+                                              'starts_at': '2026-12-01T00:00', 'ends_at': '2027-01-15T23:59'})
+    assert r_new.status_code == 201, r_new.text[:200]
+    page.click('.raid-back')
+    wait_until(lambda: page.url.endswith('#/raids') and page.locator('.raid-card').count() == 2, 8)
+    list_txt = norm(page.inner_text('#raids-body'))
+    R.check('[raid] 레이드 목록 — 진행 중 1(연말 광어 내기 · 다종왕 · D-day · 방장) + 종료됨 1(주말 우럭 대전 · 종료 · 내 기록)',
+            list_txt.count('연말 광어 내기') == 1 and list_txt.count('주말 시화방조제 우럭 대전') == 1
+            and page.locator('.raid-card.is-ended').count() == 1 and page.locator('.raid-card .raid-dday.is-ended').count() == 1
+            and '방장' in list_txt and '#제목 없음' not in list_txt, list_txt[:240])
+    page.evaluate('() => window.scrollTo(0, 0)')
+    wait_until(lambda: page.locator('.toast').count() == 0, 5)
+    time.sleep(0.25)
+    page.screenshot(path=str(SHOTS / 'mobile-raids-list.png'))
+    shot_l = png_info(SHOTS / 'mobile-raids-list.png')
+    R.check('[raid] 스크린샷 mobile-raids-list.png (390×660)', shot_l and shot_l.get('w') == 390 and shot_l.get('h') == 660, str(shot_l))
+    check_no_overflow(R, page, '390 레이드 목록')
+    R.check('[raid] 목록 카드에 방 제목·기간·수역·멤버 수·내 순위·초대 코드 표시',
+            '#제목' not in list_txt and re.search(r'[A-Z0-9]{6}', list_txt) is not None and '멤버' in list_txt and '내 순위' in list_txt)
+
+    # 13) 방장 삭제 — 종료된 방 상세에서 삭제 → 목록에 진행 중 1개만 남음
+    page.locator('.raid-card.is-ended').first.click()
+    wait_until(lambda: page.locator('.raid-hero').count() == 1, 8)
+    page.click('#raid-delete-btn')
+    page.wait_for_selector('.confirm-card', timeout=5000)
+    page.click('.confirm-card [data-cf="ok"]')
+    wait_until(lambda: page.url.endswith('#/raids') and page.locator('.raid-card').count() == 1, 8)
+    R.check('[raid] 방장 레이드 삭제 확정 → 종료된 방 목록에서 제거 · 진행 중 방 1개만 남음',
+            page.locator('.raid-card').count() == 1 and '연말 광어 내기' in page.inner_text('.raid-card')
+            and '종료됨' not in page.inner_text('#raids-body'))
+
+    # 14) 콘솔 오류·native 다이얼로그 0건
+    real_m, matched_m = split_console_errors(mstore, [
+        (f'/api/raids/{rid}', '403', 1),          # 강퇴된 멤버의 상세 접근 (의도한 403)
+        ('/api/raids/join', '404', 1),            # ZZZZZZ 없는 코드 (의도한 404)
+    ])
+    R.check('[raid] 방장 화면 콘솔 오류 0건 · pageerror 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0,
+            str(store['console'][:2] + store['pageerrors'][:2]))
+    R.check('[raid] 멤버 화면 의도한 403·404 외 콘솔 오류 0건 · pageerror 0건',
+            len(real_m) == 0 and len(mstore['pageerrors']) == 0 and sum(matched_m.values()) == 2,
+            str((real_m[:2], mstore['pageerrors'][:2], matched_m)))
+    R.check('[raid] 페이지 전체에서 native alert/confirm/prompt 0건', len(dialogs) == 0 and len(mdialogs) == 0, str(dialogs + mdialogs))
+    ctx.close()
+    mctx.close()
 
 
 def main():
@@ -2475,6 +2869,8 @@ def main():
                     run_add_redesign_check(R, browser, base, mock)
                 if want('theme'):
                     run_theme_check(R, browser, base)
+                if want('raid'):
+                    run_raid_check(R, browser, base)
                 if want('heicexif'):
                     run_heic_exif_check(R, browser, base)
             finally:
