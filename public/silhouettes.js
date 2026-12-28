@@ -235,6 +235,10 @@ const PALETTES = {
   'brown-song-eo': P('#6A5A3E', '#9A8660', '#F0E8CC', '#7E6E4E', '#42361E', 'spots', '#C85A44', '#E8A44A', { patSize: 2.6, patOpacity: 0.75 }),
   'kkukjeogu': P('#5E5A46', '#8C8868', '#E8E4CE', '#74705A', '#3A3626', 'speckle', '#34301E', '#C58B2A', { patSize: 2.2, patOpacity: 0.65 }),
   'cham-ge': P('#4A5240', '#6E7858', '#E2DEC0', '#586246', '#2A3222', 'spots', '#2E3A24', '#C58B2A', { patSize: 2.2, patOpacity: 0.5 }),
+
+  // ── 2026-12-29 0008 추가 (바다 독어종) ──
+  'ssol-jong-gae': P('#2E261E', '#4A3C2C', '#E6DCC2', '#3A2E22', '#1E1812', 'twin-lateral', '#E8C23F', '#E8C23F', { patOpacity: 0.95, patWidth: 3.8, patGap: 10 }),  // 쏠종개: 진한 갈색 바탕에 연노란 세로줄무늬 2줄
+  'ssugi-mi': P('#5A3A30', '#8E5A48', '#E9CBB8', '#6E4234', '#3A2018', 'mottle', '#3E2A20', '#D9A441', { patOpacity: 0.6 }),  // 쑤기미: 적갈색 얼룩 위장
 };
 
 /* ───────────────────────── 체형별 기본 팔레트 (알 수 없는 slug) ───────────────────────── */
@@ -408,6 +412,14 @@ function patternLayer(p, geo, seed) {
   if (type === 'lateral') {
     return `<path d="M${x0 - 8} ${mid} C ${(x0 + w * 0.28).toFixed(1)} ${mid - 6}, ${(x1 - w * 0.36).toFixed(1)} ${mid - 5}, ${x1 + 4} ${mid + 3}" fill="none" stroke="${pat}" stroke-width="${p.patWidth || 4.4}" stroke-linecap="round" opacity="${op}"/>`
       + `<path d="M${x0 - 4} ${mid - 3.5} C ${(x0 + w * 0.28).toFixed(1)} ${mid - 9}, ${(x1 - w * 0.36).toFixed(1)} ${mid - 8}, ${x1 + 2} ${mid}" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" opacity=".4"/>`;
+  }
+  if (type === 'twin-lateral') {
+    // 쏠종개류: 옆구리를 따라 나란히 달리는 가로줄무늬 2줄
+    const dy = p.patGap || Math.max(6, Math.min(11, h * 0.2));
+    return `<g fill="none" stroke="${pat}" stroke-width="${p.patWidth || 3.6}" stroke-linecap="round" opacity="${op}">`
+      + `<path d="M${x0 - 6} ${mid - dy} C ${(x0 + w * 0.28).toFixed(1)} ${mid - dy - 5}, ${(x1 - w * 0.36).toFixed(1)} ${mid - dy - 4}, ${x1 + 4} ${mid - dy + 3}"/>`
+      + `<path d="M${x0 - 6} ${mid + dy} C ${(x0 + w * 0.28).toFixed(1)} ${mid + dy - 5}, ${(x1 - w * 0.36).toFixed(1)} ${mid + dy - 4}, ${x1 + 4} ${mid + dy + 3}"/>`
+      + `</g>`;
   }
   if (type === 'mottle') {
     const blobs = [];
