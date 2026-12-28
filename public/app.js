@@ -255,7 +255,7 @@ function openResultModal(res, species, photoUrl) {
   const root = $('#modal-root');
   const art = photoUrl
     ? `<img src="${esc(photoUrl)}" alt="">`
-    : renderSilhouette(species.silhouette_key);
+    : renderSilhouette(species.silhouette_key, species.slug);
   root.innerHTML = `
     <div class="modal-card accent-${species.water_type}" role="dialog" aria-modal="true" aria-label="등록 결과">
       <span class="result-kicker ${kickerCls}">${esc(kicker)}</span>
@@ -302,6 +302,7 @@ function showLogin() {
   state.authed = false;
   closeDrawer();
   closeModal();
+  fillLoginCollage();
   $('#app-shell').hidden = true;
   $('#login-view').hidden = false;
   document.body.classList.remove('no-scroll');
@@ -392,52 +393,130 @@ function speciesArtHtml(sp, { thumb = false } = {}) {
   if (sp.caught && sp.photo_url) {
     return `<img src="${esc(sp.photo_url)}" alt="${esc(sp.name_ko)} 대표 사진" loading="lazy">`;
   }
-  return renderSilhouette(sp.silhouette_key);
+  return renderSilhouette(sp.silhouette_key, sp.slug);
 }
+
+/* 로그인 화면 커버 콜라주 — 멀티컬러 어종 일러스트 */
+const LOGIN_COLLAGE = [
+  { key: 'bream', slug: 'cham-dom', water: 'sea' },
+  { key: 'fusiform', slug: 'godeung-eo', water: 'sea' },
+  { key: 'rockfish', slug: 'u-reok', water: 'sea' },
+  { key: 'flat', slug: 'gwang-eo', water: 'sea' },
+  { key: 'fusiform', slug: 'bang-eo', water: 'sea' },
+  { key: 'octopus', slug: 'jukkumi', water: 'sea' },
+  { key: 'cephalopod', slug: 'gab-ojingeo', water: 'sea' },
+  { key: 'crab', slug: 'daege', water: 'sea' },
+  { key: 'fusiform', slug: 'mujigae-song-eo', water: 'fresh' },
+];
+function fillLoginCollage() {
+  const el = $('#login-collage');
+  if (!el || el.dataset.ready) return;
+  el.dataset.ready = '1';
+  el.innerHTML = LOGIN_COLLAGE.map((c) => `<div class="cover-tile ${c.water}">${renderSilhouette(c.key, c.slug)}</div>`).join('');
+}
+
+function heroPatternSvg(kind) {
+  if (kind === 'fresh') {
+    return `<svg class="hero-pattern" viewBox="0 0 1440 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="#FFFFFF" stroke-opacity=".085" stroke-width="1.3">
+        <path d="M-40 90 C 180 40, 340 140, 560 92 C 760 48, 920 150, 1180 86 C 1320 52, 1400 80, 1480 60"/>
+        <path d="M-40 140 C 180 90, 340 190, 560 142 C 760 98, 920 200, 1180 136 C 1320 102, 1400 130, 1480 110"/>
+        <path d="M-40 196 C 180 146, 340 246, 560 198 C 760 154, 920 256, 1180 192 C 1320 158, 1400 186, 1480 166"/>
+        <path d="M-40 258 C 180 208, 340 308, 560 260 C 760 216, 920 318, 1180 254 C 1320 220, 1400 248, 1480 228"/>
+        <path d="M-40 320 C 180 270, 340 360, 560 322 C 760 278, 920 370, 1180 316 C 1320 286, 1400 310, 1480 292"/>
+      </g>
+      <g fill="none" stroke="#E3B45C" stroke-opacity=".2" stroke-width="1.2">
+        <path d="M1120 30 C 1260 110, 1370 190, 1330 330"/>
+        <path d="M1160 0 C 1310 90, 1420 180, 1380 340"/>
+        <path d="M1200 -30 C 1360 70, 1470 170, 1430 350"/>
+      </g>
+    </svg>`;
+  }
+  return `<svg class="hero-pattern" viewBox="0 0 1440 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+    <g fill="none" stroke="#FFFFFF" stroke-opacity=".085" stroke-width="1.3">
+      <path d="M-40 70 C 160 110, 300 30, 520 74 C 740 118, 900 44, 1140 84 C 1300 110, 1400 70, 1480 96"/>
+      <path d="M-40 122 C 160 162, 300 82, 520 126 C 740 170, 900 96, 1140 136 C 1300 162, 1400 122, 1480 148"/>
+      <path d="M-40 176 C 160 216, 300 136, 520 180 C 740 224, 900 150, 1140 190 C 1300 216, 1400 176, 1480 202"/>
+      <path d="M-40 232 C 160 272, 300 192, 520 236 C 740 280, 900 206, 1140 246 C 1300 272, 1400 232, 1480 258"/>
+      <path d="M-40 290 C 160 330, 300 250, 520 294 C 740 338, 900 264, 1140 304 C 1300 330, 1400 290, 1480 316"/>
+    </g>
+    <g fill="none" stroke="#E3B45C" stroke-opacity=".2" stroke-width="1.2">
+      <circle cx="1200" cy="150" r="90"/><circle cx="1200" cy="150" r="138"/><circle cx="1200" cy="150" r="186"/>
+    </g>
+  </svg>`;
+}
+
+const HERO_COPY = {
+  sea: {
+    title: '바다 어종 도감',
+    sub: '남해·제주·동해에서 만나는 90종의 바다 물고기를 한 권의 필드 가이드에 담았습니다.',
+  },
+  fresh: {
+    title: '민물 어종 도감',
+    sub: '강과 계곡, 저수지에서 만나는 45종의 민물 물고기를 한 권의 필드 가이드에 담았습니다.',
+  },
+};
 
 function mountDex() {
   const view = $('#view-dex');
   view.innerHTML = `
-    <div class="dex-head">
-      <div class="dex-strip">
-        <div class="strip-row">
+    <section class="dex-hero" aria-label="도감 히어로">
+      <div class="hero-bg hero-bg-sea" aria-hidden="true">${heroPatternSvg('sea')}</div>
+      <div class="hero-bg hero-bg-fresh" aria-hidden="true">${heroPatternSvg('fresh')}</div>
+      <div class="hero-inner">
+        <div class="hero-main">
+          <p class="hero-kicker">FISHING ARCHIVE <span class="hero-rule" aria-hidden="true"></span></p>
+          <h1 class="hero-title" id="dex-hero-title"></h1>
+          <p class="hero-sub" id="dex-hero-sub"></p>
+        </div>
+        <div class="hero-tally" aria-label="수집 현황">
+          <span class="tally-label">COLLECTION · 수집률</span>
+          <div class="tally-row">
+            <span class="summary-big num" id="dex-summary-num"></span>
+            <span class="summary-pct num" id="dex-summary-pct"></span>
+          </div>
+          <div class="progress hero-progress" id="dex-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="progress-fill" id="dex-progress-fill"></span></div>
+          <span class="summary-sub" id="dex-summary-sub"></span>
+        </div>
+      </div>
+      <div class="hero-tabs">
+        <div class="hero-tabs-inner">
           <div class="water-switch" role="tablist" aria-label="바다/민물 전환">
             <button type="button" class="water-btn" data-water="sea" role="tab">바다 <span class="w-count num" id="wc-sea"></span></button>
             <button type="button" class="water-btn" data-water="fresh" role="tab">민물 <span class="w-count num" id="wc-fresh"></span></button>
           </div>
-          <div class="dex-tally" aria-label="수집 현황">
-            <span class="summary-label">수집률</span>
-            <span class="summary-big num" id="dex-summary-num"></span>
-            <span class="summary-pct num" id="dex-summary-pct"></span>
-            <span class="summary-sub" id="dex-summary-sub"></span>
+          <span class="hero-issue" aria-hidden="true">FIELD GUIDE · VOL. 01</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap dex-wrap">
+      <div class="dex-controls">
+        <div class="controls-row">
+          <div class="search-box">
+            <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
+            <input id="dex-search" class="input search-input" type="search" placeholder="어종명 검색 (예: 광어, ㄱㅇ)" autocomplete="off" enterkeyhint="search" aria-label="어종명 검색">
+            <button id="dex-search-clear" class="search-clear" type="button" aria-label="검색어 지우기" hidden>${ICONS.x}</button>
+          </div>
+          <div class="status-filter" id="dex-status" role="group" aria-label="등록 상태 필터">
+            <button type="button" class="chip" data-status="all">전체</button>
+            <button type="button" class="chip" data-status="caught">잡은 어종</button>
+            <button type="button" class="chip" data-status="uncaught">미등록</button>
           </div>
         </div>
-        <div class="progress" id="dex-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="progress-fill" id="dex-progress-fill"></span></div>
-      </div>
-    </div>
-
-    <div class="dex-controls">
-      <div class="controls-row">
-        <div class="search-box">
-          <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
-          <input id="dex-search" class="input search-input" type="search" placeholder="어종명 검색 (예: 광어, ㄱㅇ)" autocomplete="off" enterkeyhint="search" aria-label="어종명 검색">
-          <button id="dex-search-clear" class="search-clear" type="button" aria-label="검색어 지우기" hidden>${ICONS.x}</button>
-        </div>
-        <div class="status-filter" id="dex-status" role="group" aria-label="등록 상태 필터">
-          <button type="button" class="chip" data-status="all">전체</button>
-          <button type="button" class="chip" data-status="caught">잡은 어종</button>
-          <button type="button" class="chip" data-status="uncaught">미등록</button>
+        <div class="category-row" id="dex-categories" role="group" aria-label="카테고리 필터"></div>
+        <div class="dex-count-row">
+          <p class="result-count" id="dex-count"></p>
+          <div class="dex-count-actions">
+            <span class="dex-legend" aria-hidden="true"><i class="sw is-caught"></i>등록<i class="sw is-uncaught"></i>미등록</span>
+            <button type="button" class="btn-custom-add" id="dex-add-custom" data-new-species>+ 새 어종 직접 추가</button>
+          </div>
         </div>
       </div>
-      <div class="category-row" id="dex-categories" role="group" aria-label="카테고리 필터"></div>
-      <div class="dex-count-row">
-        <p class="result-count" id="dex-count"></p>
-        <span class="dex-legend" aria-hidden="true"><i class="sw is-caught"></i>등록<i class="sw is-uncaught"></i>미등록</span>
-      </div>
-    </div>
 
-    <div id="dex-grid" class="species-grid"></div>
-    <div id="dex-empty" class="empty-state" hidden></div>
+      <div id="dex-grid" class="species-grid"></div>
+      <div id="dex-empty" class="empty-state" hidden></div>
+    </div>
   `;
 
   $$('.water-btn', view).forEach((btn) => btn.addEventListener('click', () => {
@@ -480,6 +559,24 @@ function mountDex() {
     if (card) openDrawer(card.dataset.slug);
   });
 
+  // 도감 어디서든(상단 액션 링크·빈 검색 결과) 새 어종 직접 추가
+  view.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-new-species]')) return;
+    openNewSpeciesModal({
+      defaultWater: state.dex.water,
+      onCreated: (item) => {
+        state.dex.water = item.water_type;
+        state.dex.status = 'all';
+        state.dex.category = '';
+        state.dex.q = '';
+        const searchEl = $('#dex-search');
+        if (searchEl) searchEl.value = '';
+        updateDexView();
+        window.scrollTo(0, 0);
+      },
+    });
+  });
+
   updateDexView();
 }
 
@@ -490,7 +587,14 @@ function updateDexView() {
   view.classList.toggle('accent-sea', water === 'sea');
   view.classList.toggle('accent-fresh', water === 'fresh');
 
-  const sum = state.summary || { sea: { total: 40, caught: 0 }, fresh: { total: 25, caught: 0 } };
+  const copy = HERO_COPY[water];
+  const titleEl = $('#dex-hero-title', view);
+  const subEl = $('#dex-hero-sub', view);
+  if (titleEl) titleEl.textContent = copy.title;
+  if (subEl) subEl.textContent = copy.sub;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', water === 'fresh' ? '#183B2E' : '#0D2F45');
+
+  const sum = state.summary || { sea: { total: 90, caught: 0 }, fresh: { total: 45, caught: 0 } };
   const cur = sum[water] || { total: 0, caught: 0 };
   const other = water === 'sea' ? sum.fresh : sum.sea;
   const otherKey = water === 'sea' ? 'fresh' : 'sea';
@@ -500,11 +604,11 @@ function updateDexView() {
     b.classList.toggle('is-active', active);
     b.setAttribute('aria-selected', active ? 'true' : 'false');
   });
-  $('#wc-sea', view).textContent = `${sum.sea.caught}/${sum.sea.total}`;
-  $('#wc-fresh', view).textContent = `${sum.fresh.caught}/${sum.fresh.total}`;
+  $('#wc-sea', view).textContent = `${sum.sea.total}종`;
+  $('#wc-fresh', view).textContent = `${sum.fresh.total}종`;
 
   const pct = cur.total ? Math.round((cur.caught / cur.total) * 100) : 0;
-  $('#dex-summary-num', view).innerHTML = `${cur.caught}<small> / ${cur.total}마리</small>`;
+  $('#dex-summary-num', view).innerHTML = `${cur.caught}<small> / ${cur.total}종</small>`;
   $('#dex-summary-pct', view).textContent = `${pct}%`;
   $('#dex-summary-sub', view).textContent = `${WATER_LABEL[water]} 수집 · ${WATER_LABEL[otherKey]} ${other.caught}/${other.total}`;
   const prog = $('#dex-progress', view);
@@ -541,15 +645,15 @@ function updateDexView() {
     grid.innerHTML = '';
     empty.hidden = false;
     const q = state.dex.q.trim();
-    empty.innerHTML = q
+    empty.innerHTML = (q
       ? `<strong>‘${esc(q)}’에 맞는 어종이 없습니다</strong>다른 이름이나 초성으로 검색해 보세요. (예: 광어 → ㄱㅇ)`
-      : `<strong>조건에 맞는 어종이 없습니다</strong>필터를 바꿔 보세요.`;
+      : `<strong>조건에 맞는 어종이 없습니다</strong>필터를 바꿔 보세요.`)
+      + `<div class="empty-action"><button type="button" class="btn-custom-add" data-new-species>+ ‘${esc(q || '이 어종')}’을 도감에 직접 추가</button></div>`;
     return;
   }
   empty.hidden = true;
-  const numberBySlug = new Map(
-    state.species.filter((s) => s.water_type === water).map((s, i) => [s.slug, i + 1])
-  );
+  // 도감 번호는 전역 순서(sort_order) 기준 — 바다 1~90, 민물 91~135, 직접 추가는 136부터
+  const numberBySlug = new Map(state.species.map((s, i) => [s.slug, i + 1]));
   grid.innerHTML = items.map((sp) => {
     const cls = `species-card ${sp.water_type} ${sp.caught ? 'is-caught' : 'is-uncaught'}`;
     const meta = sp.caught
@@ -557,9 +661,11 @@ function updateDexView() {
       : '미등록';
     const no = String(numberBySlug.get(sp.slug) || '').padStart(2, '0');
     const sub = [sp.category, sp.name_en].filter(Boolean).join(' · ');
+    const flag = sp.caught ? '' : '<span class="species-flag">미등록</span>';
+    const custom = sp.is_custom ? '<span class="species-custom">직접 추가</span>' : '';
     return `
       <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기">
-        <div class="species-art">${speciesArtHtml(sp)}</div>
+        <div class="species-art">${flag}${custom}${speciesArtHtml(sp)}</div>
         <div class="species-info">
           <span class="species-no num">No. ${no}</span>
           <span class="species-name">${esc(sp.name_ko)}</span>
@@ -603,7 +709,7 @@ function renderDrawer(sp) {
   const isCaught = sp.catch_count > 0;
   const art = (isCaught && sp.photo_url)
     ? `<img src="${esc(sp.photo_url)}" alt="${esc(sp.name_ko)} 대표 사진">`
-    : renderSilhouette(sp.silhouette_key);
+    : renderSilhouette(sp.silhouette_key, sp.slug);
   const artCls = isCaught ? '' : 'is-uncaught';
 
   const banText = sp.banned_period
@@ -617,8 +723,8 @@ function renderDrawer(sp) {
 
   const pbText = sp.pb_cm != null ? `${fmtCm(sp.pb_cm)}<small>cm</small>` : '—';
   const countText = `${sp.catch_count}<small>마리</small>`;
-  const waterList = state.species.filter((s) => s.water_type === sp.water_type);
-  const noIdx = waterList.findIndex((s) => s.slug === sp.slug);
+  const allList = state.species;
+  const noIdx = allList.findIndex((s) => s.slug === sp.slug);
   const noText = noIdx >= 0 ? ` · No. ${String(noIdx + 1).padStart(2, '0')}` : '';
 
   let historyHtml = '';
@@ -627,7 +733,7 @@ function renderDrawer(sp) {
       const d = dateParts(h.caught_at);
       const thumb = h.photo_url
         ? `<img src="${esc(h.photo_url)}" alt="" loading="lazy">`
-        : renderSilhouette(sp.silhouette_key);
+        : renderSilhouette(sp.silhouette_key, sp.slug);
       return `<li class="history-item">
         <div class="h-thumb">${thumb}</div>
         <div class="h-main">
@@ -651,7 +757,7 @@ function renderDrawer(sp) {
     </div>
     <div class="drawer-body">
       <div class="drawer-titleblock">
-        <p class="eyebrow">${WATER_LABEL[sp.water_type]} · ${esc(sp.category)}${noText}</p>
+        <p class="eyebrow">${WATER_LABEL[sp.water_type]} · ${esc(sp.category)}${noText}${sp.is_custom ? ' · 직접 추가' : ''}</p>
         <h2 class="drawer-title">${esc(sp.name_ko)}<span class="drawer-en">${esc(sp.name_en || '')}</span></h2>
       </div>
       <p class="drawer-desc">${esc(sp.description || '')}</p>
@@ -763,15 +869,17 @@ function renderSelectedSpecies() {
   const results = $('#species-results', view);
   if (!form || !sel) return;
   const sp = form.species;
+  const addBtn = $('#species-add-custom', view);
   if (!sp) {
     sel.hidden = true;
     sel.innerHTML = '';
     if (searchBox) searchBox.hidden = false;
     if (results) results.hidden = false;
+    if (addBtn) addBtn.hidden = false;
     return;
   }
   const base = state.species.find((s) => s.id === sp.id) || sp;
-  const art = base.caught && base.photo_url ? `<img src="${esc(base.photo_url)}" alt="">` : renderSilhouette(base.silhouette_key);
+  const art = base.caught && base.photo_url ? `<img src="${esc(base.photo_url)}" alt="">` : renderSilhouette(base.silhouette_key, base.slug);
   const bait = $('#f-bait');
   if (bait && base.typical_bait) bait.placeholder = `예: ${base.typical_bait}`;
   const ctx = form.pbContext || { count: base.catch_count || 0, pb: base.pb_cm };
@@ -788,6 +896,7 @@ function renderSelectedSpecies() {
     <button type="button" class="ss-change" id="species-change-btn">변경</button>`;
   if (searchBox) searchBox.hidden = true;
   if (results) { results.innerHTML = ''; results.hidden = true; }
+  if (addBtn) addBtn.hidden = true;
   $('#species-change-btn', sel).addEventListener('click', () => {
     form.species = null;
     form.speciesQuery = '';
@@ -815,7 +924,7 @@ function renderFormSpeciesResults() {
     return;
   }
   ul.innerHTML = list.map((s) => {
-    const art = s.caught && s.photo_url ? `<img src="${esc(s.photo_url)}" alt="" loading="lazy">` : renderSilhouette(s.silhouette_key);
+    const art = s.caught && s.photo_url ? `<img src="${esc(s.photo_url)}" alt="" loading="lazy">` : renderSilhouette(s.silhouette_key, s.slug);
     return `<li><button type="button" class="species-result" role="option" data-id="${s.id}">
       <span class="sr-art ${s.caught ? 'is-caught' : ''}">${art}</span>
       <span class="sr-info">
@@ -943,6 +1052,7 @@ function addViewSkeleton() {
           <input id="species-search" class="input search-input" type="search" placeholder="어종명 검색 (초성 가능 · 예: ㄱㅇ)" autocomplete="off" enterkeyhint="search">
         </div>
         <ul id="species-results" class="species-results" role="listbox" aria-label="어종 검색 결과"></ul>
+        <button type="button" id="species-add-custom" class="species-add-custom" hidden>찾는 어종이 없나요? <b>새 어종 직접 추가</b></button>
       </div>
     </section>
 
@@ -1014,7 +1124,7 @@ function renderAddView() {
   const form = state.form;
   view.classList.toggle('accent-sea', form.water === 'sea');
   view.classList.toggle('accent-fresh', form.water === 'fresh');
-  view.innerHTML = addViewSkeleton();
+  view.innerHTML = `<div class="wrap">${addViewSkeleton()}</div>`;
   bindAddEvents();
   renderPhotoPreview();
   renderSelectedSpecies();
@@ -1102,6 +1212,15 @@ function bindAddEvents() {
   $('#species-results', view).addEventListener('click', (e) => {
     const btn = e.target.closest('.species-result');
     if (btn) selectFormSpeciesById(Number(btn.dataset.id));
+  });
+  const addCustomBtn = $('#species-add-custom', view);
+  if (addCustomBtn) addCustomBtn.addEventListener('click', () => {
+    openNewSpeciesModal({
+      defaultWater: form.water,
+      onCreated: (item) => {
+        selectFormSpeciesById(item.id);
+      },
+    });
   });
 
   // date / length / weight / text fields
@@ -1280,7 +1399,7 @@ async function mountAdd(params) {
 
   if (editId) {
     view.className = 'view';
-    view.innerHTML = '<div class="empty-state">기록을 불러오는 중…</div>';
+    view.innerHTML = '<div class="wrap"><div class="empty-state">기록을 불러오는 중…</div></div>';
     try {
       const res = await api(`/api/catches/${encodeURIComponent(editId)}`);
       const c = res.item;
@@ -1318,8 +1437,8 @@ async function mountAdd(params) {
       } catch { /* ignore */ }
       renderAddView();
     } catch (err) {
-      view.innerHTML = `<div class="empty-state"><strong>기록을 불러오지 못했습니다</strong>${esc(err.message)}
-        <div style="margin-top:14px"><a class="btn btn-outline" href="#/records">기록 목록으로</a></div></div>`;
+      view.innerHTML = `<div class="wrap"><div class="empty-state"><strong>기록을 불러오지 못했습니다</strong>${esc(err.message)}
+        <div style="margin-top:14px"><a class="btn btn-outline" href="#/records">기록 목록으로</a></div></div></div>`;
     }
     return;
   }
@@ -1468,7 +1587,7 @@ function renderRecordsList() {
   empty.hidden = true;
   list.innerHTML = items.map((c) => {
     const d = dateParts(c.caught_at);
-    const thumb = c.photo_url ? `<img src="${esc(c.photo_url)}" alt="" loading="lazy">` : renderSilhouette(c.silhouette_key);
+    const thumb = c.photo_url ? `<img src="${esc(c.photo_url)}" alt="" loading="lazy">` : renderSilhouette(c.silhouette_key, c.species_slug);
     const subs = [];
     if (c.bait) subs.push(`미끼 ${esc(c.bait)}`);
     if (c.weight_kg != null) subs.push(`무게 ${fmtKg(c.weight_kg)}kg`);
@@ -1502,6 +1621,7 @@ function renderRecordsList() {
 async function mountRecords() {
   const view = $('#view-records');
   view.innerHTML = `
+    <div class="wrap">
     <div class="view-head">
       <p class="view-eyebrow">CATCH LOG · ARCHIVE</p>
       <h1 class="view-title">기록</h1>
@@ -1527,6 +1647,7 @@ async function mountRecords() {
     </div>
     <div id="records-list" class="records-list"></div>
     <div id="records-empty" class="empty-state" hidden></div>
+    </div>
   `;
 
   $('#rec-water', view).addEventListener('click', (e) => {
@@ -1616,14 +1737,14 @@ async function onRecordAction(e) {
 
 async function mountStats() {
   const view = $('#view-stats');
-  view.innerHTML = '<div class="view-head"><p class="view-eyebrow">FIELD NOTES · STATISTICS</p><h1 class="view-title">통계</h1><p class="view-sub">불러오는 중…</p></div>';
+  view.innerHTML = '<div class="wrap"><div class="view-head"><p class="view-eyebrow">FIELD NOTES · STATISTICS</p><h1 class="view-title">통계</h1><p class="view-sub">불러오는 중…</p></div></div>';
   let data;
   try {
     data = await api('/api/stats');
     state.statsDirty = false;
   } catch (err) {
-    view.innerHTML = `<div class="view-head"><p class="view-eyebrow">FIELD NOTES · STATISTICS</p><h1 class="view-title">통계</h1></div>
-      <div class="empty-state"><strong>통계를 불러오지 못했습니다</strong>${esc(err.message)}</div>`;
+    view.innerHTML = `<div class="wrap"><div class="view-head"><p class="view-eyebrow">FIELD NOTES · STATISTICS</p><h1 class="view-title">통계</h1></div>
+      <div class="empty-state"><strong>통계를 불러오지 못했습니다</strong>${esc(err.message)}</div></div>`;
     return;
   }
   renderStats(data);
@@ -1673,6 +1794,7 @@ function renderStats(data) {
   };
 
   view.innerHTML = `
+    <div class="wrap">
     <div class="view-head">
       <p class="view-eyebrow">FIELD NOTES · STATISTICS</p>
       <h1 class="view-title">통계</h1>
@@ -1732,7 +1854,162 @@ function renderStats(data) {
         ${rankListHtml(data.top_baits, '회')}
       </div>
     </section>
+    </div>
   `;
+}
+
+/* ───────────────────────── 새 어종 직접 추가 모달 ───────────────────────── */
+
+const SHAPE_OPTIONS = [
+  ['bream', '돔형', '체고가 높은 돔·붕어·잉어형'],
+  ['flat', '평체', '가자미·넙치·쥐치·홍어형'],
+  ['fusiform', '방추형', '고등어·삼치·참치·회유성'],
+  ['rockfish', '우럭형', '큰 머리·등가시·바리·쏘가리'],
+  ['elongate', '장어형', '장어·꽁치·갈치처럼 길쭉'],
+  ['small', '소형', '멸치·피라미·송사리·빙어'],
+  ['cephalopod', '오징어형', '오징어·갑오징어·한치'],
+  ['octopus', '문어형', '문어·낙지·주꾸미'],
+  ['crab', '게형', '게·대게·꽃게'],
+  ['catfish', '메기형', '메기·동자개·가물치'],
+];
+
+function openNewSpeciesModal({ defaultWater = 'sea', defaultCategory = '', onCreated = null } = {}) {
+  const root = $('#modal-root');
+  if (!root) return;
+  const local = { water: defaultWater === 'fresh' ? 'fresh' : 'sea', shape: 'fusiform', saving: false };
+  root.innerHTML = `
+    <form class="modal-card species-modal" id="ns-form" role="dialog" aria-modal="true" aria-label="새 어종 직접 추가" novalidate>
+      <div class="ns-head">
+        <div>
+          <p class="ns-kicker">ADD SPECIES</p>
+          <h2 class="ns-title">새 어종 직접 추가</h2>
+          <p class="ns-sub">도감에 없는 희귀종·손님고기를 내 도감에 더합니다.</p>
+        </div>
+        <button type="button" class="icon-btn ns-close" id="ns-close" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
+      </div>
+      <div class="ns-preview" id="ns-preview" aria-hidden="true"></div>
+      <div class="field">
+        <label class="section-label" for="ns-name">어종명 <span class="req">필수</span></label>
+        <input id="ns-name" class="input" type="text" maxlength="40" placeholder="예: 만새기, 보라돌돔" autocomplete="off" required>
+      </div>
+      <div class="field-grid two">
+        <div class="field">
+          <span class="section-label">수역</span>
+          <div class="seg-switch" role="group" aria-label="바다/민물 선택">
+            <button type="button" class="seg-btn ${local.water === 'sea' ? 'is-active' : ''}" data-ns-water="sea">바다</button>
+            <button type="button" class="seg-btn ${local.water === 'fresh' ? 'is-active' : ''}" data-ns-water="fresh">민물</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="section-label" for="ns-category">분류 <span class="optional">선택</span></label>
+          <input id="ns-category" class="input" type="text" maxlength="30" list="ns-cat-list" placeholder="기타·희귀종" autocomplete="off" value="${esc(defaultCategory)}">
+          <datalist id="ns-cat-list"></datalist>
+        </div>
+      </div>
+      <div class="field">
+        <label class="section-label" for="ns-name-en">영문명 <span class="optional">선택</span></label>
+        <input id="ns-name-en" class="input" type="text" maxlength="80" placeholder="예: Mahi-mahi" autocomplete="off">
+      </div>
+      <div class="field">
+        <span class="section-label">체형 <span class="optional">컬러 일러스트 미리보기</span></span>
+        <div class="ns-shapes" id="ns-shapes" role="radiogroup" aria-label="체형 선택"></div>
+      </div>
+      <div class="field">
+        <label class="section-label" for="ns-desc">설명 <span class="optional">선택</span></label>
+        <textarea id="ns-desc" class="input textarea" rows="2" maxlength="500" placeholder="특징, 잡히는 포인트 등"></textarea>
+      </div>
+      <p id="ns-error" class="form-error" role="alert" hidden></p>
+      <div class="confirm-actions ns-actions">
+        <button type="button" class="btn btn-quiet" id="ns-cancel">취소</button>
+        <button type="submit" class="btn btn-primary" id="ns-submit">도감에 추가</button>
+      </div>
+    </form>`;
+  root.hidden = false;
+  document.body.classList.add('no-scroll');
+  state.closeModalFn = closeModal;
+
+  const allCats = [...new Set([...(state.categories.sea || []), ...(state.categories.fresh || [])])];
+  const catList = $('#ns-cat-list', root);
+  if (catList) catList.innerHTML = allCats.map((c) => `<option value="${esc(c)}"></option>`).join('');
+
+  const shapesEl = $('#ns-shapes', root);
+  shapesEl.innerHTML = SHAPE_OPTIONS.map(([key, label, hint]) => `
+    <button type="button" class="ns-shape" data-shape="${key}" role="radio" aria-checked="false" title="${esc(hint)}">
+      <span class="ns-shape-art">${renderSilhouette(key)}</span>
+      <span class="ns-shape-label">${esc(label)}</span>
+    </button>`).join('');
+
+  const preview = $('#ns-preview', root);
+  const renderPreview = () => {
+    preview.className = `ns-preview ${local.water}`;
+    preview.innerHTML = renderSilhouette(local.shape);
+    $$('#ns-shapes .ns-shape', root).forEach((b) => {
+      const on = b.dataset.shape === local.shape;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+  };
+  shapesEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.ns-shape');
+    if (!btn) return;
+    local.shape = btn.dataset.shape;
+    renderPreview();
+  });
+  $$('.seg-btn[data-ns-water]', root).forEach((btn) => btn.addEventListener('click', () => {
+    local.water = btn.dataset.nsWater === 'fresh' ? 'fresh' : 'sea';
+    $$('.seg-btn[data-ns-water]', root).forEach((b) => b.classList.toggle('is-active', b === btn));
+    renderPreview();
+  }));
+  renderPreview();
+
+  $('#ns-close', root).addEventListener('click', closeModal);
+  $('#ns-cancel', root).addEventListener('click', closeModal);
+  root.onclick = (e) => { if (e.target === root) closeModal(); };
+
+  const formEl = $('#ns-form', root);
+  formEl.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (local.saving) return;
+    const errEl = $('#ns-error', root);
+    errEl.hidden = true;
+    const nameInput = $('#ns-name', root);
+    const name = nameInput.value.trim();
+    if (!name) {
+      errEl.textContent = '어종명을 입력해 주세요.';
+      errEl.hidden = false;
+      nameInput.focus();
+      return;
+    }
+    const payload = {
+      name_ko: name,
+      water_type: local.water,
+      category: $('#ns-category', root).value.trim(),
+      name_en: $('#ns-name-en', root).value.trim(),
+      description: $('#ns-desc', root).value.trim(),
+      silhouette_key: local.shape,
+    };
+    const btn = $('#ns-submit', root);
+    local.saving = true;
+    btn.disabled = true;
+    btn.textContent = '추가 중…';
+    try {
+      const res = await api('/api/species', { method: 'POST', body: payload });
+      const item = res.item;
+      closeModal();
+      await loadSpecies();
+      const created = state.species.find((s) => s.id === item.id) || item;
+      toast(`‘${created.name_ko}’${josa(created.name_ko, '을/를')} 도감에 추가했습니다.`);
+      if (onCreated) onCreated(created);
+    } catch (err) {
+      errEl.textContent = err.message || '어종을 추가하지 못했습니다.';
+      errEl.hidden = false;
+      local.saving = false;
+      btn.disabled = false;
+      btn.textContent = '도감에 추가';
+      if (err.status === 409) nameInput.select();
+    }
+  });
+  setTimeout(() => { const inp = $('#ns-name', root); if (inp) inp.focus(); }, 40);
 }
 
 /* ───────────────────────── 부팅 ───────────────────────── */
@@ -1751,6 +2028,7 @@ function bindStaticEvents() {
 
 async function boot() {
   bindStaticEvents();
+  fillLoginCollage();
   try {
     const me = await api('/api/auth/me', { noAuthRedirect: true });
     if (me && me.authenticated) await enterApp();

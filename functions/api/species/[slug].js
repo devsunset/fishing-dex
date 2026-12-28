@@ -63,3 +63,28 @@ export async function onRequestGet(context) {
     return fail(500, '어종 정보를 불러오지 못했습니다.', { detail: String(err && err.message ? err.message : err) });
   }
 }
+
+// 직접 추가한 어종(is_custom=1)만, 연결된 조과가 0건일 때만 삭제할 수 있다.
+export async function onRequestDelete(context) {
+  const { env, params } = context;
+  try {
+    const slug = String(params.slug || '');
+    const row = await env.DB.prepare(
+      'SELECT id, slug, name_ko, is_custom FROM species WHERE slug = ?'
+    ).bind(slug).first();
+    if (!row) return fail(404, '어종을 찾을 수 없습니다.');
+    if (Number(row.is_custom || 0) !== 1) {
+      return fail(403, '기본 어종은 삭제할 수 없습니다.');
+    }
+    const ref = await env.DB.prepare(
+      'SELECT COUNT(*) AS n FROM catches WHERE species_id = ?'
+    ).bind(row.id).first();
+    if (Number(ref && ref.n) > 0) {
+      return fail(409, '조과 기록이 있는 어종은 삭제할 수 없습니다.');
+    }
+    await env.DB.prepare('DELETE FROM species WHERE id = ?').bind(row.id).run();
+    return json({ ok: true, deleted: slug });
+  } catch (err) {
+    return fail(500, '어종을 삭제하지 못했습니다.', { detail: String(err && err.message ? err.message : err) });
+  }
+}

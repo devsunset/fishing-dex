@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """fishing-dex 어종 시드 SQL 생성기.
 
-migrations/0002_seed_species.sql 를 만든다. (바다 40종 + 민물 25종 = 65종)
+migrations/0002_seed_species.sql (기존 65종) 과 migrations/0003_expand_species.sql (전체 135종) 를 만든다.
+(바다 90종 + 민물 45종 = 135종, 신규 70종은 0003 에 포함)
 
 법정 금어기·금지체장 출처
 - 수산자원관리법 시행령 [별표 1] 수산자원의 포획·채취 금지 기간·구역 및 수심 (개정 2026-06-23)
@@ -422,13 +423,441 @@ SPECIES = [
          typical_bait="옥수수, 풀떡밥",
          description="잎을 먹는 대형 잉어과 어종. 4대강에서 잡힌다.",
          silhouette_key="fusiform", aliases=""),
+    # ───────────────────── 바다 확장 50종 (id 66~115) ─────────────────────
+    # 제주·남해·동해 인기종, 대물·갯바위·선상, 아열대 손님고기, 두족류·갑각류.
+    # 금어기·금지체장은 확실한 전국 공통 기준이 없는 신규종은 NULL/빈 문자열로 둔다.
+    dict(id=66, slug="hok-dom", name_ko="혹돔", name_en="Asian sheepshead wrasse", water_type="sea",
+         category="놀래기·혹돔류", season_text="여름 (6~8월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생새우, 집게살",
+         description="이마가 크게 부푼 대형 놀래기과 어종. 제주·남해 갯바위 대물 낚시의 대상이다.",
+         silhouette_key="rockfish", aliases="혹돔대물"),
+    dict(id=67, slug="gin-kkori-beng-e-dom", name_ko="긴꼬리벵에돔", name_en="Smallscale blackfish", water_type="sea",
+         category="벵에돔·황돔류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 녹차 떡밥, 메탈지그",
+         description="벵에돔과 닮았지만 꼬리지느러미가 길고 비늘이 잘다. 제주에서는 구릿·흑벵에돔으로 부른다.",
+         silhouette_key="bream", aliases="구릿,흑벵에돔,긴꼬리뱅에돔"),
+    dict(id=68, slug="bulk-bari", name_ko="붉바리", name_en="Red spotted grouper", water_type="sea",
+         category="바리류", season_text="여름~가을 (6~10월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이, 메탈지그",
+         description="몸에 붉은 점이 박힌 바리과 어종. 남해·제주 갯바위에서 만난다.",
+         silhouette_key="rockfish", aliases="붉은바리"),
+    dict(id=69, slug="neung-seong-eo", name_ko="능성어", name_en="Sevenband grouper", water_type="sea",
+         category="바리류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이, 미노우",
+         description="몸에 7개의 어두운 가로띠가 있는 대형 바리과 어종. 제주·남해 바위 지대에 산다.",
+         silhouette_key="rockfish", aliases="능성어류"),
+    dict(id=70, slug="jaba-ri", name_ko="자바리", name_en="Longtooth grouper", water_type="sea",
+         category="바리류", season_text="봄~가을 (4~9월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이, 살아있는 미끼",
+         description="제주에서는 다금바리라 부르는 대형 바리과 어종. 바위 굴 주변에서 대물이 나온다.",
+         silhouette_key="rockfish", aliases="다금바리"),
+    dict(id=71, slug="jaet-bang-eo", name_ko="잿방어", name_en="Greater amberjack", water_type="sea",
+         category="전갱이·방어류", season_text="여름~가을 (6~10월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생멸치, 메탈지그, 미노우",
+         description="방어·부시리와 비슷하지만 눈 뒤에서 등지느러미 앞까지 이어지는 지느러미막이 특징인 대형 회유성 어종.",
+         silhouette_key="fusiform", aliases=""),
+    dict(id=72, slug="jul-samchi", name_ko="줄삼치", name_en="Korean seerfish", water_type="sea",
+         category="고등어·삼치류", season_text="여름~가을 (7~10월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생멸치, 메탈지그, 미노우",
+         description="삼치와 닮았지만 옆줄을 따라 점이 줄지어 있는 삼치류. 남해 먼바다에서 만난다.",
+         silhouette_key="fusiform", aliases=""),
+    dict(id=73, slug="dong-gal-samchi", name_ko="동갈삼치", name_en="Spotted seerfish", water_type="sea",
+         category="고등어·삼치류", season_text="봄~가을 (5~10월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생멸치, 메탈지그",
+         description="몸 옆면에 둥근 점이 여러 개 박힌 삼치류. 제주·남해에서는 알삼치로도 부른다.",
+         silhouette_key="fusiform", aliases="알삼치"),
+    dict(id=74, slug="galchi", name_ko="갈치", name_en="Largehead hairtail", water_type="sea",
+         category="갈치류", season_text="가을~겨울 (9~12월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="꽁치·고등어 살, 오징어 미끼, 야광 채비",
+         description="칼처럼 납작하고 긴 몸통의 야행성 어종. 제주 밤 갈치낚시의 주인공.",
+         silhouette_key="elongate", aliases="제주갈치,참갈치"),
+    dict(id=75, slug="cham-da-rang-eo", name_ko="참다랑어", name_en="Pacific bluefin tuna", water_type="sea",
+         category="다랑어·참치류", season_text="가을~겨울",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생멸치, 트롤링 루어, 메탈지그",
+         description="참치류 가운데 몸집이 가장 큰 대형 회유성 어종. 선상 원투·트롤링 대상.",
+         silhouette_key="fusiform", aliases="참치,블루핀튜나"),
+    dict(id=76, slug="ga-da-rang-eo", name_ko="가다랑어", name_en="Skipjack tuna", water_type="sea",
+         category="다랑어·참치류", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="메탈지그, 생멸치, 잔멸치",
+         description="배 쪽에 줄무늬가 있는 가다랑어류. 제주·남해 선상에서 빠르게 낚인다.",
+         silhouette_key="fusiform", aliases="가다랑어회,스키핵튜나"),
+    dict(id=77, slug="hwang-da-rang-eo", name_ko="황다랑어", name_en="Yellowfin tuna", water_type="sea",
+         category="다랑어·참치류", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생멸치, 메탈지그, 트롤링 루어",
+         description="지느러미가 노란빛인 대형 다랑어. 먼바다 선상 낚시 대상.",
+         silhouette_key="fusiform", aliases="황다랑어회,옐로핀튜나"),
+    dict(id=78, slug="ok-dom", name_ko="옥돔", name_en="Japanese tilefish", water_type="sea",
+         category="옥돔류", season_text="봄~가을 (3~10월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 오징어 살, 갯지렁이",
+         description="붉은빛 몸통에 이마가 둥근 고급 식용어. 제주·남해 갯바위·선상에서 잡힌다.",
+         silhouette_key="bream", aliases="옥도미"),
+    dict(id=79, slug="min-eo", name_ko="민어", name_en="Mi-iuy croaker", water_type="sea",
+         category="민어·조기류", season_text="여름 (6~8월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이, 오징어 살",
+         description="크고 울음소리를 내는 대형 민어과 어종. 서해·남해 하구 모래바닥에서 잡힌다.",
+         silhouette_key="fusiform", aliases=""),
+    dict(id=80, slug="jeom-seong-eo", name_ko="점성어", name_en="Spotted scat", water_type="sea",
+         category="아열대·손님고기", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="떡밥, 지렁이, 생새우",
+         description="몸에 둥근 점이 박히고 기수역에 사는 아열대 어종. 남해·제주 하구에서 만난다.",
+         silhouette_key="bream", aliases="점성어류"),
+    dict(id=81, slug="hwang-dom", name_ko="황돔", name_en="Yellowback seabream", water_type="sea",
+         category="벵에돔·황돔류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이",
+         description="등 쪽이 노란빛을 띠는 작은 돔류. 남해 모래·펄 바닥에서 잡힌다.",
+         silhouette_key="bream", aliases=""),
+    dict(id=82, slug="bulk-dom", name_ko="붉돔", name_en="Crimson seabream", water_type="sea",
+         category="벵에돔·황돔류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이",
+         description="몸 전체가 붉은빛인 작은 돔류. 남해 연안에서 조기낚시로 만난다.",
+         silhouette_key="bream", aliases="녹줄돔"),
+    dict(id=83, slug="yong-chi-nol-lae-gi", name_ko="용치놀래기", name_en="Multicolorfin wrasse", water_type="sea",
+         category="놀래기·혹돔류", season_text="여름 (6~8월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생새우, 작은 루어",
+         description="수컷은 청록빛, 암컷은 살색에 세로띠가 있는 놀래기. 씨알이 작아 미끼를 잘 물어뜯는다.",
+         silhouette_key="bream", aliases="술뱅이,용치"),
+    dict(id=84, slug="hwang-nol-lae-gi", name_ko="황놀래기", name_en="Yellow wrasse", water_type="sea",
+         category="놀래기·혹돔류", season_text="겨울~봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생새우",
+         description="몸이 넓적하고 꼬리지느러미 끝이 일자형인 놀래기. 겨울 외줄낚시에서 자주 걸린다.",
+         silhouette_key="bream", aliases="황놀래기류"),
+    dict(id=85, slug="dok-ga-si-chi", name_ko="독가시치", name_en="Mottled spinefoot", water_type="sea",
+         category="독가시치·쥐치류", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 떡밥, 해조류",
+         description="등지느러미 가시에 독이 있는 아열대성 어종. 제주·남해 연안에서 만난다.",
+         silhouette_key="bream", aliases="독가시치류"),
+    dict(id=86, slug="jwi-chi", name_ko="쥐치", name_en="Thread-sail filefish", water_type="sea",
+         category="독가시치·쥐치류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이, 미끼 조각",
+         description="가죽 같은 껍질과 날카로운 배가시가 있는 쥐치. 방파제·갯바위에서 흔히 잡힌다.",
+         silhouette_key="flat", aliases="쥐포"),
+    dict(id=87, slug="mal-jwi-chi", name_ko="말쥐치", name_en="Black scraper", water_type="sea",
+         category="독가시치·쥐치류", season_text="겨울~봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 오징어 살, 갯지렁이",
+         description="쥐치와 비슷하지만 몸빛이 어두운 말쥐치. 동해·남해에서 통발·낚시로 잡힌다.",
+         silhouette_key="flat", aliases="말쥐치회"),
+    dict(id=88, slug="gaek-ju-ri", name_ko="객주리", name_en="Unicorn leatherjacket", water_type="sea",
+         category="독가시치·쥐치류", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 해조류, 작은 지그",
+         description="이마에 뿔이 있고 꼬리가 긴 쥐치류. 제주에서는 거북복과 함께 객주리로 부른다.",
+         silhouette_key="flat", aliases="거북복,뿔쥐치"),
+    dict(id=89, slug="dal-go-gi", name_ko="달고기", name_en="John dory", water_type="sea",
+         category="달고기류", season_text="겨울~봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생멸치, 작은 지그, 생새우",
+         description="몸 옆에 어두운 점이 있는 납작한 달고기. 입이 크게 앞으로 나온다.",
+         silhouette_key="bream", aliases="달고기회"),
+    dict(id=90, slug="hong-eo", name_ko="홍어", name_en="Skate", water_type="sea",
+         category="홍어·가오리류", season_text="겨울~봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="오징어 살, 생선 살, 갯지렁이",
+         description="날개처럼 넓은 가슴지느러미를 가진 홍어. 모래·펄 바닥에서 잡힌다.",
+         silhouette_key="flat", aliases="간홍어,홍어회"),
+    dict(id=91, slug="ga-o-ri", name_ko="가오리", name_en="Ray", water_type="sea",
+         category="홍어·가오리류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="오징어 살, 생선 살, 갯지렁이",
+         description="가시가 있는 꼬리를 가진 가오리. 바닥 낚시에서 자주 걸린다.",
+         silhouette_key="flat", aliases="노랑가오리"),
+    dict(id=92, slug="bo-gu-chi", name_ko="보구치", name_en="Small yellow croaker", water_type="sea",
+         category="민어·조기류", season_text="가을~봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생새우, 떡밥",
+         description="참조기와 비슷한 황금빛 조기. 서해·남해 연안에서 잡힌다.",
+         silhouette_key="fusiform", aliases="참조기"),
+    dict(id=93, slug="baek-jo-gi", name_ko="백조기", name_en="Yellow croaker", water_type="sea",
+         category="민어·조기류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생새우, 떡밥",
+         description="부세로도 불리는 대형 조기. 남해·제주 연안에서 잡힌다.",
+         silhouette_key="fusiform", aliases="부세,부령조기"),
+    dict(id=94, slug="yang-tae", name_ko="양태", name_en="Bartail flathead", water_type="sea",
+         category="양태·삼세기류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이, 생미끼",
+         description="납작한 큰 머리에 아래입을 가진 저서 어종. 갯바위·방파제에서 만난다.",
+         silhouette_key="rockfish", aliases=""),
+    dict(id=95, slug="sam-se-gi", name_ko="삼세기", name_en="Sea raven", water_type="sea",
+         category="양태·삼세기류", season_text="겨울~봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이, 생선 살",
+         description="가슴지느러미가 넓고 머리에 가시가 있는 동해 대표 저서 어종.",
+         silhouette_key="rockfish", aliases=""),
+    dict(id=96, slug="im-yeon-su-eo", name_ko="임연수어", name_en="Atka mackerel", water_type="sea",
+         category="임연수어류", season_text="겨울~초봄 (12~3월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 생새우, 메탈지그",
+         description="몸에 어두운 가로띠가 있는 동해 겨울 어종. 쥐노래미와 함께 조과에 오른다.",
+         silhouette_key="fusiform", aliases="임연수어회"),
+    dict(id=97, slug="ja-ju-bok", name_ko="자주복", name_en="Tiger puffer", water_type="sea",
+         category="복어류", season_text="봄~여름 (3~6월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생새우, 오징어 살",
+         description="등에 흰 점이 흩어진 대형 복어. 복어류는 독이 있어 취급에 주의한다.",
+         silhouette_key="bream", aliases="참복"),
+    dict(id=98, slug="jol-bok", name_ko="졸복", name_en="Grass puffer", water_type="sea",
+         category="복어류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생새우",
+         description="작은 점이 빽빽한 복어. 방파제·갯바위 낚시에서 흔히 걸린다.",
+         silhouette_key="bream", aliases="털복"),
+    dict(id=99, slug="kka-chi-bok", name_ko="까치복", name_en="Yellowfin puffer", water_type="sea",
+         category="복어류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생새우, 작은 지그",
+         description="지느러미가 노란빛인 복어. 제주·남해에서 흔히 잡힌다.",
+         silhouette_key="bream", aliases=""),
+    dict(id=100, slug="seong-dae", name_ko="성대", name_en="Red gurnard", water_type="sea",
+         category="성대류", season_text="가을~봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생새우, 생미끼",
+         description="붉은 몸에 날개 같은 가슴지느러미가 있는 저서 어종. 담백한 살로 구이용으로 인기다.",
+         silhouette_key="rockfish", aliases="성대구이"),
+    dict(id=101, slug="kkom-chi", name_ko="꼼치", name_en="Snailfish", water_type="sea",
+         category="꼼치·물메기류", season_text="겨울~봄 (12~3월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생선 살",
+         description="아교질이 많은 미끌미끌한 저서 어종. 동해 겨울낚시에서 만난다.",
+         silhouette_key="elongate", aliases=""),
+    dict(id=102, slug="mul-me-gi", name_ko="물메기", name_en="Slime snailfish", water_type="sea",
+         category="꼼치·물메기류", season_text="겨울~초봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생선 살",
+         description="꼼치와 닮았지만 몸빛이 더 검은 물메기. 동해 포구에서 겨울에 잡힌다.",
+         silhouette_key="elongate", aliases=""),
+    dict(id=103, slug="be-do-ra-chi", name_ko="베도라치", name_en="Gunnel", water_type="sea",
+         category="베도라치류", season_text="봄~초여름",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 작은 지그, 해조류",
+         description="뱀장어처럼 길고 미끄러운 몸통의 어종. 바위틈·해조류 사이에 산다.",
+         silhouette_key="elongate", aliases=""),
+    dict(id=104, slug="man-sae-gi", name_ko="만새기", name_en="Mahi-mahi", water_type="sea",
+         category="아열대·손님고기", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생멸치, 트롤링 루어, 메탈지그",
+         description="황록색·파랑색의 화려한 몸빛과 이마 볏이 특징인 대형 회유성 어종. 제주 먼바다에서 손님고기로 만난다.",
+         silhouette_key="fusiform", aliases="마히마히"),
+    dict(id=105, slug="sil-jeon-gaeng-i", name_ko="실전갱이", name_en="Shrimp scad", water_type="sea",
+         category="전갱이·방어류", season_text="가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="사비키, 작은 지그, 생새우",
+         description="전갱이와 닮은 작은 회유성 어종. 집어등 아래에 떼로 몰려든다.",
+         silhouette_key="fusiform", aliases=""),
+    dict(id=106, slug="pa-rang-dom", name_ko="파랑돔", name_en="Blue devil", water_type="sea",
+         category="아열대·손님고기", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="작은 지그, 갯지렁이",
+         description="온몸이 선명한 파란색인 작은 아열대 어종. 제주·남해 조수 웅덩이에서 만난다.",
+         silhouette_key="bream", aliases="파랑돔류"),
+    dict(id=107, slug="ssol-bae-gam-peng", name_ko="쏠배감펭", name_en="Red lionfish", water_type="sea",
+         category="아열대·손님고기", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="작은 지그, 생새우",
+         description="부채처럼 펼친 지느러미 가시에 독이 있는 아열대 어종. 제주·남해에서 만난다.",
+         silhouette_key="rockfish", aliases="쏠배감펭류"),
+    dict(id=108, slug="na-bi-go-gi", name_ko="나비고기", name_en="Oriental butterflyfish", water_type="sea",
+         category="아열대·손님고기", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="작은 지그, 갯지렁이",
+         description="나비를 닮은 노란빛 아열대 어종. 제주·남해 갯바위 주변에서 헤엄친다.",
+         silhouette_key="bream", aliases="줄돔,나비고기류"),
+    dict(id=109, slug="cheong-jul-dom", name_ko="청줄돔", name_en="Morwong", water_type="sea",
+         category="아열대·손님고기", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생새우, 갯지렁이",
+         description="몸 위로 검은 줄무늬가 지나가는 아열대 어종. 제주 갯바위에서 만난다.",
+         silhouette_key="bream", aliases="청줄돔류"),
+    dict(id=110, slug="mu-nui-o-jing-eo", name_ko="무늬오징어", name_en="Bigfin reef squid", water_type="sea",
+         category="두족류", season_text="가을 (9~11월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="에기, 생새우",
+         description="몸통 옆에 지느러미가 길게 달린 오징어. 제주·남해에서는 흰오징어로도 부른다.",
+         silhouette_key="cephalopod", aliases="흰오징어,무늬오징어류"),
+    dict(id=111, slug="dae-po-al-o-jing-eo", name_ko="대포알오징어", name_en="Diamondback squid", water_type="sea",
+         category="두족류", season_text="겨울~초봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="에기, 야광 지그",
+         description="몸통이 넓고 둥근 대형 오징어. 제주·남해 먼바다에서 잡힌다.",
+         silhouette_key="cephalopod", aliases="창오징어"),
+    dict(id=112, slug="dol-mun-eo", name_ko="돌문어", name_en="Stone octopus", water_type="sea",
+         category="두족류", season_text="가을~봄",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="문어단지, 조개·오징어 미끼",
+         description="제주 갯바위 틈에 사는 문어. 참문어보다 몸집이 작고 살이 쫄깃하다.",
+         silhouette_key="octopus", aliases="제주문어"),
+    dict(id=113, slug="bul-eun-dae-ge", name_ko="붉은대게", name_en="Red snow crab", water_type="sea",
+         category="게류", season_text="봄·가을 성수기",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="대게 통발, 생선 미끼",
+         description="대게보다 붉고 다리가 길며 수심이 깊은 곳에 사는 갑각류. 동해에서 잡힌다.",
+         silhouette_key="crab", aliases="홍게,홍대게"),
+    dict(id=114, slug="dol-ge", name_ko="돌게", name_en="Asian shore crab", water_type="sea",
+         category="게류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯지렁이, 생선 살, 통발",
+         description="갯바위 틈에 사는 작은 게. 도다리·놀래기 낚시에 함께 잡히기도 한다.",
+         silhouette_key="crab", aliases=""),
+    dict(id=115, slug="ssok", name_ko="쏙", name_en="Japanese mud shrimp", water_type="sea",
+         category="갯벌·갑각류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="갯벌 채낚이",
+         description="갯벌 모래 속 구멍에 사는 갑각류. 서해 갯벌에서 간단한 도구로 채낚이한다.",
+         silhouette_key="elongate", aliases="쏙채낚이"),
+
+    # ───────────────────── 민물 확장 20종 (id 116~135) ─────────────────────
+    dict(id=116, slug="tteok-bung-eo", name_ko="떡붕어", name_en="Japanese crucian carp", water_type="fresh",
+         category="붕어·잉어류", season_text="봄~가을 (4~10월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="글루텐 떡밥, 옥수수, 지렁이",
+         description="몸이 더 둥글고 입이 작은 붕어류. 저수지에서 떡밥 낚시로 만난다.",
+         silhouette_key="bream", aliases="왜붕어"),
+    dict(id=117, slug="kkeu-ri", name_ko="끄리", name_en="Korean piscivorous chub", water_type="fresh",
+         category="황어·끄리류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="미노우, 작은 루어, 지렁이",
+         description="입이 크고 이빨이 날카로운 육식성 잉어과 어종. 강 중·상류에서 루어로 잡힌다.",
+         silhouette_key="fusiform", aliases=""),
+    dict(id=118, slug="kkeok-jeo-gi", name_ko="꺽저기", name_en="Korean aucha perch", water_type="fresh",
+         category="쏘가리·꺽지류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 작은 루어",
+         description="꺽지와 닮았지만 몸이 작고 비늘이 고운 민물 어종. 남쪽 맑은 계류에 산다.",
+         silhouette_key="rockfish", aliases="꺽지류"),
+    dict(id=119, slug="mi-kku-ri", name_ko="미꾸리", name_en="Pond loach", water_type="fresh",
+         category="미꾸리·장어류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 미꾸리 채비",
+         description="논과 얕은 개울 바닥에 사는 미꾸리과 어종. 미꾸라지보다 몸이 가늘다.",
+         silhouette_key="elongate", aliases=""),
+    dict(id=120, slug="hwang-eo", name_ko="황어", name_en="Pacific redfin", water_type="fresh",
+         category="황어·끄리류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 은어 떡밥, 작은 스푼",
+         description="산란기에 옆줄에 붉은빛 황색 띠가 나타나는 회유성 잉어과 어종. 동해 하천에서 만난다.",
+         silhouette_key="fusiform", aliases=""),
+    dict(id=121, slug="cham-ma-ja", name_ko="참마자", name_en="Longnose gudgeon", water_type="fresh",
+         category="모래무지·참마자류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 떡밥",
+         description="코가 길고 주둥이가 뾰족한 잉어과 어종. 맑은 자갈 바닥에서 산다.",
+         silhouette_key="fusiform", aliases=""),
+    dict(id=122, slug="mo-rae-mu-ji", name_ko="모래무지", name_en="Gudgeon", water_type="fresh",
+         category="모래무지·참마자류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 작은 떡밥",
+         description="모래 바닥을 뒤지며 사는 잉어과 어종. 하천 중·하류에서 흔하다.",
+         silhouette_key="fusiform", aliases=""),
+    dict(id=123, slug="swi-ri", name_ko="쉬리", name_en="Korean splendid chub", water_type="fresh",
+         category="피라미·버들치류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 작은 루어",
+         description="청록색과 주황색 줄무늬가 선명한 1급수 지표 어종. 섬진강·한강 상류에 산다.",
+         silhouette_key="small", aliases=""),
+    dict(id=124, slug="yeon-eo", name_ko="연어", name_en="Chum salmon", water_type="fresh",
+         category="송어·은어류", season_text="가을 (10~11월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="스푼, 플라이, 지렁이",
+         description="강으로 올라와 산란하는 회유성 어종. 동해 연안 하천에서 만난다.",
+         silhouette_key="fusiform", aliases="연어류"),
+    dict(id=125, slug="cheol-gap-sang-eo", name_ko="철갑상어", name_en="Sturgeon", water_type="fresh",
+         category="철갑상어류", season_text="사계절 (양식)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 떡밥, 생미끼",
+         description="몸에 단단한 골판이 줄지어 있는 대형 어종. 국내에서는 양식·방류 개체를 만난다.",
+         silhouette_key="elongate", aliases=""),
+    dict(id=126, slug="ja-ra", name_ko="자라", name_en="Chinese softshell turtle", water_type="fresh",
+         category="자라류", season_text="봄~가을 (5~9월)",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="생선 살, 지렁이",
+         description="등딱지가 부드러운 민물 거북. 낚시 중 바늘에 걸리는 '손님'으로 자주 만난다.",
+         silhouette_key="catfish", aliases=""),
+    dict(id=127, slug="dong-sa-ri", name_ko="동사리", name_en="Dark sleeper", water_type="fresh",
+         category="동사리류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 작은 지그",
+         description="큰 입에 반점이 있는 저서성 민물 어종. 돌 밑에 숨어 산다.",
+         silhouette_key="rockfish", aliases=""),
+    dict(id=128, slug="eol-luk-dong-sa-ri", name_ko="얼룩동사리", name_en="Korean dark sleeper", water_type="fresh",
+         category="동사리류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 작은 지그",
+         description="몸에 짙은 얼룩무늬가 있는 동사리류. 남부 지방 맑은 하천에 산다.",
+         silhouette_key="rockfish", aliases=""),
+    dict(id=129, slug="mil-eo", name_ko="밀어", name_en="Amur goby", water_type="fresh",
+         category="망둑·밀어류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 작은 떡밥",
+         description="하천 바닥에 붙어 사는 작은 망둑어류. 돌 밑에서 흔히 잡힌다.",
+         silhouette_key="rockfish", aliases=""),
+    dict(id=130, slug="sal-chi", name_ko="살치", name_en="Korean sharpbelly", water_type="fresh",
+         category="살치·치리류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 작은 루어, 떡밥",
+         description="가늘고 길게 생긴 잉어과 어종. 낚시 중 자주 바늘에 걸린다.",
+         silhouette_key="small", aliases=""),
+    dict(id=131, slug="chi-ri", name_ko="치리", name_en="Sharpbelly", water_type="fresh",
+         category="살치·치리류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 작은 떡밥",
+         description="살치와 비슷하지만 몸이 더 납작한 잉어과 어종. 4대강·저수지에 많다.",
+         silhouette_key="small", aliases=""),
+    dict(id=132, slug="baek-nyeon-eo", name_ko="백련어", name_en="Silver carp", water_type="fresh",
+         category="붕어·잉어류", season_text="여름~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="풀떡밥, 떡밥",
+         description="비늘이 작고 몸이 은백색인 대형 잉어과 어종. 4대강에서 점프하는 모습이 보인다.",
+         silhouette_key="fusiform", aliases=""),
+    dict(id=133, slug="cham-bung-eo", name_ko="참붕어", name_en="Topmouth gudgeon", water_type="fresh",
+         category="붕어·잉어류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="작은 떡밥, 지렁이",
+         description="입이 작고 몸이 가늘어 '참붕어'라 불리는 작은 잉어과 어종. 연못·개울에 흔하다.",
+         silhouette_key="small", aliases=""),
+    dict(id=134, slug="gi-reum-jong-gae", name_ko="기름종개", name_en="Spine loach", water_type="fresh",
+         category="미꾸리·장어류", season_text="봄~가을",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="지렁이, 작은 미끼",
+         description="몸 옆에 점줄이 있고 가시가 있는 작은 미꾸리과 어종. 맑은 자갈 바닥에 산다.",
+         silhouette_key="elongate", aliases=""),
+    dict(id=135, slug="jul-nap-ja-ru", name_ko="줄납자루", name_en="Korean oily bitterling", water_type="fresh",
+         category="납자루류", season_text="봄~여름",
+         banned_period="", ban=None, min_size_cm=None, min_size_note="",
+         typical_bait="작은 떡밥, 지렁이",
+         description="몸 옆에 푸른 줄이 지나가는 작은 잉어과 어종. 조개가 많은 맑은 하천에 산다.",
+         silhouette_key="bream", aliases=""),
 ]
 
-assert len(SPECIES) == 65, len(SPECIES)
-assert sum(1 for s in SPECIES if s["water_type"] == "sea") == 40
-assert sum(1 for s in SPECIES if s["water_type"] == "fresh") == 25
-assert len({s["slug"] for s in SPECIES}) == 65
-assert len({s["id"] for s in SPECIES}) == 65
+assert len(SPECIES) == 135, len(SPECIES)
+assert sum(1 for s in SPECIES if s["water_type"] == "sea") == 90
+assert sum(1 for s in SPECIES if s["water_type"] == "fresh") == 45
+assert len({s["slug"] for s in SPECIES}) == 135
+assert len({s["id"] for s in SPECIES}) == 135
+assert len({s["name_ko"] for s in SPECIES}) == 135
+assert {s["id"] for s in SPECIES if s["water_type"] == "sea"} == set(range(1, 41)) | set(range(66, 116))
+assert {s["id"] for s in SPECIES if s["water_type"] == "fresh"} == set(range(41, 66)) | set(range(116, 136))
 
 
 def q(v):
@@ -439,8 +868,39 @@ def q(v):
     return "'" + str(v).replace("'", "''") + "'"
 
 
-def main():
-    out = Path(__file__).resolve().parent.parent / "migrations" / "0002_seed_species.sql"
+COLS = ["id", "slug", "name_ko", "name_en", "water_type", "category", "season_text",
+        "banned_period", "ban_start_mmdd", "ban_end_mmdd", "min_size_cm", "min_size_note",
+        "typical_bait", "description", "silhouette_key", "aliases", "sort_order"]
+
+
+def row_values(s, sort_order):
+    ban = s.get("ban") or (None, None)
+    return [
+        s["id"], s["slug"], s["name_ko"], s["name_en"], s["water_type"], s["category"],
+        s["season_text"], s["banned_period"], ban[0], ban[1], s["min_size_cm"],
+        s["min_size_note"], s["typical_bait"], s["description"], s["silhouette_key"],
+        s["aliases"], sort_order,
+    ]
+
+
+def global_sort_orders():
+    """도감 번호와 같은 전역 순서: 바다 1~90, 민물 91~135 (물고기별 고유 번호 No. 1~135)."""
+    sea = [s for s in SPECIES if s["water_type"] == "sea"]
+    fresh = [s for s in SPECIES if s["water_type"] == "fresh"]
+    out = {}
+    n = 1
+    for s in sea:
+        out[s["id"]] = n
+        n += 1
+    for s in fresh:
+        out[s["id"]] = n
+        n += 1
+    return out
+
+
+def write_0002(out):
+    """기존 65종 시드(바다 40 + 민물 25) — 기존 파일과 동일하게 유지한다."""
+    legacy = [s for s in SPECIES if s["id"] <= 65]
     lines = [
         "-- fishing-dex — 한국 대표 어종 65종 시드 (바다 40종 + 민물 25종)",
         "-- 법정 금어기·금지체장은 수산자원관리법 시행령 별표 1(개정 2026-06-23)·별표 2(개정 2024-06-04) 기준.",
@@ -448,24 +908,51 @@ def main():
         "-- 재적용 가능하도록 id 기준 UPSERT 로 작성한다.",
         "",
     ]
-    cols = ["id", "slug", "name_ko", "name_en", "water_type", "category", "season_text",
-            "banned_period", "ban_start_mmdd", "ban_end_mmdd", "min_size_cm", "min_size_note",
-            "typical_bait", "description", "silhouette_key", "aliases", "sort_order"]
-    for idx, s in enumerate(SPECIES, start=1):
-        ban = s.get("ban") or (None, None)
-        vals = [
-            s["id"], s["slug"], s["name_ko"], s["name_en"], s["water_type"], s["category"],
-            s["season_text"], s["banned_period"], ban[0], ban[1], s["min_size_cm"],
-            s["min_size_note"], s["typical_bait"], s["description"], s["silhouette_key"],
-            s["aliases"], idx,
-        ]
+    for idx, s in enumerate(legacy, start=1):
+        vals = row_values(s, idx)
         lines.append(
-            f"INSERT INTO species ({', '.join(cols)}) VALUES ({', '.join(q(v) for v in vals)})\n"
+            f"INSERT INTO species ({', '.join(COLS)}) VALUES ({', '.join(q(v) for v in vals)})\n"
             f"  ON CONFLICT(id) DO UPDATE SET "
-            + ", ".join(f"{c}=excluded.{c}" for c in cols if c != "id") + ";"
+            + ", ".join(f"{c}=excluded.{c}" for c in COLS if c != "id") + ";"
+        )
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"wrote {out} ({len(legacy)} species)")
+
+
+def write_0003(out):
+    """확장 마이그레이션: is_custom 컬럼 + 135종 전체 시드(INSERT OR IGNORE).
+
+    - 0002 를 이미 적용한 DB 에서도, 0003 만 단독으로 적용한 DB 에서도 항상 135종이 되게 한다.
+    - 기존 65종의 id/slug 는 그대로 두고, 번호 순서만 전역 순서(바다 1~90, 민물 91~135)로 맞춘다.
+    - 커스텀 어종이 번호 136 부터 이어 붙을 수 있도록 sort_order 최대값이 135 가 된다.
+    """
+    store = global_sort_orders()
+    lines = [
+        "-- fishing-dex — 어종 마스터 135종 확장 (바다 90종 + 민물 45종) + 커스텀 어종 스키마",
+        "-- 기존 0002 시드(65종) 뒤에 적용하거나 0003 단독으로 적용해도 항상 sea 90 / fresh 45 = 135종이 된다.",
+        "-- 법정 금어기·금지체장은 확실한 전국 공통 기준만 넣고, 불확실한 신규종은 NULL + 화면 참고 고지로 둔다.",
+        "",
+        "-- 직접 추가 어종 표시 컬럼 (기본 어종 0 / 사용자 추가 1)",
+        "ALTER TABLE species ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 0;",
+        "",
+        "-- 기존 민물 25종(id 41~65)의 sort_order 를 전역 번호(91~115)로 이동 (재실행 안전)",
+        "UPDATE species SET sort_order = sort_order + 50 WHERE id BETWEEN 41 AND 65 AND sort_order BETWEEN 41 AND 65;",
+        "",
+        "-- 135종 전체를 INSERT OR IGNORE 로 시드 (이미 있는 id/slug 는 보존)",
+    ]
+    for s in SPECIES:
+        vals = row_values(s, store[s["id"]])
+        lines.append(
+            f"INSERT OR IGNORE INTO species ({', '.join(COLS)}) VALUES ({', '.join(q(v) for v in vals)});"
         )
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {out} ({len(SPECIES)} species)")
+
+
+def main():
+    mig = Path(__file__).resolve().parent.parent / "migrations"
+    write_0002(mig / "0002_seed_species.sql")
+    write_0003(mig / "0003_expand_species.sql")
 
 
 if __name__ == "__main__":

@@ -169,35 +169,44 @@ def run_flow(R, browser, base, *, label, viewport, mobile, species_query, specie
         R.check(f'[{label}] 모바일 하단 내비 표시 / 상단 내비 숨김', page.is_visible('.bottom-nav') and not page.is_visible('.top-nav'))
     else:
         R.check(f'[{label}] 데스크톱 상단 내비 표시 / 하단 내비 숨김', page.is_visible('.top-nav') and not page.is_visible('.bottom-nav'))
-    R.check(f'[{label}] 바다 40종 카드 렌더', wait_dex(page, 40))
+    R.check(f'[{label}] 바다 90종 카드 렌더', wait_dex(page, 90))
     check_no_overflow(R, page, f'{label} 도감 바다')
-    R.check(f'[{label}] 요약 "0 / 40마리"', '0' in page.inner_text('#dex-summary-num') and '40' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
+    R.check(f'[{label}] 요약 "0 / 90종"', '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
+    R.check(f'[{label}] 아웃도어 매거진 히어로 타이틀(바다 어종 도감) + 카드 일러스트 컬러',
+            page.inner_text('#dex-hero-title').strip() == '바다 어종 도감'
+            and page.locator('#view-dex .species-card .species-art svg.sil').count() > 0
+            and 'linearGradient' in page.locator('#view-dex .species-card .species-art svg.sil').first.evaluate('el => el.outerHTML'))
 
     # 4) 바다/민물 탭 전환
     page.click('#view-dex .water-btn[data-water="fresh"]')
-    R.check(f'[{label}] 민물 탭 → 25종', wait_dex(page, 25))
+    R.check(f'[{label}] 민물 탭 → 45종', wait_dex(page, 45))
     R.check(f'[{label}] 민물 탭 활성/요약', 'is-active' in page.get_attribute('#view-dex .water-btn[data-water="fresh"]', 'class')
-            and '25' in page.inner_text('#dex-summary-num') and 'accent-fresh' in page.get_attribute('#view-dex', 'class'),
+            and '45' in page.inner_text('#dex-summary-num') and 'accent-fresh' in page.get_attribute('#view-dex', 'class'),
             page.inner_text('#dex-summary-num'))
+    R.check(f'[{label}] 민물 히어로 타이틀(민물 어종 도감)', page.inner_text('#dex-hero-title').strip() == '민물 어종 도감', page.inner_text('#dex-hero-title'))
     check_no_overflow(R, page, f'{label} 도감 민물')
+    if shots and not mobile:
+        page.evaluate('() => window.scrollTo(0, 0)')
+        time.sleep(0.25)
+        page.screenshot(path=str(SHOTS / 'desktop-dex-fresh.png'))
     page.click('#view-dex .water-btn[data-water="sea"]')
-    R.check(f'[{label}] 바다 탭 복귀 → 40종', wait_dex(page, 40))
+    R.check(f'[{label}] 바다 탭 복귀 → 90종', wait_dex(page, 90))
 
     # 5) 초성 검색 + 일반 검색 + 지우기
     page.fill('#dex-search', 'ㄱㅇ')
-    R.check(f'[{label}] 초성 "ㄱㅇ" 검색 결과 표시', wait_until(lambda: 1 <= page.locator('#view-dex .species-card').count() < 40, 5))
+    R.check(f'[{label}] 초성 "ㄱㅇ" 검색 결과 표시', wait_until(lambda: 1 <= page.locator('#view-dex .species-card').count() < 90, 5))
     names = card_names(page)
     R.check(f'[{label}] 초성 "ㄱㅇ" → 광어 포함', '광어' in names, str(names))
     R.check(f'[{label}] 검색어 지우기 버튼 표시', page.is_visible('#dex-search-clear'))
     page.click('#dex-search-clear')
-    R.check(f'[{label}] 지우기 → 40종 복귀', wait_dex(page, 40))
+    R.check(f'[{label}] 지우기 → 90종 복귀', wait_dex(page, 90))
     page.fill('#dex-search', '쥐노래미')
     R.check(f'[{label}] 이름 검색 "쥐노래미" → 1종', wait_until(lambda: page.locator('#view-dex .species-card').count() == 1, 5))
     page.fill('#dex-search', '없는물고기zz')
     page.wait_for_selector('#dex-empty:not([hidden])', timeout=5000)
     R.check(f'[{label}] 없는 검색어 → 빈 상태 안내', '맞는 어종이 없습니다' in page.inner_text('#dex-empty'), page.inner_text('#dex-empty'))
     page.click('#dex-search-clear')
-    R.check(f'[{label}] 검색 초기화 → 40종', wait_dex(page, 40))
+    R.check(f'[{label}] 검색 초기화 → 90종', wait_dex(page, 90))
 
     # 6) 상태 필터 / 카테고리 필터
     page.click('#dex-status .chip[data-status="caught"]')
@@ -210,9 +219,9 @@ def run_flow(R, browser, base, *, label, viewport, mobile, species_query, specie
     n_uncaught = page.locator('#view-dex .species-card').count()
     n_caught_classes = page.locator('#view-dex .species-card.is-caught').count()
     R.check(f'[{label}] "미등록" 필터는 미등록 카드만', n_caught_classes == 0, f'count={n_uncaught}')
-    R.check(f'[{label}] 잡은 어종 + 미등록 = 40', n_caught + n_uncaught == 40, f'{n_caught}+{n_uncaught}')
+    R.check(f'[{label}] 잡은 어종 + 미등록 = 90', n_caught + n_uncaught == 90, f'{n_caught}+{n_uncaught}')
     page.click('#dex-status .chip[data-status="all"]')
-    wait_dex(page, 40)
+    wait_dex(page, 90)
 
     # 카테고리 돔류
     page.locator('#dex-categories .chip', has_text='돔류').first.click()
@@ -220,7 +229,7 @@ def run_flow(R, browser, base, *, label, viewport, mobile, species_query, specie
             str(page.locator('#view-dex .species-card').count()))
     R.check(f'[{label}] 돔류 카드 목록', set(card_names(page)) == {'참돔', '감성돔', '돌돔', '벵에돔', '자리돔'}, str(card_names(page)))
     page.locator('#dex-categories .chip', has_text='전체').first.click()
-    R.check(f'[{label}] 카테고리 전체 → 40종', wait_dex(page, 40))
+    R.check(f'[{label}] 카테고리 전체 → 90종', wait_dex(page, 90))
 
     # 7) 어종 상세 드로어
     page.locator('#view-dex .species-card', has_text=species_name).first.click()
@@ -500,7 +509,7 @@ def run_flow(R, browser, base, *, label, viewport, mobile, species_query, specie
 
     # 18) 도감 탭 최종 상태 스크린샷 (도감 바다 탭)
     click_nav(page, 'dex', mobile)
-    wait_dex(page, 40)
+    wait_dex(page, 90)
     page.click('#view-dex .water-btn[data-water="sea"]')
     time.sleep(0.2)
     if page.locator('#view-dex .species-card', has_text=species_name).count():
@@ -557,13 +566,13 @@ def run_narrow_check(R, browser, base):
     page.fill('#login-password', PASSWORD)
     page.click('#login-submit')
     page.wait_for_selector('#app-shell:not([hidden])', timeout=8000)
-    wait_dex(page, 40)
+    wait_dex(page, 90)
     check_no_overflow(R, page, '360 도감 바다')
     page.click('#view-dex .water-btn[data-water="fresh"]')
-    wait_dex(page, 25)
+    wait_dex(page, 45)
     check_no_overflow(R, page, '360 도감 민물')
     page.click('#view-dex .water-btn[data-water="sea"]')
-    wait_dex(page, 40)
+    wait_dex(page, 90)
     page.locator('#view-dex .species-card').first.click()
     page.wait_for_selector('#species-drawer:not([hidden]) #drawer-add-btn', timeout=8000)
     check_no_overflow(R, page, '360 어종 드로어')
@@ -588,6 +597,123 @@ def run_narrow_check(R, browser, base):
     check_no_overflow(R, page, '360 통계')
     real, expected = real_console_errors(store)
     R.check('[360] 콘솔 오류 0건', len(real) == 0 and len(store['pageerrors']) == 0, str(real[:2] + store['pageerrors'][:2]))
+    ctx.close()
+
+
+def run_custom_species_check(R, browser, base):
+    """새 희귀 어종 직접 추가 → 즉시 자동 선택 → 도감 표시 + 컬러 일러스트 렌더 검증."""
+    print('\n═══ 새 어종 직접 추가 흐름 ═══')
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+
+    login(page, base)
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=8000)
+    wait_dex(page, 90)
+
+    # 1) 도감 탭: 검색 결과 없음 → 빈 상태의 '직접 추가' 버튼
+    page.fill('#dex-search', '없는물고기zz')
+    page.wait_for_selector('#dex-empty:not([hidden])', timeout=5000)
+    R.check('[custom] 도감 빈 검색 결과에 새 어종 직접 추가 버튼',
+            page.locator('#dex-empty [data-new-species]').count() == 1)
+    page.click('#dex-empty [data-new-species]')
+    page.wait_for_selector('#modal-root #ns-form', timeout=5000)
+    R.check('[custom] 새 어종 모달 열림 + 체형 10종 선택지',
+            page.is_visible('#ns-form') and page.locator('#ns-shapes .ns-shape').count() == 10)
+    R.check('[custom] 모달 미리보기 컬러 일러스트(그라데이션)',
+            page.locator('#ns-preview svg.sil').count() == 1
+            and 'linearGradient' in page.locator('#ns-preview svg.sil').first.evaluate('el => el.outerHTML'))
+    page.fill('#ns-name', 'QA보라돌돔')
+    page.fill('#ns-category', '아열대·손님고기')
+    page.fill('#ns-name-en', 'QA violet rockfish')
+    page.click('#ns-shapes .ns-shape[data-shape="rockfish"]')
+    R.check('[custom] 체형 선택 → 미리보기 rockfish 로 교체',
+            'is-active' in page.get_attribute('#ns-shapes .ns-shape[data-shape="rockfish"]', 'class')
+            and 'sil-rockfish' in page.get_attribute('#ns-preview svg.sil', 'class'))
+    page.click('#ns-submit')
+    page.wait_for_selector('#modal-root #ns-form', state='detached', timeout=8000)
+    card = page.locator('#view-dex .species-card', has_text='QA보라돌돔')
+    R.check('[custom] 도감에 새 어종 카드 표시', wait_until(lambda: card.count() == 1, 8))
+    ctext = card.first.inner_text() if card.count() else ''
+    R.check('[custom] 카드: 직접 추가 표시 + No. 136 + 분류',
+            '직접 추가' in ctext and 'No. 136' in ctext and '아열대·손님고기' in ctext, ctext.replace('\n', ' | '))
+    svg_html = card.first.locator('.species-art svg.sil').evaluate('el => el.outerHTML') if card.count() else ''
+    R.check('[custom] 카드 컬러 일러스트 렌더(rockfish·그라데이션·유색 패스)',
+            'sil-rockfish' in svg_html and 'linearGradient' in svg_html and 'fill="url(#fg-' in svg_html, svg_html[:120])
+    R.check('[custom] 새 어종 추가 후 요약 0 / 91종', '91' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
+    R.check('[custom] 도감 검색어 초기화', page.input_value('#dex-search') == '')
+    check_no_overflow(R, page, 'custom 도감')
+
+    # 2) 조과 등록 화면: 찾는 어종 없음 → 새 어종 직접 추가 → 즉시 자동 선택
+    click_nav(page, 'add', False)
+    page.wait_for_selector('#catch-form', timeout=8000)
+    R.check('[custom] 조과 등록 화면 새 어종 직접 추가 버튼 표시', page.is_visible('#species-add-custom'))
+    page.fill('#species-search', '찾을수없는어종zz')
+    page.wait_for_selector('#species-results .species-results-empty', timeout=5000)
+    R.check('[custom] 검색 결과 없음 안내 + 하단 직접 추가 버튼 유지',
+            page.is_visible('#species-add-custom') and '없습니다' in page.inner_text('#species-results'))
+    page.click('#species-add-custom')
+    page.wait_for_selector('#modal-root #ns-form', timeout=5000)
+    page.fill('#ns-name', 'QA손님고기')
+    page.click('#ns-form [data-ns-water="fresh"]')
+    page.click('#ns-shapes .ns-shape[data-shape="bream"]')
+    R.check('[custom] 민물 + 돔형 선택 → 미리보기 fresh·bream',
+            'fresh' in page.get_attribute('#ns-preview', 'class')
+            and 'sil-bream' in page.get_attribute('#ns-preview svg.sil', 'class'))
+    page.click('#ns-submit')
+    page.wait_for_selector('#modal-root #ns-form', state='detached', timeout=8000)
+    R.check('[custom] 저장 직후 등록 폼에 새 어종 자동 선택',
+            wait_until(lambda: page.is_visible('#selected-species') and 'QA손님고기' in page.inner_text('#selected-species'), 6),
+            page.inner_text('#selected-species') if page.is_visible('#selected-species') else 'not selected')
+    R.check('[custom] 선택 후 검색창·직접추가 버튼 숨김',
+            not page.is_visible('#species-search') and not page.is_visible('#species-add-custom'))
+    R.check('[custom] 선택 어종 일러스트 표시',
+            page.locator('#selected-species .ss-art svg.sil-bream').count() == 1)
+    R.check('[custom] 새 어종 한국어 조사 안내(받침 있는 이름)',
+            'QA손님고기' in page.inner_text('#legal-banner') or '기타·희귀종' in page.inner_text('#selected-species'),
+            page.inner_text('#legal-banner')[:120])
+
+    page.fill('#f-length', '22.5')
+    page.fill('#f-spot', '제주 서귀포')
+    page.fill('#f-bait', '생새우')
+    page.click('#catch-submit')
+    page.wait_for_selector('#modal-root .modal-card', timeout=10000)
+    R.check('[custom] 새 어종 첫 조과 결과 모달(첫 포획 + 컬러 일러스트)',
+            page.inner_text('#modal-root .result-kicker').strip() == '첫 포획'
+            and 'QA손님고기' in page.inner_text('#modal-root .result-title')
+            and page.locator('#modal-root .result-art svg.sil-bream').count() == 1)
+    page.click('#modal-root [data-result="dex"]')
+    page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
+    R.check('[custom] 도감에서 보기 → 민물 탭 자동 전환', wait_until(lambda: 'accent-fresh' in page.get_attribute('#view-dex', 'class'), 6))
+    fresh_card = page.locator('#view-dex .species-card', has_text='QA손님고기')
+    R.check('[custom] 민물 도감에 등록 카드 표시(직접 추가 + PB 22.5cm)', wait_until(lambda: fresh_card.count() == 1, 8))
+    ftext = fresh_card.first.inner_text() if fresh_card.count() else ''
+    R.check('[custom] 등록 카드: No. 137 · 직접 추가 · PB 22.5cm · 1마리',
+            'No. 137' in ftext and '직접 추가' in ftext and 'PB 22.5cm' in ftext and '1마리' in ftext
+            and 'is-caught' in fresh_card.first.get_attribute('class'), ftext.replace('\n', ' | '))
+    check_no_overflow(R, page, 'custom 민물 도감')
+
+    # 3) 중복 이름으로 추가 시도 → 409 오류 표시 유지
+    click_nav(page, 'add', False)
+    page.wait_for_selector('#catch-form', timeout=8000)
+    page.click('#species-add-custom')
+    page.wait_for_selector('#modal-root #ns-form', timeout=5000)
+    page.fill('#ns-name', '광어')
+    page.click('#ns-submit')
+    page.wait_for_selector('#ns-error:not([hidden])', timeout=6000)
+    R.check('[custom] 중복 어종명 → 409 안내 + 모달 유지',
+            '이미 도감에 있는 어종' in page.inner_text('#ns-error') and page.is_visible('#ns-form'),
+            page.inner_text('#ns-error'))
+    page.click('#ns-cancel')
+    R.check('[custom] 취소 → 모달 닫힘', not page.is_visible('#ns-form'))
+
+    real, expected = real_console_errors(store)
+    # 의도한 중복 이름 409 응답의 네트워크 로그는 분리한다
+    dup_logs = [e for e in real if '409' in e[0] and e[1].endswith('/api/species')]
+    real = [e for e in real if e not in dup_logs]
+    R.check(f'[custom] 콘솔 오류 0건 (의도한 중복 409 네트워크 로그 {len(dup_logs)}건 제외)',
+            len(real) == 0 and len(store['pageerrors']) == 0, str(real[:2] + store['pageerrors'][:2]))
     ctx.close()
 
 
@@ -618,6 +744,7 @@ def main():
                 shots=True,
             )
             run_narrow_check(R, browser, base)
+            run_custom_species_check(R, browser, base)
         finally:
             browser.close()
 

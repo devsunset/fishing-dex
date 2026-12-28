@@ -75,7 +75,7 @@ def run_all(R, B):
     r = anon.get(f'{B}/api/health')
     j = r.json()
     R.check('health 200', r.status_code == 200 and j.get('ok') is True, str(j))
-    R.check('health species=65', j.get('species') == 65, str(j))
+    R.check('health species=135', j.get('species') == 135, str(j))
     R.check('health photo_storage=d1', j.get('photo_storage') == 'd1', str(j))
     r = anon.get(f'{B}/')
     R.check('index.html 200', r.status_code == 200 and '낚시도감' in r.text)
@@ -86,7 +86,7 @@ def run_all(R, B):
     r = anon.get(f'{B}/exif.js')
     R.check('exif.js 200', r.status_code == 200 and 'parseExifBuffer' in r.text)
     r = anon.get(f'{B}/silhouettes.js')
-    R.check('silhouettes.js 200', r.status_code == 200 and 'fill="currentColor"' in r.text)
+    R.check('silhouettes.js 200', r.status_code == 200 and 'linearGradient' in r.text and 'PALETTES' in r.text)
     r = anon.get(f'{B}/favicon.svg')
     R.check('favicon.svg 200', r.status_code == 200 and '<svg' in r.text)
     r = anon.get(f'{B}/fonts/PretendardVariable.woff2')
@@ -138,21 +138,25 @@ def run_all(R, B):
     r = s.get(f'{B}/api/species')
     d = r.json()
     items = d['items']
-    R.check('species list 200 & 65종', r.status_code == 200 and len(items) == 65, str(len(items)))
+    R.check('species list 200 & 135종', r.status_code == 200 and len(items) == 135, str(len(items)))
     sea = [x for x in items if x['water_type'] == 'sea']
     fresh = [x for x in items if x['water_type'] == 'fresh']
-    R.check('sea 40 / fresh 25', len(sea) == 40 and len(fresh) == 25, f'{len(sea)}/{len(fresh)}')
-    R.check('summary totals 40/25/65', d['summary']['sea']['total'] == 40 and d['summary']['fresh']['total'] == 25 and d['summary']['total']['total'] == 65)
+    R.check('sea 90 / fresh 45', len(sea) == 90 and len(fresh) == 45, f'{len(sea)}/{len(fresh)}')
+    R.check('summary totals 90/45/135', d['summary']['sea']['total'] == 90 and d['summary']['fresh']['total'] == 45 and d['summary']['total']['total'] == 135)
     R.check('all uncaught initially', d['summary']['total']['caught'] == 0 and all(not x['caught'] for x in items))
+    R.check('all built-in species is_custom=false', all(x.get('is_custom') is False for x in items))
     R.check('categories sea/fresh non-empty', len(d['categories']['sea']) >= 8 and len(d['categories']['fresh']) >= 6,
             f"{len(d['categories']['sea'])}/{len(d['categories']['fresh'])}")
     need = {'id', 'slug', 'name_ko', 'name_en', 'water_type', 'category', 'season_text', 'banned_period',
-            'min_size_cm', 'typical_bait', 'description', 'silhouette_key', 'aliases', 'catch_count', 'pb_cm', 'caught'}
+            'min_size_cm', 'typical_bait', 'description', 'silhouette_key', 'aliases', 'catch_count', 'pb_cm', 'caught', 'is_custom'}
     R.check('species item fields complete', all(need <= set(x.keys()) for x in items))
     R.check('all silhouette keys known',
             set(x['silhouette_key'] for x in items) <= {'bream', 'flat', 'fusiform', 'rockfish', 'elongate', 'small', 'cephalopod', 'octopus', 'crab', 'catfish'},
             str(set(x['silhouette_key'] for x in items)))
-    R.check('slugs unique', len({x['slug'] for x in items}) == 65)
+    R.check('slugs unique', len({x['slug'] for x in items}) == 135)
+    R.check('names unique', len({x['name_ko'] for x in items}) == 135)
+    R.check('sort_order 1..135 global (sea 1~90, fresh 91~135)',
+            sorted(x['sort_order'] for x in sea) == list(range(1, 91)) and sorted(x['sort_order'] for x in fresh) == list(range(91, 136)))
 
     # 법정 데이터 스팟 체크 (수산자원관리법 시행령 별표 기준)
     by = {x['slug']: x for x in items}
@@ -170,14 +174,19 @@ def run_all(R, B):
             by['cham-dom']['min_size_cm'] == 24 and by['gamseong-dom']['min_size_cm'] == 25 and by['gamseong-dom']['ban_start_mmdd'] == '05-01' and by['dol-dom']['min_size_cm'] == 24)
     R.check('농어 30 / 대구 35(1-16~2-15) / 방어 30',
             by['nong-eo']['min_size_cm'] == 30 and by['daegu']['min_size_cm'] == 35 and by['daegu']['ban_start_mmdd'] == '01-16' and by['bang-eo']['min_size_cm'] == 30)
-    R.check('민물 25종은 금지체장/금어기 NULL',
+    R.check('민물 45종은 금지체장/금어기 NULL',
             all(x['min_size_cm'] is None and not x['banned_period'] and x['ban_start_mmdd'] is None for x in fresh))
+    R.check('확장 대표종 포함 (혹돔·자바리·참다랑어·만새기·무늬오징어·쏙)',
+            {'혹돔', '자바리', '참다랑어', '만새기', '무늬오징어', '쏙'} <= {x['name_ko'] for x in sea})
+    R.check('확장 민물 대표종 포함 (떡붕어·끄리·쉬리·철갑상어·줄납자루)',
+            {'떡붕어', '끄리', '쉬리', '철갑상어', '줄납자루'} <= {x['name_ko'] for x in fresh})
+    R.check('다금바리 alias → 자바리', [x['name_ko'] for x in items if x['name_ko'] == '자바리' and '다금바리' in x['aliases']] == ['자바리'])
 
     # filters
     r = s.get(f'{B}/api/species', params={'water': 'sea'})
-    R.check('filter water=sea → 40', len(r.json()['items']) == 40)
+    R.check('filter water=sea → 90', len(r.json()['items']) == 90)
     r = s.get(f'{B}/api/species', params={'water': 'fresh'})
-    R.check('filter water=fresh → 25', len(r.json()['items']) == 25)
+    R.check('filter water=fresh → 45', len(r.json()['items']) == 45)
     r = s.get(f'{B}/api/species', params={'q': '광어'})
     names = [x['name_ko'] for x in r.json()['items']]
     R.check('search 광어', '광어' in names and len(names) == 1, str(names))
@@ -198,13 +207,15 @@ def run_all(R, B):
     R.check('alias search 조피볼락 → 우럭', [x['name_ko'] for x in r.json()['items']] == ['우럭'])
     r = s.get(f'{B}/api/species', params={'q': 'flounder'})
     R.check('english search flounder → 광어', '광어' in [x['name_ko'] for x in r.json()['items']])
+    r = s.get(f'{B}/api/species', params={'q': '다금바리'})
+    R.check('alias search 다금바리 → 자바리', [x['name_ko'] for x in r.json()['items']] == ['자바리'])
     r = s.get(f'{B}/api/species', params={'q': 'zzzz'})
     R.check('search no match → []', r.json()['items'] == [])
     r = s.get(f'{B}/api/species', params={'water': 'sea', 'category': '돔류'})
     dom = [x['name_ko'] for x in r.json()['items']]
     R.check('category 돔류 → 5종', set(dom) == {'참돔', '감성돔', '돌돔', '벵에돔', '자리돔'}, str(dom))
     r = s.get(f'{B}/api/species', params={'status': 'uncaught'})
-    R.check('status=uncaught → 65', len(r.json()['items']) == 65)
+    R.check('status=uncaught → 135', len(r.json()['items']) == 135)
 
     # detail
     r = s.get(f'{B}/api/species/gwang-eo')
@@ -352,11 +363,11 @@ def run_all(R, B):
     r = s.get(f'{B}/api/species', params={'water': 'sea'})
     sea_items = {x['slug']: x for x in r.json()['items']}
     R.check('species list reflects catches', sea_items['gwang-eo']['caught'] and sea_items['gwang-eo']['catch_count'] == 3 and sea_items['gwang-eo']['pb_cm'] == 45.5 and sea_items['gwang-eo']['photo_url'] == f'/api/photos/{pk2}')
-    R.check('summary caught counts', r.json()['summary']['sea']['caught'] == 2 and r.json()['summary']['sea']['total'] == 40)
+    R.check('summary caught counts', r.json()['summary']['sea']['caught'] == 2 and r.json()['summary']['sea']['total'] == 90)
     r = s.get(f'{B}/api/species', params={'water': 'sea', 'status': 'caught'})
     R.check('status=caught → 2 sea species', {x['name_ko'] for x in r.json()['items']} == {'광어', '우럭'})
     r = s.get(f'{B}/api/species', params={'water': 'sea', 'status': 'uncaught'})
-    R.check('status=uncaught → 38 sea species', len(r.json()['items']) == 38)
+    R.check('status=uncaught → 88 sea species', len(r.json()['items']) == 88)
 
     # detail history
     r = s.get(f'{B}/api/species/gwang-eo')
@@ -423,9 +434,9 @@ def run_all(R, B):
     R.check('stats total 4 / kept 1 / released 3',
             st['summary']['total_catches'] == 4 and st['summary']['kept'] == 1 and st['summary']['released'] == 3, str(st['summary']))
     R.check('stats max length 45.5', st['summary']['max_length_cm'] == 45.5)
-    R.check('stats collection sea 2/40 fresh 1/25',
-            st['collection']['sea'] == {'total': 40, 'caught': 2} and st['collection']['fresh'] == {'total': 25, 'caught': 1}
-            and st['collection']['overall'] == {'total': 65, 'caught': 3}, str(st['collection']))
+    R.check('stats collection sea 2/90 fresh 1/45',
+            st['collection']['sea'] == {'total': 90, 'caught': 2} and st['collection']['fresh'] == {'total': 45, 'caught': 1}
+            and st['collection']['overall'] == {'total': 135, 'caught': 3}, str(st['collection']))
     R.check('stats by_water', st['by_water']['sea'] == {'total': 3, 'kept': 1, 'released': 2} and st['by_water']['fresh'] == {'total': 1, 'kept': 0, 'released': 1}, str(st['by_water']))
     R.check('stats pb_top order', [p['length_cm'] for p in st['pb_top']] == [45.5, 42, 18], str([p['length_cm'] for p in st['pb_top']]))
     R.check('stats pb_top species', [p['species_name'] for p in st['pb_top']] == ['광어', '광어', '우럭'])
@@ -450,7 +461,7 @@ def run_all(R, B):
     st = s.get(f'{B}/api/stats').json()
     R.check('stats total 7 after extras', st['summary']['total_catches'] == 7 and st['summary']['kept'] == 3 and st['summary']['released'] == 4, str(st['summary']))
     R.check('pb_top limited to 5 and ordered', len(st['pb_top']) == 5 and [p['length_cm'] for p in st['pb_top']] == [55, 45.5, 42, 28, 24], str([p['length_cm'] for p in st['pb_top']]))
-    R.check('collection overall 6/65', st['collection']['overall'] == {'total': 65, 'caught': 6}, str(st['collection']))
+    R.check('collection overall 6/135', st['collection']['overall'] == {'total': 135, 'caught': 6}, str(st['collection']))
     R.check('top_spots 시화방조제 now 3', st['top_spots'][0] == {'name': '시화방조제', 'count': 3}, str(st['top_spots']))
     R.check('top_baits counts', st['top_baits'][0]['count'] >= 2 and len(st['top_baits']) <= 5, str(st['top_baits']))
 
@@ -461,7 +472,86 @@ def run_all(R, B):
     r = s.delete(f'{B}/api/catches/{cid_quar}')
     R.check('cleanup date-only catch', r.status_code == 200)
 
-    # ── 6. 로그아웃 & 브루트포스 ─────────────────────────────
+    # ── 6. 사용자 직접 추가 어종 (POST /api/species · DELETE 보호) ──
+    r = anon.post(f'{B}/api/species', json={'name_ko': '이름없음', 'water_type': 'sea'})
+    R.check('no-auth POST species → 401', r.status_code == 401, str(r.status_code))
+    r = s.post(f'{B}/api/species', json={'name_ko': '출처불명', 'water_type': 'sea'}, headers={'origin': 'https://evil.example'})
+    R.check('cross-origin POST species → 403', r.status_code == 403, str(r.status_code))
+    R.check('POST species malformed JSON → 400', s.post(f'{B}/api/species', data='{oops', headers={'content-type': 'application/json'}).status_code == 400)
+
+    bad_species = [
+        ('missing name', {'water_type': 'sea'}),
+        ('blank name', {'name_ko': '   ', 'water_type': 'sea'}),
+        ('name too long', {'name_ko': '가' * 41, 'water_type': 'sea'}),
+        ('bad water', {'name_ko': '테스트고기', 'water_type': 'lake'}),
+        ('missing water', {'name_ko': '테스트고기'}),
+        ('bad shape', {'name_ko': '테스트고기', 'water_type': 'sea', 'silhouette_key': 'dragon'}),
+        ('category too long', {'name_ko': '테스트고기', 'water_type': 'sea', 'category': '가' * 31}),
+        ('name_en too long', {'name_ko': '테스트고기', 'water_type': 'sea', 'name_en': 'x' * 81}),
+        ('description too long', {'name_ko': '테스트고기', 'water_type': 'sea', 'description': 'x' * 501}),
+        ('name wrong type', {'name_ko': 123, 'water_type': 'sea'}),
+    ]
+    bad_ok = True
+    for label, payload in bad_species:
+        rr = s.post(f'{B}/api/species', json=payload)
+        if rr.status_code != 400:
+            bad_ok = False
+            print('    unexpected species reject', label, rr.status_code, rr.text[:120])
+    R.check(f'POST species validation rejects {len(bad_species)} bad payloads (400)', bad_ok)
+
+    r = s.post(f'{B}/api/species', json={'name_ko': '광어', 'water_type': 'sea'})
+    R.check('duplicate existing name → 409', r.status_code == 409 and '광어' in r.json().get('error', ''), f'{r.status_code} {r.text[:120]}')
+    r = s.post(f'{B}/api/species', json={'name_ko': '조피볼락', 'water_type': 'sea'})
+    R.check('duplicate existing alias → 409 (우럭)', r.status_code == 409 and '우럭' in r.json().get('error', ''), f'{r.status_code} {r.text[:120]}')
+    r = s.post(f'{B}/api/species', json={'name_ko': ' 광 어 ', 'water_type': 'sea'})
+    R.check('duplicate with spaces → 409', r.status_code == 409, str(r.status_code))
+
+    r = s.post(f'{B}/api/species', json={
+        'name_ko': '보라돌돔', 'water_type': 'sea', 'category': '아열대·손님고기',
+        'name_en': 'Violet rockfish', 'description': 'QA에서 등록한 희귀 손님고기', 'silhouette_key': 'rockfish',
+    })
+    j = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+    cus = j.get('item') or {}
+    R.check('POST species valid → 201', r.status_code == 201 and j.get('ok') is True, r.text[:200])
+    R.check('custom item fields/number 136/is_custom', cus.get('name_ko') == '보라돌돔' and cus.get('is_custom') is True
+            and cus.get('sort_order') == 136 and str(cus.get('slug', '')).startswith('custom-')
+            and cus.get('catch_count') == 0 and cus.get('caught') is False
+            and cus.get('category') == '아열대·손님고기' and cus.get('silhouette_key') == 'rockfish', str(cus)[:300])
+    cus_id, cus_slug = cus.get('id'), cus.get('slug')
+    r = s.post(f'{B}/api/species', json={'name_ko': '보라돌돔', 'water_type': 'fresh'})
+    R.check('duplicate custom name → 409', r.status_code == 409, str(r.status_code))
+    r = s.get(f'{B}/api/species', params={'water': 'sea'})
+    d2 = r.json()
+    R.check('list reflects custom (sea 91 / total 136)', len(d2['items']) == 91 and d2['summary']['sea']['total'] == 91 and d2['summary']['total']['total'] == 136, str(d2['summary']))
+    r = s.get(f'{B}/api/species/{cus_slug}')
+    R.check('custom detail 200 + is_custom', r.status_code == 200 and r.json()['item']['is_custom'] is True and r.json()['item']['name_ko'] == '보라돌돔')
+
+    r = s.post(f'{B}/api/species', json={'name_ko': '괴물오징어', 'water_type': 'sea'})
+    j2 = r.json() if r.status_code == 201 else {}
+    cus2 = j2.get('item') or {}
+    R.check('POST species defaults: category 기타·희귀종 + shape auto cephalopod + sort_order 137',
+            r.status_code == 201 and cus2.get('category') == '기타·희귀종' and cus2.get('silhouette_key') == 'cephalopod' and cus2.get('sort_order') == 137, f'{r.status_code} {str(cus2)[:200]}')
+
+    # 삭제 보호: 기본 어종 403 / 조과 있는 커스텀 409 / 빈 커스텀 200
+    r = s.delete(f'{B}/api/species/gwang-eo')
+    R.check('DELETE built-in species → 403', r.status_code == 403, f'{r.status_code} {r.text[:100]}')
+    r = s.delete(f'{B}/api/species/{cus_slug}')
+    R.check('DELETE custom with no catches → 200', r.status_code == 200 and r.json().get('deleted') == cus_slug, f'{r.status_code} {r.text[:100]}')
+    R.check('deleted custom detail → 404', s.get(f'{B}/api/species/{cus_slug}').status_code == 404)
+    r = s.post(f'{B}/api/catches', json={'species_id': cus2['id'], 'caught_at': '2026-12-27', 'length_cm': 30, 'disposition': 'released'})
+    R.check('catch on custom species → 201', r.status_code == 201, r.text[:120])
+    cus_catch_id = r.json()['item']['id'] if r.status_code == 201 else None
+    r = s.delete(f'{B}/api/species/{cus2["slug"]}')
+    R.check('DELETE custom with catch → 409', r.status_code == 409, f'{r.status_code} {r.text[:100]}')
+    R.check('deleted with catch: custom still exists', s.get(f'{B}/api/species/{cus2["slug"]}').status_code == 200)
+    s.delete(f'{B}/api/catches/{cus_catch_id}')
+    r = s.delete(f'{B}/api/species/{cus2["slug"]}')
+    R.check('DELETE custom after catch removed → 200', r.status_code == 200, f'{r.status_code} {r.text[:100]}')
+    R.check('DELETE unknown species → 404', s.delete(f'{B}/api/species/no-such-fish').status_code == 404)
+    st2 = s.get(f'{B}/api/species').json()
+    R.check('after cleanup total back to 135', st2['summary']['total']['total'] == 135 and st2['summary']['sea']['total'] == 90 and st2['summary']['fresh']['total'] == 45, str(st2['summary']))
+
+    # ── 7. 로그아웃 & 브루트포스 ─────────────────────────────
     r = s.post(f'{B}/api/auth/logout')
     sc = r.headers.get('set-cookie', '')
     R.check('logout clears cookie', r.status_code == 200 and 'Max-Age=0' in sc, sc[:160])

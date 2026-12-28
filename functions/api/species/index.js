@@ -1,5 +1,8 @@
-import { json, fail } from '../../_lib/http.js';
-import { matchesSpeciesQuery, speciesToClient } from '../../_lib/species.js';
+import { json, fail, readJson } from '../../_lib/http.js';
+import {
+  matchesSpeciesQuery, speciesToClient,
+  parseCustomSpeciesPayload, findDuplicateSpecies,
+} from '../../_lib/species.js';
 
 const LIST_SQL = `
   SELECT s.*,
@@ -13,6 +16,12 @@ const LIST_SQL = `
   GROUP BY s.id
   ORDER BY s.sort_order ASC, s.id ASC
 `;
+
+function randomHex(n = 4) {
+  const bytes = new Uint8Array(n);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 export async function onRequestGet(context) {
   const { request, env } = context;
@@ -53,5 +62,61 @@ export async function onRequestGet(context) {
     return json({ ok: true, items, count: items.length, summary, categories });
   } catch (err) {
     return fail(500, '어종 목록을 불러오지 못했습니다.', { detail: String(err && err.message ? err.message : err) });
+  }
+}
+
+// 사용자 직접 추가 어종 (희귀종·손님고기) — 인증 + same-origin 은 _middleware.js 가 검사한다.
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  try {
+    const parsed = await readJson(request);
+    if (!parsed.ok) return fail(400, parsed.error);
+    const p = parseCustomSpeciesPayload(parsed.data);
+    if (!p.ok) return fail(400, p.error, { field: p.field });
+    const v = p.value;
+
+    // 이름·별칭 중복 체크 → 409
+    const { results: existingRows } = await env.DB.prepare(
+      'SELECT id, slug, name_ko, aliases FROM species'
+    ).all();
+    const dup = findDuplicateSpecies(existingRows, v.name_ko);
+    if (dup) {
+      return fail(409, `이미 도감에 있는 어종입니다: ${dup.name_ko}`, { existing: { id: dup.id, slug: dup.slug, name_ko: dup.name_ko } });
+    }
+
+    // 유니크 slug 생성: custom-<timestamp>-<short>
+    let slug = '';
+    for (let i = 0; i < 6; i += 1) {
+      const candidate = `custom-${Date.now().toString(36)}-${randomHex(2)}`;
+      const hit = await env.DB.prepare('SELECT 1 AS n FROM species WHERE slug = ?').bind(candidate).first();
+      if (!hit) { slug = candidate; break; }
+    }
+    if (!slug) return fail(500, '어종 번호를 생성하지 못했습니다. 다시 시도해 주세요.');
+
+    const maxRow = await env.DB.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM species').first();
+    const sortOrder = Number(maxRow && maxRow.m) + 1;
+
+    const ins = await env.DB.prepare(`
+      INSERT INTO species (slug, name_ko, name_en, water_type, category, season_text,
+        banned_period, ban_start_mmdd, ban_end_mmdd, min_size_cm, min_size_note,
+        typical_bait, description, silhouette_key, aliases, sort_order, is_custom)
+      VALUES (?, ?, ?, ?, ?, '', '', NULL, NULL, NULL, '', '', ?, ?, '', ?, 1)
+    `).bind(
+      slug, v.name_ko, v.name_en, v.water_type, v.category,
+      v.description, v.silhouette_key, sortOrder
+    ).run();
+
+    const newId = ins && ins.meta && ins.meta.last_row_id
+      ? Number(ins.meta.last_row_id)
+      : Number((await env.DB.prepare('SELECT id FROM species WHERE slug = ?').bind(slug).first()).id);
+
+    const row = await env.DB.prepare(`
+      SELECT s.*, 0 AS catch_count, NULL AS pb_cm, NULL AS best_photo_key
+      FROM species s WHERE s.id = ?
+    `).bind(newId).first();
+
+    return json({ ok: true, item: speciesToClient(row) }, 201);
+  } catch (err) {
+    return fail(500, '어종을 추가하지 못했습니다.', { detail: String(err && err.message ? err.message : err) });
   }
 }
