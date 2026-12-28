@@ -2073,6 +2073,7 @@ img { max-width: 100%; display: block; }
   pointer-events: none;
 }
 .podium-card.is-me { outline: 2px solid var(--coral); outline-offset: 2px; }
+.podium-card.is-me .podium-medal { visibility: hidden; }
 .podium-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; z-index: 1; }
 .podium-place { font-size: 40px; font-weight: 900; letter-spacing: -.04em; line-height: 1; opacity: .95; }
 .podium-card.gold .podium-place { color: #E3B45C; }
