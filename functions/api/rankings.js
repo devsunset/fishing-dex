@@ -94,7 +94,8 @@ export async function onRequestGet(context) {
       const where = ['c.length_cm IS NOT NULL'];
       const binds = [];
       if (speciesId) { where.push('c.species_id = ?'); binds.push(speciesId); }
-      else if (water !== 'all') { where.push('s.water_type = ?'); binds.push(water); }
+      // 수역 필터(water)와 어종 필터(species_id)는 독립적인 AND 조건 — 어종을 골라도 수역 조건을 무시하지 않는다.
+      if (water !== 'all') { where.push('s.water_type = ?'); binds.push(water); }
       const sql = `
         SELECT * FROM (
           SELECT c.user_id AS user_id, c.id AS catch_id, c.length_cm AS value, c.caught_at, c.photo_key,

@@ -145,12 +145,12 @@ def run_source_checks(R):
     R.check('[source] index.html 에 favicon.svg 참조 없음', 'favicon.svg' not in html and not (ROOT / 'public' / 'favicon.svg').exists())
     R.check('[source] index.html 새 아이콘 링크 5종 + manifest + theme-color #0E1B26 + 헤더 아이콘 img',
             all(k in html for k in [
-                '/favicon.ico?v=20261229c', '/favicon-32.png?v=20261229c', '/favicon-16.png?v=20261229c',
-                '/apple-touch-icon.png?v=20261229c', '/manifest.webmanifest?v=20261229c',
+                '/favicon.ico?v=20261229d', '/favicon-32.png?v=20261229d', '/favicon-16.png?v=20261229d',
+                '/apple-touch-icon.png?v=20261229d', '/manifest.webmanifest?v=20261229d',
                 '<meta name="theme-color" content="#0E1B26">',
-                '<img src="/icons/icon-192.png?v=20261229c"',
+                '<img src="/icons/icon-192.png?v=20261229d"',
             ]))
-    R.check('[source] 버전 20261229c 통일 (이전 c~i·a·b 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e', '20261228f', '20261228g', '20261228h', '20261228i', '20261229a', '20261229b']) and '?v=20261229c' in html)
+    R.check('[source] 버전 20261229d 통일 (이전 c~i·a·b 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e', '20261228f', '20261228g', '20261228h', '20261228i', '20261229a', '20261229b', '20261229c']) and '?v=20261229d' in html)
     R.check('[source] 사진 단일 메모리 읽기: handlePhotoFile file.arrayBuffer() 1회 → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in js
             and 'await readExifFromFile(exifBlob)' in js
@@ -261,13 +261,20 @@ def run_source_checks(R):
     R.check('[source] 결과 모달 물고기 미리보기 박스 flex-shrink 0 · min-height 112px + 안내 문구 word-break keep-all',
             all(k in css[css.index('.result-art {'):css.index('.result-art {') + 260] for k in ['flex-shrink: 0;', 'min-height: 112px;'])
             and 'word-break: keep-all;' in css[css.index('.result-detail {'):css.index('.result-detail {') + 180])
-    R.check('[source] 교차 수역 검색 — 반대 탭 카드 즉시 노출(수역 배지·기수·회유어 태그) · 섹션 헤더 · #/add 바로 선택 버튼 · 전환+검색어 유지',
-            all(k in js for k in ['id="dex-cross-hint"', 'id="species-cross-hint"', 'cross-water-btn', 'dex-cross-btn', 'species-cross-btn',
-                                  'WATER_LABEL[otherWater]', 'cross-species-btn', 'data-cross-id', 'sp-water-badge',
-                                  'is-migratory', 'MIGRATORY_SLUGS', '탭으로 전환 →', '종 발견', '종이 있습니다',
-                                  'showCrossCards', 'crossPick'])
-            and all(k in css for k in ['.cross-water-hint', '.cross-water-btn', '.cw-text', '.cw-go', '.cw-head', '.cw-go-btn',
-                                       '.cross-species-btn', '.sp-water-badge', '.sp-tag.is-migratory']))
+    R.check('[source] 수역 엄격 필터 — 교차 검색(반대 수역 카드·바로 선택·교차 배너·수역 배지) 완전 제거 · 기수·회유어 태그는 유지',
+            all(k not in js for k in ['id="dex-cross-hint"', 'id="species-cross-hint"', 'dex-cross-btn', 'species-cross-btn',
+                                      'cross-species-btn', 'data-cross-id', 'showCrossCards', 'crossPick', 'sp-water-badge', 'otherWater'])
+            and all(k in js for k in ['is-migratory', 'MIGRATORY_SLUGS', 'MIGRATORY_TAG', 'spMigratoryTag'])
+            and all(k not in css for k in ['.cross-water-hint', '.cross-water-btn', '.cross-species-btn', '.sp-water-badge'])
+            and '.sp-tag.is-migratory' in css)
+    R.check('[source] 도감 필터 초기화·동기화 — resetDexFilters 단일 지점 · 등록 완료 시 검색어/상태/카테고리 초기화 · updateDexView 가 #dex-search.value 를 state.dex.q 와 1:1 동기화',
+            'function resetDexFilters({ water = null } = {}) {' in js
+            and js.count('resetDexFilters({ water: species.water_type })') >= 2
+            and "searchInput.value !== (state.dex.q || '')" in js
+            and 'if (searchInput && searchInput.value !== (state.dex.q || \'\')) searchInput.value = state.dex.q || \'\';' in js)
+    R.check('[source] mountDex 중첩 리스너 방지 — #view-dex 클릭 리스너는 view.dataset.bound 가드로 최초 1회만 등록',
+            "if (view.dataset.bound !== '1') {" in js and "view.dataset.bound = '1';" in js
+            and js.count("view.addEventListener('click'") == 1)
     sil_js = (ROOT / 'public' / 'silhouettes.js').read_text(encoding='utf-8')
     import re as _re
     shape_keys = _re.findall(r"^  '?([a-z-]+)'?: draw", sil_js, _re.M)
@@ -448,7 +455,7 @@ def run_desktop_flow(R, browser, base):
     # 새 앱 아이콘(2번) · 파비콘 · manifest · 헤더 로고
     icon_paths = ['/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                   '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']
-    icon_res = {p: requests.get(f'{base}{p}?v=20261229c', timeout=10) for p in icon_paths}
+    icon_res = {p: requests.get(f'{base}{p}?v=20261229d', timeout=10) for p in icon_paths}
     R.check('[desktop] 새 아이콘·파비콘·manifest HTTP 200 (7종)', all(r.status_code == 200 for r in icon_res.values()),
             str({p: r.status_code for p, r in icon_res.items()}))
     R.check('[desktop] PNG 크기 검증(512/192/180/32/16) + ICO 멀티(16·32)',
@@ -468,7 +475,7 @@ def run_desktop_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: r.width, h: r.height, nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[desktop] 헤더 로고 = 2번 아이콘 img(28×28) 정상 로드',
-            logo and 'icons/icon-192.png?v=20261229c' in logo['src'] and logo['complete'] and logo['nw'] > 0
+            logo and 'icons/icon-192.png?v=20261229d' in logo['src'] and logo['complete'] and logo['nw'] > 0
             and round(logo['w']) == 28 and round(logo['h']) == 28, str(logo))
     check_no_overflow(R, page, 'desktop 도감 바다')
     R.check(f'[desktop] 도감 헤드: 바다 {SEA_TOTAL} 활성 탭 + 수집률 0 / {SEA_TOTAL}', '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and '0' in page.inner_text('#dex-summary-num') and str(SEA_TOTAL) in page.inner_text('#dex-summary-num'))
@@ -1236,7 +1243,7 @@ def run_mobile_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: Math.round(r.width), h: Math.round(r.height), nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[mobile-390] 헤더 로고 = 2번 아이콘 img(26×26) 정상 로드',
-            logo_m and 'icons/icon-192.png?v=20261229c' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
+            logo_m and 'icons/icon-192.png?v=20261229d' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
             and logo_m['w'] == 26 and logo_m['h'] == 26, str(logo_m))
     check_no_overflow(R, page, '390 도감 바다')
     fold = page.evaluate("""() => {
@@ -1677,10 +1684,10 @@ def run_photo_decode_check(R, browser, base):
     r = requests.get(base + '/')
     html = r.text
     R.check('[cache] / HTML Cache-Control: no-cache', 'no-cache' in (r.headers.get('cache-control') or ''), r.headers.get('cache-control'))
-    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261229c',
-            all(q in html for q in ['/styles.css?v=20261229c', '/app.js?v=20261229c', '/favicon.ico?v=20261229c',
-                                    '/favicon-32.png?v=20261229c', '/favicon-16.png?v=20261229c',
-                                    '/apple-touch-icon.png?v=20261229c', '/manifest.webmanifest?v=20261229c']))
+    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261229d',
+            all(q in html for q in ['/styles.css?v=20261229d', '/app.js?v=20261229d', '/favicon.ico?v=20261229d',
+                                    '/favicon-32.png?v=20261229d', '/favicon-16.png?v=20261229d',
+                                    '/apple-touch-icon.png?v=20261229d', '/manifest.webmanifest?v=20261229d']))
     for path in ['/styles.css', '/app.js', '/exif.js', '/silhouettes.js', '/vendor/heic-to.csp.js',
                  '/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                  '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']:
@@ -1732,7 +1739,7 @@ def run_photo_decode_check(R, browser, base):
                fit: getComputedStyle(img).objectFit };
     }""")
     R.check('[icon] 헤더 로고: 2번 아이콘 img 정상 로드 · 정사각(26×26) · 둥근 마스크(6px) · object-fit cover',
-            bool(mark) and 'icons/icon-192.png?v=20261229c' in mark['src'] and mark['complete'] and mark['nw'] > 0
+            bool(mark) and 'icons/icon-192.png?v=20261229d' in mark['src'] and mark['complete'] and mark['nw'] > 0
             and abs(mark['w'] - mark['h']) <= 1 and 24 <= mark['w'] <= 30 and mark['radius'] == '6px' and mark['fit'] == 'cover', str(mark))
 
     # #/add 기본 화면: 라벨 정리 · 미등록 반복 배지 제거 · 넘침 없음
@@ -2563,7 +2570,7 @@ def run_theme_check(R, browser, base):
     html = requests.get(base + '/').text
     R.check('[theme] FOUC 방지: fdx_theme 인라인 스크립트가 </head> 안 · stylesheet 링크보다 먼저',
             html.index("localStorage.getItem('fdx_theme')") < html.index('</head>')
-            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261229c'), 'order')
+            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261229d'), 'order')
 
     # 로그인 후 도감에서 4개 스킨 전환
     uname = f'qa_theme_{int(time.time()) % 100000}'
@@ -2671,7 +2678,7 @@ def run_heic_exif_check(R, browser, base):
     }
     b64 = {k: base64.b64encode(v).decode() for k, v in files.items()}
     res = page.evaluate("""async (b64s) => {
-      const m = await import('/exif.js?v=20261229c');
+      const m = await import('/exif.js?v=20261229d');
       const out = {};
       for (const [k, s] of Object.entries(b64s)) {
         const bin = atob(s); const u8 = new Uint8Array(bin.length);
@@ -3744,7 +3751,7 @@ def run_20261229_check(R, browser, base, mock):
                  'jeon-bok', 'so-ra', 'meong-ge', 'hae-sam', 'ing-eo', 'ssogari', 'megi', 'sancheon-eo',
                  'pirami', 'daegu', 'kkom-chi', 'hong-eo', 'ja-ra', 'cheol-gap-sang-eo']
     gal_missing = page.evaluate("""async (slugs) => {
-      const mod = await import('/silhouettes.js?v=20261229c');
+      const mod = await import('/silhouettes.js?v=20261229d');
       const sp = (await (await fetch('/api/species')).json()).items;
       const by = Object.fromEntries(sp.map(s => [s.slug, s]));
       const d = document.createElement('div'); d.id = 'gallery-sheet';
@@ -3916,7 +3923,7 @@ def run_20261229_check(R, browser, base, mock):
     R.check('[result-modal] 콘솔 오류 0건 · pageerror 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
     ctx.close()
 
-    # ── 교차 수역 검색: 반대 탭 카드 즉시 노출(없습니다 박스 금지) · 회유어 태그 · #/add 원터치 선택 ──
+    # ── 수역 엄격 필터(교차 검색 제거) + "등록 완료 닫기 → 도감 필터 100% 초기화" 회귀 ──
     ctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
                               locale='ko-KR', timezone_id='Asia/Seoul')
     ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
@@ -3927,180 +3934,217 @@ def run_20261229_check(R, browser, base, mock):
     page.goto(base + '/#/dex', wait_until='networkidle')
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
     wait_dex(page, SEA_TOTAL)
+
+    def dex_now():
+        return page.evaluate("""() => {
+          const q = document.querySelector('#dex-search');
+          const cards = Array.from(document.querySelectorAll('#view-dex .species-card'));
+          const waterBtn = document.querySelector('#view-dex .water-btn.is-active');
+          return {
+            val: q ? q.value : null,
+            clearHidden: (document.querySelector('#dex-search-clear')||{}).hidden,
+            count: (document.querySelector('#dex-count')||{}).textContent || '',
+            n: cards.length,
+            names: cards.slice(0, 8).map(c => c.querySelector('.species-name').textContent.trim()),
+            chips: Array.from(document.querySelectorAll('#view-dex .chip.is-active')).map(e => e.innerText.trim()),
+            water: waterBtn ? waterBtn.innerText.replace(/\\s+/g, ' ').trim() : '',
+            emptyHidden: (document.querySelector('#dex-empty')||{}).hidden,
+            emptyText: (document.querySelector('#dex-empty')||{}).innerText.trim(),
+            cross: !!document.querySelector('#dex-cross-hint'),
+          };
+        }""")
+
+    def dex_reset_ok(water_kind, total, caught):
+        """등록 완료 닫기 → 도감: 입력칸 '' · 상태/카테고리 칩 초기화 · 교차 안내 없음 · 전체 어종 노출."""
+        def ok():
+            d = dex_now()
+            return (d['val'] == '' and d['clearHidden'] is True and d['n'] == total and d['chips'] == ['전체', '전체']
+                    and d['water'].startswith(water_kind) and d['cross'] is False
+                    and d['count'] == f'{total}종 표시 중 · 잡은 어종 {caught}종' and d['emptyHidden'] is True)
+        return wait_until(ok, 8)
+
+    # 1) 바다 탭 '황어' → 0건 + 기존 빈 상태(교차 카드·안내 0)
     page.fill('#dex-search', '황어')
-    page.wait_for_selector('#dex-cross-hint:not([hidden])', timeout=5000)
-    time.sleep(0.2)
-    hint_sea = norm(page.inner_text('#dex-cross-hint'))
-    cards_h = page.evaluate(CARD_JS)
-    R.check('[cross:#dex] 바다 탭 "황어" → "없습니다" 빈 박스 숨김 + 민물 황어 카드 즉시 노출 + 민물 배지 + 기수·회유어 태그',
-            page.is_hidden('#dex-empty')
-            and len(cards_h) == 1 and cards_h[0]['slug'] == 'hwang-eo' and cards_h[0]['name'] == '황어'
-            and cards_h[0]['water'] == '민물' and '기수·회유어' in cards_h[0]['tags'], str(cards_h))
-    R.check('[cross:#dex] 섹션 헤더 "민물 도감에 1종이 있습니다" + "민물 탭으로 전환 →" 버튼(data-cross-water=fresh)',
-            '민물 도감에 1종이 있습니다' in hint_sea and '민물 탭으로 전환 →' in hint_sea
-            and page.get_attribute('#dex-cross-btn', 'data-cross-water') == 'fresh', hint_sea)
-    R.check('[cross:#dex] 결과 카운트 "민물 도감 1종 표시 중 · 잡은 어종 0종"',
-            norm(page.inner_text('#dex-count')) == '민물 도감 1종 표시 중 · 잡은 어종 0종', page.inner_text('#dex-count'))
-    page.screenshot(path=str(SHOTS / 'mobile-cross-hwang-card.png'))
-    shot_h = png_info(SHOTS / 'mobile-cross-hwang-card.png')
-    R.check('[cross] 스크린샷 mobile-cross-hwang-card.png (390×660 · 바다 탭 황어 검색 → 민물 배지 황어 카드)', shot_h and shot_h.get('w') == 390 and shot_h.get('h') == 660, str(shot_h))
-
-    # 교차 카드 클릭 → 드로어 (기수·회유어 표시)
-    page.locator('#view-dex .species-card[data-slug="hwang-eo"]').click()
-    page.wait_for_selector('#species-drawer:not([hidden]) .facts', timeout=6000)
-    dtext = norm(page.inner_text('#species-drawer'))
-    R.check('[cross:#dex] 교차 카드 클릭 → 황어 드로어 (민물 · 기수·회유어 · 회유성 설명)',
-            '황어' in dtext and '기수·회유어' in dtext and '회유성' in dtext, dtext[:220])
-    page.click('#drawer-close-btn')
-    wait_until(lambda: page.is_hidden('#species-drawer'), 3)
-
-    # 전환 버튼 → 민물 탭 · 검색어 유지 · 황어 카드 · 안내 숨김
-    page.click('#dex-cross-btn')
+    time.sleep(0.35)
+    d = dex_now()
+    R.check('[strict:#dex] 바다 탭 "황어" → 0건 · 빈 상태 "‘황어’에 맞는 어종이 없습니다" · 교차 카드/안내 0',
+            d['n'] == 0 and d['emptyHidden'] is False and '‘황어’에 맞는 어종이 없습니다' in d['emptyText']
+            and d['cross'] is False and d['count'] == '0종 표시 중 · 잡은 어종 0종'
+            and '민물' not in d['emptyText'] and '탭으로 전환' not in d['emptyText'], d)
+    page.screenshot(path=str(SHOTS / 'mobile-strict-sea-hwang-empty.png'))
+    # 2) 민물 탭 '황어' → 1건(황어 · 기수·회유어 태그 유지)
+    page.click('#view-dex .water-btn[data-water="fresh"]')
     wait_dex(page, 1)
     cards_hf = page.evaluate(CARD_JS)
-    R.check('[cross:#dex] "민물 탭으로 전환 →" 클릭 → 민물 탭 · 검색어 "황어" 유지 · 황어 카드(수역 배지 없음) · 안내 숨김',
-            '민물' in norm(page.inner_text('#view-dex .water-btn.is-active'))
-            and page.input_value('#dex-search') == '황어'
-            and any(c['slug'] == 'hwang-eo' for c in cards_hf) and cards_hf[0]['water'] is None
-            and '기수·회유어' in cards_hf[0]['tags'] and page.is_hidden('#dex-cross-hint'),
-            f"{norm(page.inner_text('#view-dex .water-btn.is-active'))} q={page.input_value('#dex-search')} cards={cards_hf[:2]}")
-    page.screenshot(path=str(EXTRAS / 'mobile-cross-hwang-eo-fresh.png'))
-
-    # 양쪽 모두 결과(1종): 민물 탭 '빙어' → 현재 빙어 1 + 바다 양미리 1(이명 빙어) → 자연스러운 링크
-    page.fill('#dex-search', '빙어')
-    wait_until(lambda: page.locator('#view-dex .species-card').count() == 1, 5)
-    time.sleep(0.15)
-    hint_b1 = norm(page.inner_text('#dex-cross-hint'))
-    R.check('[cross:#dex] 양쪽 1종 결과 → "바다 도감에 \\"양미리\\" 1종 · 보기 →" (기존 "외 0종" 폐기)',
-            '바다 도감에 "양미리" 1종' in hint_b1 and '보기 →' in hint_b1 and '외 0종' not in hint_b1
-            and page.is_visible('#dex-cross-hint') and page.is_hidden('#dex-empty')
-            and '빙어' in card_names(page), hint_b1)
-    page.click('#dex-cross-btn')
-    wait_dex(page, 1)
-    R.check('[cross:#dex] 양쪽 1종 링크 클릭 → 바다 탭 전환 · 검색어 "빙어" 유지 · 양미리 카드',
-            '바다' in norm(page.inner_text('#view-dex .water-btn.is-active'))
-            and page.input_value('#dex-search') == '빙어' and '양미리' in card_names(page),
-            f"{norm(page.inner_text('#view-dex .water-btn.is-active'))} cards={card_names(page)[:3]}")
-
-    # 양쪽 다수: 바다 탭 '메기' → 현재 바다 2(물메기·쏠종개) + 민물 3(메기·미유기·찬넬동자개)
-    page.fill('#dex-search', '')
-    page.click('#view-dex .water-btn[data-water="sea"]')
-    wait_dex(page, SEA_TOTAL)
-    page.fill('#dex-search', '메기')
-    wait_until(lambda: page.locator('#view-dex .species-card').count() == 2, 5)
-    time.sleep(0.15)
-    hint_many = norm(page.inner_text('#dex-cross-hint'))
-    R.check('[cross:#dex] 양쪽 다수 결과 → "민물 도감에서도 3종 발견 · 보기 →" (외 N종 표현 폐기)',
-            '민물 도감에서도 3종 발견' in hint_many and '보기 →' in hint_many and '외 ' not in hint_many, hint_many)
-    page.click('#dex-cross-btn')
-    wait_dex(page, 3)
-    R.check('[cross:#dex] "보기 →" 클릭 → 민물 탭 · 검색어 "메기" 유지 · 메기·미유기·찬넬동자개 3종',
-            '민물' in norm(page.inner_text('#view-dex .water-btn.is-active')) and page.input_value('#dex-search') == '메기'
-            and {'메기', '미유기', '찬넬동자개'} <= set(card_names(page)), str(card_names(page)[:4]))
-
-    # 바다 탭에서 쏠종개 — '씉종개'·'쓸종개'·'바다메기' 모두 HIT
-    page.fill('#dex-search', '')
-    page.click('#view-dex .water-btn[data-water="sea"]')
-    wait_dex(page, SEA_TOTAL)
-    cards = search('씉종개', 1)
-    ssol = next((c for c in cards if c['slug'] == 'ssol-jong-gae'), None)
-    R.check('[species] 바다 탭 "씉종개" 검색 → 쏠종개 최상단 HIT · sil-catfish (메기류 체형)',
-            ssol is not None and ssol['name'] == '쏠종개' and ssol['svgCls'] == 'sil sil-catfish' and cards[0]['name'] == '쏠종개',
-            str(cards[:2]))
-    cards_w = search('쓸종개', 1)
-    cards_b = search('바다메기', 1)
-    R.check('[species] "쓸종개" · "바다메기" 검색 → 쏠종개 HIT',
-            cards_w and cards_w[0]['name'] == '쏠종개' and cards_b and cards_b[0]['name'] == '쏠종개',
-            f"{[c['name'] for c in cards_w[:2]]} / {[c['name'] for c in cards_b[:2]]}")
-    cards = search('씉종개', 1)
-    page.locator('#view-dex .species-card[data-slug="ssol-jong-gae"]').first.click()
-    page.wait_for_selector('#species-drawer:not([hidden]) .drawer-facts, #species-drawer:not([hidden]) .facts', timeout=6000)
+    R.check('[strict:#dex] 민물 탭 "황어" → 황어 1종 · 기수·회유어 태그 유지 · 검색어 "황어" 유지 · 수역 배지 0',
+            page.input_value('#dex-search') == '황어' and len(cards_hf) == 1 and cards_hf[0]['slug'] == 'hwang-eo'
+            and '기수·회유어' in cards_hf[0]['tags'] and cards_hf[0]['water'] is None, str(cards_hf))
+    # 민물 탭의 황어 카드 → 드로어: 기수·회유어 · 회유성 설명 유지(데이터는 그대로, 검색 조건만 수역 엄격)
+    page.locator('#view-dex .species-card[data-slug="hwang-eo"]').first.click()
+    page.wait_for_selector('#species-drawer:not([hidden]) .facts, #species-drawer:not([hidden]) .drawer-facts', timeout=6000)
     dtext = norm(page.inner_text('#species-drawer'))
-    R.check('[species] 쏠종개 드로어 — 이름 · 메기·쏠종개류 · 독 주의(등·가슴지느러미 독가시·수염) · catfish 일러스트',
-            '쏠종개' in dtext and '메기·쏠종개류' in dtext and '독' in dtext and '독가시' in dtext and '수염' in dtext
-            and page.locator('#species-drawer svg.sil-catfish').count() == 1, dtext[:220])
-    time.sleep(0.25)
-    page.screenshot(path=str(SHOTS / 'mobile-ssoljonggae-check.png'))
-    shot_ssol = png_info(SHOTS / 'mobile-ssoljonggae-check.png')
-    R.check('[species] 스크린샷 mobile-ssoljonggae-check.png (390×660 · 쏠종개 드로어 catfish 일러스트 · 독 주의)', shot_ssol and shot_ssol.get('w') == 390 and shot_ssol.get('h') == 660, str(shot_ssol))
+    R.check('[strict:#dex] 황어 드로어 — 민물 · 기수·회유어 · 회유성 설명 그대로 유지',
+            '황어' in dtext and '기수·회유어' in dtext and '회유성' in dtext, dtext[:200])
     page.click('#drawer-close-btn')
     wait_until(lambda: page.is_hidden('#species-drawer'), 3)
-
-    # 민물 탭에서 "씉종개" → 0건 · 바다 쏠종개 카드 즉시 노출(바다 배지) → 전환 버튼
+    # 3) 민물 탭 '쏠종개' → 0건 (민물 어종만 검색)
+    page.fill('#dex-search', '쏠종개')
+    time.sleep(0.35)
+    d = dex_now()
+    R.check('[strict:#dex] 민물 탭 "쏠종개" → 0건 · 빈 상태 그대로 · 교차 카드/안내 0',
+            d['n'] == 0 and d['emptyHidden'] is False and '‘쏠종개’에 맞는 어종이 없습니다' in d['emptyText'] and d['cross'] is False, d)
+    # 4) 바다 탭 '쏠종개' → 쏠종개 1종
     page.fill('#dex-search', '')
-    page.click('#view-dex .water-btn[data-water="fresh"]')
-    wait_dex(page, FRESH_TOTAL)
-    page.fill('#dex-search', '씉종개')
-    page.wait_for_selector('#dex-cross-hint:not([hidden])', timeout=5000)
-    time.sleep(0.2)
-    hint_fresh = norm(page.inner_text('#dex-cross-hint'))
-    cards_sf = page.evaluate(CARD_JS)
-    R.check('[cross:#dex] 민물 탭 "씉종개" → "없습니다" 숨김 + 바다 배지 쏠종개 카드 즉시 노출 + "바다 도감에 1종이 있습니다"',
-            page.is_hidden('#dex-empty') and len(cards_sf) == 1 and cards_sf[0]['slug'] == 'ssol-jong-gae'
-            and cards_sf[0]['water'] == '바다' and '바다 도감에 1종이 있습니다' in hint_fresh
-            and '바다 탭으로 전환 →' in hint_fresh
-            and page.get_attribute('#dex-cross-btn', 'data-cross-water') == 'sea', f'{hint_fresh} / {cards_sf}')
-    page.screenshot(path=str(EXTRAS / 'mobile-cross-ssoljonggae-card.png'))
-    page.click('#dex-cross-btn')
+    page.click('#view-dex .water-btn[data-water="sea"]')
+    wait_dex(page, SEA_TOTAL)
+    page.fill('#dex-search', '쏠종개')
     wait_dex(page, 1)
-    cards2 = page.evaluate(CARD_JS)
-    R.check('[cross:#dex] "바다 탭으로 전환 →" 클릭 → 바다 탭 전환 · 검색어 유지 · 쏠종개 카드 노출',
-            '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and page.input_value('#dex-search') == '씉종개'
-            and any(c['slug'] == 'ssol-jong-gae' for c in cards2), str(cards2[:2]))
+    cards_ss = page.evaluate(CARD_JS)
+    R.check('[strict:#dex] 바다 탭 "쏠종개" → 쏠종개 1종 · sil-catfish',
+            len(cards_ss) == 1 and cards_ss[0]['slug'] == 'ssol-jong-gae' and cards_ss[0]['svgCls'] == 'sil sil-catfish', str(cards_ss))
 
-    # #/add 어종 검색: 반대 수역 어종은 바로 선택 버튼(클릭 시 수역 자동 전환 + 선택 완료)
+    # 5) AND 필터: 바다 + 검색어 "돔" + 카테고리 칩 + 등록 상태 칩이 모두 동시에 걸린다
+    page.fill('#dex-search', '돔')
+    wait_until(lambda: page.locator('#view-dex .species-card').count() >= 5, 5)
+    time.sleep(0.2)
+    q_n = page.locator('#view-dex .species-card').count()
+    cat_chip = page.locator('#dex-categories .chip[data-category="돔류"]').first
+    cat_name = '돔류'
+    cat_chip.click()
+    time.sleep(0.3)
+    cats_shown = page.evaluate("""() => Array.from(document.querySelectorAll('#view-dex .species-card .species-cat')).map(e => e.textContent.trim())""")
+    n_after_cat = len(cats_shown)
+    R.check('[strict:#dex] AND — 바다 + "돔" + "돔류" 카테고리 칩: 결과가 줄고 모든 카드가 돔류 · 칩 활성',
+            n_after_cat < q_n and n_after_cat >= 5 and all(c.split(' · ')[0] == cat_name for c in cats_shown)
+            and cat_name in dex_now()['chips'], f'{cat_name} {q_n}->{n_after_cat} {cats_shown[:3]}')
+    page.locator('#dex-categories .chip[data-status="caught"]').click()
+    time.sleep(0.3)
+    d_caught = dex_now()
+    R.check('[strict:#dex] AND — 여기에 "잡은 어종" 상태까지: 잡은 돔류 0종 → 0건 · 빈 상태 · 활성 칩 [잡은 어종, 돔류]',
+            d_caught['n'] == 0 and d_caught['emptyHidden'] is False and '맞는 어종이 없습니다' in d_caught['emptyText']
+            and '잡은 어종' in d_caught['chips'] and '돔류' in d_caught['chips'], d_caught)
+    page.locator('#dex-categories .chip[data-status="all"][data-reset="1"]').click()
+    time.sleep(0.3)
+    R.check('[strict:#dex] 칩 "전체"(초기화) → 카테고리·상태 해제 · "돔" 검색 결과 복원 · 검색어 유지',
+            dex_now()['n'] == q_n and dex_now()['chips'] == ['전체', '전체'] and page.input_value('#dex-search') == '돔', str(dex_now()))
+
+    # 6) #/add 어종 검색도 선택 수역만 엄격: 바다 '황어' → 0건(교차 선택 버튼 0) · 민물 '황어' → 1건
     page.goto(base + '/#/add', wait_until='networkidle')
     page.wait_for_selector('#catch-form', timeout=12000)
     page.wait_for_selector('#species-results .species-result', timeout=10000)
     page.click('#view-add .water-btn[data-water="sea"]')
+    time.sleep(0.25)
     page.fill('#species-search', '황어')
-    page.wait_for_selector('#species-cross-hint:not([hidden])', timeout=5000)
-    time.sleep(0.2)
-    chint = norm(page.inner_text('#species-cross-hint'))
-    pick = page.locator('#species-cross-hint .cross-species-btn[data-cross-id]')
-    pick_txt = norm(pick.first.inner_text()) if pick.count() else ''
-    R.check('[cross:#add] 바다 수역에서 "황어" 검색 → "없습니다" 대신 민물 황어 "바로 선택" 버튼(민물 배지·기수·회유어)',
-            '민물 도감에 1종이 있습니다' in chint and '바로 선택' in chint
-            and pick.count() == 1 and '황어' in pick_txt and '민물' in pick_txt and '기수·회유어' in pick_txt
-            and page.is_hidden('#species-results')
-            and page.locator('#species-results .species-result').count() == 0, f'{chint} / {pick_txt}')
-    page.locator('#species-cross-hint').scroll_into_view_if_needed()
-    time.sleep(0.2)
-    page.screenshot(path=str(SHOTS / 'mobile-add-cross-hwang.png'))
-    shot_a = png_info(SHOTS / 'mobile-add-cross-hwang.png')
-    R.check('[cross] 스크린샷 mobile-add-cross-hwang.png (390×660 · #/add 반대 수역 어종 즉시 선택 버튼)', shot_a and shot_a.get('w') == 390 and shot_a.get('h') == 660, str(shot_a))
-    pick.first.click()
-    time.sleep(0.15)
-    R.check('[cross:#add] "황어" 바로 선택 클릭 → 수역 민물 자동 전환 + 황어 선택 완료 + 검색창·교차 안내 숨김',
-            '민물' in norm(page.inner_text('#view-add .water-btn.is-active'))
-            and page.is_visible('#selected-species') and '황어' in norm(page.inner_text('#selected-species'))
-            and '기수·회유어' in norm(page.inner_text('#selected-species'))
-            and page.is_hidden('#species-search-box') and page.is_hidden('#species-cross-hint')
-            and page.input_value('#species-search') == '',
-            f"{norm(page.inner_text('#view-add .water-btn.is-active'))} sel={norm(page.inner_text('#selected-species'))[:60]}")
-    page.screenshot(path=str(EXTRAS / 'mobile-add-cross-hwang-selected.png'))
-
-    # #/add 양쪽 결과: 바다 '메기' → 바다 결과 유지 + 민물 링크 → 클릭 시 민물 전환 · 검색어 유지
-    page.click('#species-change-btn')
-    page.click('#view-add .water-btn[data-water="sea"]')
+    time.sleep(0.35)
+    add_sea = page.evaluate("""() => ({ cross: !!document.querySelector('#species-cross-hint'), n: document.querySelectorAll('#species-results .species-result').length,
+      txt: (document.querySelector('#species-results')||{}).innerText.trim(), hint: (document.querySelector('#species-results-hint')||{}).textContent || '' })""")
+    R.check('[strict:#add] 바다 수역 "황어" 검색 → 0건 · "‘황어’와 맞는 바다 어종이 없습니다" · 교차 선택 버튼/배너 0',
+            add_sea['cross'] is False and add_sea['n'] == 0 and '‘황어’와 맞는 바다 어종이 없습니다' in add_sea['txt']
+            and '검색 결과 0종' in add_sea['hint'] and '민물' not in add_sea['txt'], add_sea)
     page.fill('#species-search', '메기')
-    page.wait_for_selector('#species-cross-hint:not([hidden])', timeout=5000)
-    chint2 = norm(page.inner_text('#species-cross-hint'))
-    R.check('[cross:#add] 바다에서 "메기" → 바다 결과 2종 유지 + "민물 도감에서도 3종 발견 · 보기 →" 링크',
-            '민물 도감에서도 3종 발견' in chint2 and '보기 →' in chint2
-            and page.locator('#species-results .species-result').count() == 2
-            and page.locator('#species-cross-hint .cross-species-btn').count() == 0, chint2)
-    page.click('#species-cross-btn')
-    time.sleep(0.15)
-    R.check('[cross:#add] 링크 클릭 → 민물 전환 · 검색어 "메기" 유지 · 민물 결과 3종 · 반대(바다) 2종 링크로 갱신',
-            '민물' in norm(page.inner_text('#view-add .water-btn.is-active'))
-            and page.input_value('#species-search') == '메기'
-            and page.locator('#species-results .species-result').count() == 3
-            and '바다 도감에서도 2종 발견' in norm(page.inner_text('#species-cross-hint'))
-            and page.locator('#species-cross-hint .cross-species-btn').count() == 0,
-            f"{norm(page.inner_text('#view-add .water-btn.is-active'))} n={page.locator('#species-results .species-result').count()} hint={norm(page.inner_text('#species-cross-hint'))}")
-    page.screenshot(path=str(EXTRAS / 'mobile-add-cross-hwang-eo.png'))
-    R.check('[cross] 콘솔 오류 0건 · pageerror 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
+    time.sleep(0.35)
+    add_sea_me = [norm(t) for t in page.locator('#species-results .species-result .sr-name').all_inner_texts()]
+    R.check('[strict:#add] 바다 수역 "메기" 검색 → 바다 어종 2종(물메기·쏠종개)만(민물 메기·미유기·찬넬동자개 미노출)',
+            set(add_sea_me) == {'물메기', '쏠종개'}
+            and page.locator('#species-cross-hint').count() == 0, str(add_sea_me))
+    page.click('#view-add .water-btn[data-water="fresh"]')
+    time.sleep(0.35)
+    add_fresh_me = [norm(t) for t in page.locator('#species-results .species-result .sr-name').all_inner_texts()]
+    R.check('[strict:#add] 민물 수역 "메기" 검색 → 민물 3종(메기·미유기·찬넬동자개)만',
+            len(add_fresh_me) == 3 and any('미유기' in t for t in add_fresh_me) and any('찬넬' in t for t in add_fresh_me)
+            and not any('물메기' in t or '쏠종개' in t for t in add_fresh_me), str(add_fresh_me))
+    page.fill('#species-search', '황어')
+    time.sleep(0.35)
+    add_fresh_h = [norm(t) for t in page.locator('#species-results .species-result .sr-name').all_inner_texts()]
+    R.check('[strict:#add] 민물 수역 "황어" 검색 → 황어 1종 · 기수·회유어 태그 유지',
+            len(add_fresh_h) == 1 and '황어' in add_fresh_h[0] and '기수·회유어' in add_fresh_h[0], str(add_fresh_h))
+
+    # ── 회귀: "도감 등록하고 닫기 버튼 누르면 도감 화면으로 오는데, 검색어 필터에 값이 없는데도 전에 검색했던 어종만 나오네" ──
+    page.goto(base + '/#/dex', wait_until='networkidle')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    wait_dex(page, SEA_TOTAL)
+
+    def register_species(water, name):
+        page.click('.bottom-tab[data-tab="add"]')
+        page.wait_for_selector('#catch-form', timeout=10000)
+        page.click(f'#view-add .water-btn[data-water="{water}"]')
+        time.sleep(0.25)
+        page.wait_for_selector('#species-results .species-result', timeout=8000)
+        page.fill('#species-search', name)
+        time.sleep(0.25)
+        page.locator('#species-results .species-result', has_text=name).first.click()
+        time.sleep(0.2)
+        page.click('#catch-submit')
+        page.wait_for_selector('#modal-root .result-modal', timeout=10000)
+
+    # 7) 민물 '붕어' 검색 → #/add → 붕어 등록 → 완료 모달 × → 도감: 검색창 '' · 전체 민물 82종(잡은 어종 1)
+    page.click('#view-dex .water-btn[data-water="fresh"]')
+    wait_dex(page, FRESH_TOTAL)
+    page.fill('#dex-search', '붕어')
+    wait_until(lambda: page.locator('#view-dex .species-card').count() == 6, 5)
+    register_species('fresh', '붕어')
+    page.click('#modal-root .result-modal .modal-x')
+    R.check('[regress#1] "붕어" 검색 → 등록 완료 × 닫기 → 도감: 입력칸 "" + 전체 민물 82종(잡은 어종 1) · 이전 검색 결과 잔존 0',
+            dex_reset_ok('민물', FRESH_TOTAL, 1), str(dex_now()))
+    page.screenshot(path=str(SHOTS / 'mobile-after-close-dex.png'))
+    shot_ac = png_info(SHOTS / 'mobile-after-close-dex.png')
+    R.check('[regress#1] 스크린샷 mobile-after-close-dex.png (390×660 · 닫기 후 도감 전체 목록 · 빈 검색창)',
+            shot_ac and shot_ac.get('w') == 390 and shot_ac.get('h') == 660, str(shot_ac))
+
+    # 8) 민물 '잉어' 검색 + 카테고리 칩 → #/add → 잉어 등록 → 완료 모달 Escape → 도감: 칩·검색어 모두 초기화
+    page.fill('#dex-search', '잉어')
+    wait_until(lambda: page.locator('#view-dex .species-card').count() >= 2, 5)
+    page.locator('#dex-categories .chip[data-category]').first.click()
+    time.sleep(0.3)
+    register_species('fresh', '잉어')
+    page.keyboard.press('Escape')
+    R.check('[regress#2] 검색 + 카테고리 칩 → 등록 완료 Escape 닫기 → 도감: 검색창 "" · 활성 칩 ["전체","전체"] · 민물 82종',
+            dex_reset_ok('민물', FRESH_TOTAL, 2), str(dex_now()))
+
+    # 9) 민물 '황어' 검색 → 카드 → 드로어 → "이 어종으로 등록" → 등록 → × → 도감
+    page.fill('#dex-search', '황어')
+    wait_dex(page, 1)
+    page.locator('#view-dex .species-card[data-slug="hwang-eo"]').first.click()
+    page.wait_for_selector('#species-drawer:not([hidden]) #drawer-add-btn', timeout=6000)
+    page.click('#drawer-add-btn')
+    page.wait_for_selector('#catch-form', timeout=10000)
+    time.sleep(0.4)
+    page.click('#catch-submit')
+    page.wait_for_selector('#modal-root .result-modal', timeout=10000)
+    page.click('#modal-root .result-modal .modal-x')
+    R.check('[regress#3] 민물 "황어" → 카드 → 드로어 등록 → × 닫기 → 도감: 검색창 "" · 민물 82종 · 잡은 어종 3',
+            dex_reset_ok('민물', FRESH_TOTAL, 3), str(dex_now()))
+
+    # 10) "+ 어종 추가"로 새 어종 등록 후 → 검색어·필터 초기화 + 새 어종 포함 전체
+    page.fill('#dex-search', '붕어')
+    time.sleep(0.3)
+    page.click('#dex-add-custom')
+    page.wait_for_selector('#ns-form', timeout=5000)
+    page.fill('#ns-name', '회귀검증종')
+    page.click('#ns-submit')
+    wait_until(lambda: page.locator('#view-dex .species-card').count() == FRESH_TOTAL + 1, 8)
+    time.sleep(0.2)
+    d4 = dex_now()
+    R.check('[regress#4] "+ 어종 추가"로 새 어종 등록 후 → 도감: 검색창 "" · 민물 83종 전체 · 새 어종 포함 · 칩 초기화',
+            d4['val'] == '' and d4['n'] == FRESH_TOTAL + 1 and d4['chips'] == ['전체', '전체'] and '회귀검증종' in card_names(page), str(d4))
+
+    # 11) mountDex 반복 마운트 후 "+ 어종 추가" 1회 클릭 → 모달 1회만 열림(중첩 클릭 리스너 0)
+    for _ in range(4):
+        page.click('.bottom-tab[data-tab="stats"]')
+        time.sleep(0.2)
+        page.click('.bottom-tab[data-tab="dex"]')
+        time.sleep(0.2)
+    page.wait_for_selector('#dex-add-custom', timeout=5000)
+    page.evaluate("""() => { window.__nsMut = 0; const mo = new MutationObserver((ms) => { window.__nsMut += ms.filter(m => m.addedNodes.length > 0).length; });
+      mo.observe(document.querySelector('#modal-root'), { childList: true }); window.__nsObs = mo; }""")
+    page.click('#dex-add-custom')
+    time.sleep(0.4)
+    ns_mut = page.evaluate("() => { window.__nsObs && window.__nsObs.disconnect(); return window.__nsMut; }")
+    R.check('[regress#5] 도감 탭 여러 번 재마운트 뒤 "+ 어종 추가" 클릭 → 모달 1회만 열림(중첩 클릭 리스너 0)',
+            ns_mut == 1 and page.locator('#modal-root #ns-form').count() == 1, f'mutations={ns_mut}')
+    page.click('#ns-cancel')
+    wait_until(lambda: page.locator('#ns-form').count() == 0, 3)
+    R.check('[strict/regress] 콘솔 오류 0건 · pageerror 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
     ctx.close()
 
 def main():
