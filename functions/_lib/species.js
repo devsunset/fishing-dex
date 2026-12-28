@@ -60,7 +60,7 @@ const TIER_BY_CATEGORY = {
   // 바다
   '멸치·꽁치류': 1, '우럭·볼락류': 1, '가자미·넙치류': 1, '독가시치·쥐치류': 1,
   '숭어·보리멸류': 1, '전어·청어류': 1, '복어류': 1, '꼼치·물메기류': 1,
-  '베도라치류': 1, '갯벌·갑각류': 1,
+  '베도라치류': 1, '갯벌·갑각류': 1, '망둑어류': 1, '패류·갯것': 1, '새우류': 1, '망상어류': 1,
   '게류': 2, '두족류': 2, '고등어·삼치류': 2, '대구·도루묵류': 2, '전갱이·방어류': 2,
   '돔류': 2, '쥐노래미·농어류': 2, '장어류': 2, '놀래기·혹돔류': 2, '벵에돔·황돔류': 2,
   '민어·조기류': 2, '홍어·가오리류': 2, '양태·삼세기류': 2, '갈치류': 2, '옥돔류': 2,
@@ -68,7 +68,7 @@ const TIER_BY_CATEGORY = {
   '바리류': 3, '다랑어·참치류': 3, '아열대·손님고기': 3, '달고기류': 3,
   // 민물
   '붕어·잉어류': 1, '피라미·버들치류': 1, '황어·끄리류': 1, '모래무지·참마자류': 1,
-  '동사리류': 1, '살치·치리류': 1, '망둑·밀어류': 1, '납자루류': 1,
+  '동사리류': 1, '살치·치리류': 1, '망둑·밀어류': 1, '납자루류': 1, '종개·미꾸리류': 1,
   '송어·은어류': 2, '미꾸리·장어류': 2, '쏘가리·꺽지류': 2, '메기·동자개류': 2,
   '외래어종': 2, '가물치류': 2,
   '철갑상어류': 3, '자라류': 3,
@@ -80,6 +80,9 @@ const TIER3_SLUGS = new Set([
   'cheol-gap-sang-eo', 'ja-ra', 'baek-nyeon-eo', 'cho-eo', 'dol-mun-eo', 'bulk-bari',
   'neung-seong-eo', 'jaba-ri', 'cham-da-rang-eo', 'hwang-da-rang-eo', 'ga-da-rang-eo',
   'man-sae-gi', 'min-eo', 'muneo', 'mu-nui-o-jing-eo',
+  // 2026-12-29 추가분 중 대물·희귀
+  'hwang-da-rang-eo', 'beom-gajami', 'jaba-ri', 'dak-sae-u', 'hong-eo', 'ki-jo-gae',
+  'eoreum-chi', 'miho-jonggae', 'buan-jonggae', 'kkochi-dongjagae', 'ganeun-dol-gogi',
 ]);
 
 const TIER2_SLUGS = new Set([
@@ -139,26 +142,56 @@ export function speciesToClient(row) {
 /* ───────────── 사용자 직접 추가 어종 (희귀종·손님고기) ───────────── */
 
 export const SPECIES_SHAPES = [
-  'bream', 'flat', 'fusiform', 'rockfish', 'elongate',
-  'small', 'cephalopod', 'octopus', 'crab', 'catfish',
+  // 2026-12-29 해부학적 체형 35종
+  'flounder-left', 'flounder-right', 'sole', 'goby', 'loach', 'eel', 'flathead', 'rockfish', 'bream',
+  'mackerel', 'hairtail', 'puffer', 'filefish', 'needle', 'herring', 'squid', 'cuttlefish', 'octopus',
+  'crab', 'shrimp', 'mud-shrimp', 'shell', 'abalone', 'conch', 'sea-squirt', 'sea-cucumber', 'carp', 'bass', 'catfish',
+  'trout', 'minnow', 'cod', 'snailfish', 'skate', 'turtle', 'sturgeon',
+  // 구 10종 키(이전 클라이언트 호환 · silhouettes.js 에서 새 체형으로 연결)
+  'flat', 'fusiform', 'elongate', 'small', 'cephalopod',
 ];
 
 export const DEFAULT_CUSTOM_CATEGORY = '기타·희귀종';
 
 export function inferSilhouetteKey({ category = '', name_ko = '' } = {}) {
   const c = `${category} ${name_ko}`;
-  if (/두족|오징어|문어|낙지|주꾸미/.test(c)) {
-    return /문어|낙지|주꾸미/.test(c) ? 'octopus' : 'cephalopod';
-  }
-  if (/게류|대게|꽃게|돌게|게$/.test(c)) return 'crab';
-  if (/메기|동자개|가물치|자라/.test(c)) return 'catfish';
-  if (/장어|미꾸|꼼치|물메기|베도라치|갈치|철갑상어/.test(c)) return 'elongate';
-  if (/가자미|넙치|서대|쥐치|홍어|가오리/.test(c)) return 'flat';
-  if (/돔|벵에/.test(c)) return 'bream';
-  if (/우럭|볼락|바리|쏘가리|꺽지|배스|양태|삼세기|성대|감펭/.test(c)) return 'rockfish';
-  if (/멸치|꽁치|피라미|버들치|살치|치리|송사리|빙어|양미리/.test(c)) return 'small';
-  if (/복어/.test(c)) return 'bream';
-  return 'fusiform';
+  if (/갑오징어/.test(c)) return 'cuttlefish';
+  if (/두족|오징어|한치|꼴뚜기/.test(c)) return 'squid';
+  if (/문어|낙지|주꾸미/.test(c)) return 'octopus';
+  if (/게류|대게|꽃게|돌게|참게|게$/.test(c)) return 'crab';
+  if (/쏙|갯가재/.test(c)) return 'mud-shrimp';
+  if (/새우|닭새우/.test(c)) return 'shrimp';
+  if (/전복/.test(c)) return 'abalone';
+  if (/소라|고둥/.test(c)) return 'conch';
+  if (/해삼/.test(c)) return 'sea-cucumber';
+  if (/멍게|미더덕/.test(c)) return 'sea-squirt';
+  if (/조개|가리비|바지락|키조개|홍합/.test(c)) return 'shell';
+  if (/자라/.test(c)) return 'turtle';
+  if (/가물치|쏘가리|꺽지|배스|농어/.test(c)) return 'bass';
+  if (/메기|동자개|자가사리|퉁가리/.test(c)) return 'catfish';
+  if (/가자미/.test(c)) return 'flounder-right';
+  if (/넙치|광어|강도다리/.test(c)) return 'flounder-left';
+  if (/서대/.test(c)) return 'sole';
+  if (/쥐치/.test(c)) return 'filefish';
+  if (/홍어|가오리|노랑가오리/.test(c)) return 'skate';
+  if (/복어|복$/.test(c)) return 'puffer';
+  if (/망둑|밀어|꾹저구|동사리/.test(c)) return 'goby';
+  if (/종개|미꾸|수수/.test(c)) return 'loach';
+  if (/장어|드렁허리/.test(c)) return 'eel';
+  if (/꼼치|물메기|베도라치|미거지/.test(c)) return 'snailfish';
+  if (/양태/.test(c)) return 'flathead';
+  if (/갈치/.test(c)) return 'hairtail';
+  if (/학공치|꽁치|까나리/.test(c)) return 'needle';
+  if (/고등어|삼치|방어|전갱이|다랑어|참치|부시리/.test(c)) return 'mackerel';
+  if (/청어|전어|정어리|밴댕이|준치|숭어|양미리|웅어/.test(c)) return 'herring';
+  if (/대구|명태|도루묵/.test(c)) return 'cod';
+  if (/철갑상어/.test(c)) return 'sturgeon';
+  if (/송어|산천어|열목어|연어|은어/.test(c)) return 'trout';
+  if (/잉어|붕어|향어|백련어|초어/.test(c)) return 'carp';
+  if (/돔|벵에|달고기|망상어/.test(c)) return 'bream';
+  if (/우럭|볼락|바리|양태|삼세기|성대|감펭|쏨뱅이|미역치/.test(c)) return 'rockfish';
+  if (/피라미|버들치|살치|치리|송사리|빙어|누치|모래무지|마자|몰개|돌고기/.test(c)) return 'minnow';
+  return 'bass';
 }
 
 function cleanField(v, max) {

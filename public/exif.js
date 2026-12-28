@@ -1,23 +1,17 @@
 // 최소 EXIF 파서 — JPEG(APP1)와 HEIC/HEIF(ISO BMFF 의 Exif 아이템)에서
-// 촬영일시(DateTimeOriginal)와 GPS 좌표만 읽는다. 외부 라이브러리 없이 순수 JS 로 동작.
+// 촬영일시(DateTimeOriginal)만 읽는다. 외부 라이브러리 없이 순수 JS 로 동작. (위치(GPS) 판독은 2026-12-29 제거)
 // 어떤 예외가 나도 조용히 빈 결과({found:false,...})를 돌려준다.
 
 const TAG_EXIF_POINTER = 0x8769;
-const TAG_GPS_POINTER = 0x8825;
 const TAG_DATETIME = 0x0132;
 const TAG_DATETIME_ORIGINAL = 0x9003;
 const TAG_DATETIME_DIGITIZED = 0x9004;
-
-const GPS_LAT_REF = 0x0001;
-const GPS_LAT = 0x0002;
-const GPS_LON_REF = 0x0003;
-const GPS_LON = 0x0004;
 
 const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
 
 const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1']);
 
-const EMPTY_EXIF = () => ({ found: false, dateTime: null, lat: null, lng: null });
+const EMPTY_EXIF = () => ({ found: false, dateTime: null });
 
 function readTiff(view, buf, tiffStart, viewEnd) {
   if (tiffStart + 8 > viewEnd) return null;
@@ -71,22 +65,7 @@ function readTiff(view, buf, tiffStart, viewEnd) {
     return null;
   };
 
-  const rationals = (info) => {
-    if (!info || info.type !== 5 || info.count < 1) return null;
-    const total = info.count * 8;
-    const start = total <= 4 ? info.entry + 8 : tiffStart + view.getUint32(info.entry + 8, little);
-    const out = [];
-    for (let i = 0; i < info.count; i++) {
-      const o = start + i * 8;
-      if (o + 8 > viewEnd || o < tiffStart) break;
-      const num = view.getUint32(o, little);
-      const den = view.getUint32(o + 4, little);
-      out.push(den ? num / den : 0);
-    }
-    return out.length ? out : null;
-  };
-
-  const result = { dateTime: null, lat: null, lng: null };
+  const result = { dateTime: null };
 
   const parseDateTime = (s) => {
     if (!s) return null;
@@ -107,27 +86,6 @@ function readTiff(view, buf, tiffStart, viewEnd) {
       parseDateTime(ascii(exifMap.get(TAG_DATETIME_DIGITIZED)));
   }
   if (!result.dateTime) result.dateTime = parseDateTime(ascii(map.get(TAG_DATETIME)));
-
-  // GPS sub-IFD
-  const gpsOff = longs(map.get(TAG_GPS_POINTER));
-  if (gpsOff != null) {
-    const gpsMap = new Map();
-    readIfd(tiffStart + gpsOff, gpsMap);
-    const latRef = (ascii(gpsMap.get(GPS_LAT_REF)) || 'N').toUpperCase();
-    const lonRef = (ascii(gpsMap.get(GPS_LON_REF)) || 'E').toUpperCase();
-    const latR = rationals(gpsMap.get(GPS_LAT));
-    const lonR = rationals(gpsMap.get(GPS_LON));
-    if (latR && latR.length >= 3 && lonR && lonR.length >= 3) {
-      let lat = latR[0] + latR[1] / 60 + latR[2] / 3600;
-      let lng = lonR[0] + lonR[1] / 60 + lonR[2] / 3600;
-      if (latRef === 'S') lat = -lat;
-      if (lonRef === 'W') lng = -lng;
-      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)) {
-        result.lat = Math.round(lat * 1e6) / 1e6;
-        result.lng = Math.round(lng * 1e6) / 1e6;
-      }
-    }
-  }
 
   return result;
 }

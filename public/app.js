@@ -1,7 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261228i';
-import { readExifFromFile } from './exif.js?v=20261228i';
-import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228i';
+import { renderSilhouette } from './silhouettes.js?v=20261229a';
+import { readExifFromFile } from './exif.js?v=20261229a';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261229a';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -275,7 +275,7 @@ const state = {
   species: [],
   summary: null,
   categories: { sea: [], fresh: [] },
-  dex: { water: 'sea', status: 'all', category: '', q: '', seasonOnly: false },
+  dex: { water: 'sea', status: 'all', category: '', q: '' },
   records: { water: '', disposition: '', spot: '' },
   rank: { type: 'collection', water: 'all', period: 'all', speciesId: '' },
   raids: { detail: null, board: null, list: null },
@@ -481,6 +481,7 @@ function openResultModal(res, species, photoUrl) {
     : renderSilhouette(species.silhouette_key, species.slug);
   root.innerHTML = `
     <div class="modal-card result-modal accent-${species.water_type}" role="dialog" aria-modal="true" aria-label="등록 결과">
+      <button type="button" class="icon-btn modal-x" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
       <span class="result-kicker ${kickerCls}">${esc(kicker)}</span>
       <div class="result-art">${art}</div>
       <h2 class="result-title">${esc(title)}</h2>
@@ -503,6 +504,8 @@ function openResultModal(res, species, photoUrl) {
   document.body.classList.add('no-scroll');
   state.closeModalFn = closeModal;
   root.onclick = (e) => { if (e.target === root) closeModal(); };
+  const resultClose = root.querySelector('.modal-x');
+  if (resultClose) resultClose.addEventListener('click', closeModal);
   root.querySelectorAll('[data-new-badge]').forEach((el) => {
     el.addEventListener('click', () => {
       const b = newBadges.find((x) => x.key === el.dataset.newBadge);
@@ -568,7 +571,6 @@ function openResultModal(res, species, photoUrl) {
         state.dex.status = 'all';
         state.dex.category = '';
         state.dex.q = '';
-        state.dex.seasonOnly = false;
         location.hash = '#/dex';
         route();
       } // 'again' → stay on the (reset) form
@@ -858,14 +860,14 @@ function speciesArtHtml(sp, { thumb = false } = {}) {
 /* 로그인 화면 커버 콜라주 — 멀티컬러 어종 일러스트 */
 const LOGIN_COLLAGE = [
   { key: 'bream', slug: 'cham-dom', water: 'sea' },
-  { key: 'fusiform', slug: 'godeung-eo', water: 'sea' },
+  { key: 'mackerel', slug: 'godeung-eo', water: 'sea' },
   { key: 'rockfish', slug: 'u-reok', water: 'sea' },
-  { key: 'flat', slug: 'gwang-eo', water: 'sea' },
-  { key: 'fusiform', slug: 'bang-eo', water: 'sea' },
+  { key: 'flounder-left', slug: 'gwang-eo', water: 'sea' },
+  { key: 'mackerel', slug: 'bang-eo', water: 'sea' },
   { key: 'octopus', slug: 'jukkumi', water: 'sea' },
-  { key: 'cephalopod', slug: 'gab-ojingeo', water: 'sea' },
+  { key: 'cuttlefish', slug: 'gab-ojingeo', water: 'sea' },
   { key: 'crab', slug: 'daege', water: 'sea' },
-  { key: 'fusiform', slug: 'mujigae-song-eo', water: 'fresh' },
+  { key: 'trout', slug: 'mujigae-song-eo', water: 'fresh' },
 ];
 function fillLoginCollage() {
   const el = $('#login-collage');
@@ -951,7 +953,7 @@ function mountDex() {
             <button type="button" class="chip" data-status="caught">잡은 어종</button>
             <button type="button" class="chip" data-status="uncaught">미등록</button>
           </div>
-          <button type="button" class="dex-add-btn" id="dex-add-custom" data-new-species aria-label="새 어종 직접 추가"><span class="add-full">+ 어종 추가</span><span class="add-short">+ 추가</span></button>
+          <button type="button" class="dex-add-btn" id="dex-add-custom" data-new-species aria-label="도감에 없는 새 어종 추가">+ 어종 추가</button>
         </div>
         <div class="category-row" id="dex-categories" role="group" aria-label="카테고리 필터"></div>
         <div class="dex-meta-row">
@@ -996,16 +998,10 @@ function mountDex() {
   $('#dex-categories', view).addEventListener('click', (e) => {
     const btn = e.target.closest('.chip');
     if (!btn) return;
-    if (btn.dataset.seasonToggle) {
-      state.dex.seasonOnly = !state.dex.seasonOnly;
-      updateDexView();
-      return;
-    }
     if (btn.dataset.status) {
       if (btn.dataset.reset) {
         state.dex.status = 'all';
         state.dex.category = '';
-        state.dex.seasonOnly = false;
       } else {
         state.dex.status = btn.dataset.status;
       }
@@ -1068,23 +1064,20 @@ function updateDexView() {
   prog.setAttribute('aria-valuenow', String(pct));
   $('#dex-progress-fill', view).style.width = `${pct}%`;
 
-  // 현재 시즌 요약(현재 탭 수역 기준) + 랭킹 링크
-  const month = currentKstMonth();
+  // 법령 요약(현재 탭 수역 기준) — '제철' 표시는 2026-12-29 전면 제거, 금어기 카운트만 유지
   const waterAll = state.species.filter((s) => s.water_type === water);
-  const seasonCount = waterAll.filter((s) => isInSeason(s, month)).length;
   const bannedCount = waterAll.filter((s) => isBannedNow(s)).length;
   const seasonEl = $('#dex-season-line', view);
   if (seasonEl) {
-    seasonEl.innerHTML = `<b>${month}월</b> 제철 <b>${seasonCount}종</b><span class="dot" aria-hidden="true">·</span>금어기 <b class="is-ban">${bannedCount}종</b>`;
+    seasonEl.innerHTML = `금어기 <b class="is-ban">${bannedCount}종</b>`;
   }
 
   // 칩 줄: 모바일은 상태 칩(전체/잡은 어종/미등록)과 카테고리 칩을 한 줄로 통합, 데스크톱은 상태 세그먼트를 상단에 둔다
   const cats = (state.categories && state.categories[water]) || [];
   const catWrap = $('#dex-categories', view);
-  const statusIdle = state.dex.status === 'all' && !state.dex.category && !state.dex.seasonOnly;
+  const statusIdle = state.dex.status === 'all' && !state.dex.category;
   catWrap.innerHTML = [
     `<button type="button" class="chip chip-sm only-narrow ${statusIdle ? 'is-active' : ''}" data-status="all" data-reset="1">전체</button>`,
-    `<button type="button" class="chip chip-sm chip-season ${state.dex.seasonOnly ? 'is-active' : ''}" data-season-toggle="1" aria-pressed="${state.dex.seasonOnly ? 'true' : 'false'}">지금 제철</button>`,
     `<button type="button" class="chip chip-sm only-narrow ${state.dex.status === 'caught' ? 'is-active' : ''}" data-status="caught">잡은 어종</button>`,
     `<button type="button" class="chip chip-sm only-narrow ${state.dex.status === 'uncaught' ? 'is-active' : ''}" data-status="uncaught">미등록</button>`,
   ]
@@ -1104,11 +1097,10 @@ function updateDexView() {
   if (state.dex.category) items = items.filter((s) => s.category === state.dex.category);
   if (state.dex.status === 'caught') items = items.filter((s) => s.caught);
   else if (state.dex.status === 'uncaught') items = items.filter((s) => !s.caught);
-  if (state.dex.seasonOnly) items = items.filter((s) => isInSeason(s, month));
   if (state.dex.q.trim()) items = items.filter((s) => matchesSpeciesQuery(s, state.dex.q));
 
   const caughtInView = items.filter((s) => s.caught).length;
-  $('#dex-count', view).textContent = `${items.length}종 표시 중 · 잡은 어종 ${caughtInView}종${state.dex.seasonOnly ? ' · 지금 제철' : ''}`;
+  $('#dex-count', view).textContent = `${items.length}종 표시 중 · 잡은 어종 ${caughtInView}종`;
 
   const grid = $('#dex-grid', view);
   const empty = $('#dex-empty', view);
@@ -1118,9 +1110,7 @@ function updateDexView() {
     const q = state.dex.q.trim();
     empty.innerHTML = (q
       ? `<strong>‘${esc(q)}’에 맞는 어종이 없습니다</strong>다른 이름이나 초성으로 검색해 보세요. (예: 광어 → ㄱㅇ)`
-      : (state.dex.seasonOnly
-        ? `<strong>${month}월 제철 어종이 없습니다</strong>다른 필터를 끄고 둘러보세요.`
-        : `<strong>조건에 맞는 어종이 없습니다</strong>필터를 바꿔 보세요.`))
+      : `<strong>조건에 맞는 어종이 없습니다</strong>필터를 바꿔 보세요.`)
       + `<div class="empty-action"><button type="button" class="btn-custom-add" data-new-species>+ ‘${esc(q || '이 어종')}’을 도감에 직접 추가</button></div>`;
     return;
   }
@@ -1131,13 +1121,11 @@ function updateDexView() {
       ? `${sp.pb_cm != null ? `PB ${fmtCm(sp.pb_cm)}cm · ` : ''}${sp.catch_count}마리`
       : '';
     const cat = [sp.category, sp.is_custom ? '직접 추가' : ''].filter(Boolean).join(' · ');
-    const seasonNow = isInSeason(sp, month);
     const bannedNow = isBannedNow(sp);
     const marks = [];
     if (bannedNow) marks.push('<span class="sp-tag is-banned">금어기</span>');
-    if (seasonNow) marks.push('<span class="sp-tag is-season">제철</span>');
     return `
-      <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기" data-season="${seasonNow ? '1' : '0'}" data-banned="${bannedNow ? '1' : '0'}">
+      <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기" data-banned="${bannedNow ? '1' : '0'}">
         <div class="species-art">${speciesArtHtml(sp)}</div>
         <div class="species-info">
           <div class="species-title-row">
@@ -1192,7 +1180,6 @@ function renderDrawer(sp) {
     : (sp.water_type === 'sea' ? '전국 공통 금어기 없음' : '전국 공통 금어기 없음 · 지자체 고시 확인');
   const isBanActiveNow = sp.ban_start_mmdd && sp.ban_end_mmdd
     ? mmddInRange(nowLocalDatetime().slice(5, 10), sp.ban_start_mmdd, sp.ban_end_mmdd) : false;
-  const seasonNow = isInSeason(sp);
   const tier = sp.tier || 1;
   const tierLabel = tier === 3 ? '대물·희귀·고난도' : tier === 2 ? '중급' : '입문·흔함';
   const sizeText = sp.min_size_cm != null
@@ -1243,9 +1230,7 @@ function renderDrawer(sp) {
       </div>
       <p class="drawer-desc">${esc(sp.description || '')}</p>
       <dl class="facts">
-        <div class="fact"><dt>제철</dt><dd>${esc(sp.season_text || '정보 없음')}${seasonNow ? ' <span class="sp-tag is-season">지금 제철</span>' : ''}</dd></div>
         <div class="fact"><dt>희귀도·난이도</dt><dd><span class="sp-tier" aria-label="희귀도·난이도 ${tier}/3">${tierDots(tier)}</span> <span class="fact-sub">${tierLabel}</span></dd></div>
-        <div class="fact"><dt>대표 미끼·채비</dt><dd>${esc(sp.typical_bait || '—')}</dd></div>
         <div class="fact"><dt>금어기</dt><dd class="${isBanActiveNow ? 'is-warn' : ''}">${banText}${isBanActiveNow ? ' · 지금 금어기' : ''}</dd></div>
         <div class="fact"><dt>금지체장</dt><dd>${sizeText}</dd></div>
       </dl>
@@ -1960,21 +1945,6 @@ function photoStatus(text, isError = false) {
   el.classList.toggle('is-error', !!isError);
 }
 
-function geoStatus(text) {
-  const el = $('#geo-status');
-  if (!el) return;
-  if (!text) { el.hidden = true; el.textContent = ''; return; }
-  el.hidden = false;
-  el.textContent = text;
-}
-
-function updateGeoButtons() {
-  const form = state.form;
-  const clear = $('#geo-clear');
-  if (!clear) return;
-  clear.hidden = !(form && form.lat != null && form.lng != null && form.lat !== '' && form.lng !== '');
-}
-
 function renderPhotoPreview() {
   const form = state.form;
   const drop = $('#photo-drop');
@@ -2000,10 +1970,10 @@ function initialAiState() {
 let aiRequestSeq = 0;
 let aiAvailableCache = null; // null: 미확인 · true/false
 
-// AI 자동 판별 ON/OFF — localStorage['fdx_ai_auto'] (기본 '1' = ON). OFF 면 사진을 올려도 자동 호출하지 않는다.
+// AI 자동 판별 ON/OFF — localStorage['fdx_ai_auto'] (기본 '0' = OFF · 체크 해제). 사용자가 ON 으로 켠 경우에만 사진을 올렸을 때 자동으로 판별한다.
 const AI_AUTO_KEY = 'fdx_ai_auto';
 function isAiAutoEnabled() {
-  try { return localStorage.getItem(AI_AUTO_KEY) !== '0'; } catch { return true; }
+  try { return localStorage.getItem(AI_AUTO_KEY) === '1'; } catch { return false; }
 }
 function setAiAutoEnabled(on) {
   try { localStorage.setItem(AI_AUTO_KEY, on ? '1' : '0'); } catch { /* ignore */ }
@@ -2169,7 +2139,7 @@ function renderAiIdentifyCard() {
           <span class="ai-card-title">AI 어종 판별</span>
           <button type="button" class="ai-retry" data-ai-action="retry">다시 판별</button>
         </div>
-        <p class="ai-card-lead">도감 135종 밖의 어종으로 보여요.</p>
+        <p class="ai-card-lead">도감 ${state.species.length}종 밖의 어종으로 보여요.</p>
         ${aiNotInDexRow(notInDex, { primary: true })}
         ${excl}
       </div>`;
@@ -2255,8 +2225,6 @@ function renderSelectedSpecies() {
   }
   const base = state.species.find((s) => s.id === sp.id) || sp;
   const art = base.caught && base.photo_url ? `<img src="${esc(base.photo_url)}" alt="">` : renderSilhouette(base.silhouette_key, base.slug);
-  const bait = $('#f-bait');
-  if (bait && base.typical_bait) bait.placeholder = `예: ${base.typical_bait}`;
   const ctx = form.pbContext || { count: base.catch_count || 0, pb: base.pb_cm };
   const meta = ctx.count > 0
     ? `${esc(base.category)} · ${ctx.pb != null ? `PB ${fmtCm(ctx.pb)}cm · ` : ''}${ctx.count}마리`
@@ -2339,8 +2307,6 @@ function selectFormSpeciesById(id) {
   view.classList.toggle('accent-sea', form.water === 'sea');
   view.classList.toggle('accent-fresh', form.water === 'fresh');
   $$('.water-btn', view).forEach((b) => b.classList.toggle('is-active', b.dataset.water === form.water));
-  const bait = $('#f-bait');
-  if (bait && sp.typical_bait) bait.placeholder = `예: ${sp.typical_bait}`;
   const input = $('#species-search');
   if (input) input.value = '';
   renderSelectedSpecies();
@@ -2406,7 +2372,8 @@ function addViewSkeleton() {
       <div class="add-head-text">
         <span class="add-kicker">${isEdit ? 'FIELD NOTE · EDIT' : 'FIELD NOTE · NEW CATCH'}</span>
         <h1 class="view-title">${isEdit ? '기록 수정' : '조과 등록'}</h1>
-        <p class="view-sub">${isEdit ? '내용을 고친 뒤 저장해 주세요.' : '사진을 고르면 촬영일시·위치를 자동으로 채우고, AI가 어종 후보를 찾아 드립니다.'}</p>
+        <p class="view-sub">${isEdit ? '내용을 고친 뒤 저장해 주세요.' : '사진을 올리면 촬영일시를 자동으로 채워 드려요.'}</p>
+        ${isEdit ? '' : '<p class="add-required-note">* 어종만 필수, 사진 등 나머지 항목은 모두 선택 사항입니다.</p>'}
       </div>
     </div>
 
@@ -2420,7 +2387,7 @@ function addViewSkeleton() {
         <label for="photo-input" id="photo-drop" class="photo-drop">
           <span class="photo-drop-icon">${ICONS.camera}</span>
           <span class="photo-drop-title">사진 선택</span>
-          <span class="photo-drop-hint">EXIF 촬영일시·위치 자동 입력 · 고효율(HEIC) 자동 변환</span>
+          <span class="photo-drop-hint">EXIF 촬영일시 자동 입력 · HEIC 자동 변환</span>
         </label>
         <div id="photo-preview-box" class="photo-preview" hidden>
           <img id="photo-preview-img" alt="선택한 사진 미리보기">
@@ -2444,7 +2411,7 @@ function addViewSkeleton() {
           </span>
         </div>
         <div id="ai-identify" class="ai-identify" hidden></div>
-        <p id="ai-identify-tip" class="ai-tip">사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.</p>
+        <p id="ai-identify-tip" class="ai-tip">사진을 올리고 켜면 AI 어종 후보를 추천해요.</p>
       </section>
       <section class="add-card" aria-label="수역과 어종">
         <div class="add-card-head">
@@ -2499,17 +2466,10 @@ function addViewSkeleton() {
         </div>
       </section>
 
-      <section class="add-card" aria-label="채비와 장소">
+      <section class="add-card" aria-label="포인트와 메모">
         <div class="add-card-head">
-          <span class="section-label">채비 · 포인트 · 메모</span>
+          <span class="section-label">포인트 · 메모</span>
           <span class="add-step">04</span>
-        </div>
-        <div class="add-field-block">
-          <label class="section-label sub-label" for="f-bait">채비 · 미끼</label>
-          <div class="suggest-field">
-            <input id="f-bait" class="input" type="text" maxlength="100" placeholder="예: 생새우, 지그헤드" autocomplete="off" value="${esc(form.bait)}">
-            <div id="f-bait-suggest" class="inline-suggest" role="listbox" aria-label="미끼·채비 추천" hidden></div>
-          </div>
         </div>
         <div class="add-field-block">
           <label class="section-label sub-label" for="f-spot">포인트명</label>
@@ -2519,28 +2479,8 @@ function addViewSkeleton() {
           </div>
         </div>
         <div class="add-field-block">
-          <span class="section-label sub-label">좌표 <span class="optional">선택 · EXIF 또는 현재 위치</span></span>
-          <div class="coords-block">
-            <div class="coords-inputs">
-              <div class="field">
-                <input id="f-lat" class="input num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="위도 (lat)" aria-label="위도" aria-describedby="f-lat-error" value="${form.lat != null ? esc(form.lat) : ''}">
-                <p id="f-lat-error" class="field-error" role="alert" hidden></p>
-              </div>
-              <div class="field">
-                <input id="f-lng" class="input num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="경도 (lng)" aria-label="경도" aria-describedby="f-lng-error" value="${form.lng != null ? esc(form.lng) : ''}">
-                <p id="f-lng-error" class="field-error" role="alert" hidden></p>
-              </div>
-            </div>
-            <div class="coords-row">
-              <button type="button" id="geo-btn" class="btn btn-outline btn-geo" aria-label="현재 위치 가져오기">현재 위치</button>
-            </div>
-            <button type="button" id="geo-clear" class="btn btn-quiet geo-clear-btn" ${form.lat != null && form.lng != null ? '' : 'hidden'}>좌표 지우기</button>
-          </div>
-          <p id="geo-status" class="field-hint" hidden></p>
-        </div>
-        <div class="add-field-block">
           <label class="section-label sub-label" for="f-memo">메모 <span class="optional">선택</span></label>
-          <textarea id="f-memo" class="input textarea" rows="3" maxlength="1000" placeholder="날씨, 조황, 채비 팁 등">${esc(form.memo)}</textarea>
+          <textarea id="f-memo" class="input textarea" rows="3" maxlength="1000" placeholder="날씨, 조황, 메모 등">${esc(form.memo)}</textarea>
         </div>
       </section>
 
@@ -2624,20 +2564,11 @@ function renderAddView() {
   renderSelectedSpecies();
   renderFormSpeciesResults();
   updateLegalBanner();
-  updateGeoButtons();
   updateAddSummary();
   setupFormSuggestions();
   if (form.photoMeta || form.photoExisting) {
     // restore photo status caption after re-render is not needed; keep clean
   }
-}
-
-function baitSuggestions() {
-  const baits = new Set();
-  state.species.forEach((s) => {
-    String(s.typical_bait || '').split(/[,·/]/).forEach((b) => { const t = b.trim(); if (t) baits.add(t); });
-  });
-  return [...baits];
 }
 
 async function ensureCatchSpots() {
@@ -2652,15 +2583,7 @@ async function ensureCatchSpots() {
 function setupFormSuggestions() {
   const view = $('#view-add');
   if (!view) return;
-  const baitInput = $('#f-bait', view);
   const spotInput = $('#f-spot', view);
-  if (baitInput) {
-    view.__baitSuggest = attachInlineSuggest({
-      input: baitInput,
-      panel: $('#f-bait-suggest', view),
-      getItems: baitSuggestions,
-    });
-  }
   if (spotInput) {
     const spotSuggest = attachInlineSuggest({
       input: spotInput,
@@ -2810,60 +2733,11 @@ function bindAddEvents() {
     errorEl: $('#f-weight-error', view),
     onInput: (v) => { form.weightKg = v; updateAddSummary(); },
   });
-  $('#f-bait', view).addEventListener('input', (e) => { form.bait = e.target.value; });
   $('#f-spot', view).addEventListener('input', (e) => { form.spotName = e.target.value; updateAddSummary(); });
   $('#f-memo', view).addEventListener('input', (e) => { form.memo = e.target.value; });
 
   // 처분(포획/방생) 선택 UI 는 제거됨 — 저장 시 서버 기본값('kept')으로 저장된다.
 
-  // coords
-  attachDecimalInput($('#f-lat', view), {
-    allowNegative: true, maxDecimals: 6, min: -90, max: 90,
-    rangeMessage: '위도는 -90 ~ 90 사이 숫자로 입력해 주세요.',
-    errorEl: $('#f-lat-error', view),
-    onInput: (v) => { form.lat = (v === '' || v === '-') ? null : v; updateGeoButtons(); },
-  });
-  attachDecimalInput($('#f-lng', view), {
-    allowNegative: true, maxDecimals: 6, min: -180, max: 180,
-    rangeMessage: '경도는 -180 ~ 180 사이 숫자로 입력해 주세요.',
-    errorEl: $('#f-lng-error', view),
-    onInput: (v) => { form.lng = (v === '' || v === '-') ? null : v; updateGeoButtons(); },
-  });
-  $('#geo-btn', view).addEventListener('click', requestGeolocation);
-  $('#geo-clear', view).addEventListener('click', () => {
-    form.lat = null; form.lng = null;
-    setDecimalFieldValue('#f-lat', '');
-    setDecimalFieldValue('#f-lng', '');
-    updateGeoButtons();
-    geoStatus('');
-  });
-}
-
-function requestGeolocation() {
-  if (!('geolocation' in navigator)) {
-    geoStatus('이 브라우저에서는 위치 기능을 사용할 수 없습니다.');
-    return;
-  }
-  const form = state.form;
-  geoStatus('현재 위치를 확인하는 중…');
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      const lat = Math.round(pos.coords.latitude * 1e6) / 1e6;
-      const lng = Math.round(pos.coords.longitude * 1e6) / 1e6;
-      form.lat = lat; form.lng = lng;
-      setDecimalFieldValue('#f-lat', lat);
-      setDecimalFieldValue('#f-lng', lng);
-      updateGeoButtons();
-      geoStatus(`현재 위치를 좌표로 입력했습니다 (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
-    },
-    (err) => {
-      const msg = err && err.code === 1
-        ? '위치 권한이 거부되었습니다. 브라우저 설정에서 위치를 허용해 주세요.'
-        : '현재 위치를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.';
-      geoStatus(msg);
-    },
-    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-  );
 }
 
 /* 사진: HEIC 감지·자동 변환 → EXIF 파싱 → 리사이즈(1200px, 0.82 WebP/JPEG, 700KB 가드) */
@@ -2962,7 +2836,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228i';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261229a';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
@@ -3244,11 +3118,11 @@ async function handlePhotoFile(file) {
   form.aiExcludedNames = [];
   aiRequestSeq += 1;
   // EXIF 는 HEIC 원본도 포함해 메모리 복사본(exifBlob)에서 읽는다 — content:// 핸들 재사용 방지.
-  // JPEG 는 APP1, HEIC 는 ISO BMFF 의 Exif 아이템에서 촬영일시·GPS 를 찾는다 (exif.js).
-  let exif = { found: false, dateTime: null, lat: null, lng: null };
+  // JPEG 는 APP1, HEIC 는 ISO BMFF 의 Exif 아이템에서 촬영일시만 찾는다 (exif.js · 위치(GPS) 판독은 제거됨).
+  let exif = { found: false, dateTime: null };
   {
     const exifBlob = rawBuf ? new Blob([rawBuf], { type: info.isHeic ? 'image/heic' : (info.mime || 'image/jpeg') }) : file;
-    try { exif = await readExifFromFile(exifBlob); } catch { exif = { found: false, dateTime: null, lat: null, lng: null }; }
+    try { exif = await readExifFromFile(exifBlob); } catch { exif = { found: false, dateTime: null }; }
   }
 
   const exifParts = [];
@@ -3256,14 +3130,6 @@ async function handlePhotoFile(file) {
     form.caughtAt = exif.dateTime;
     updateCaughtAtDisplay();
     exifParts.push(`촬영일시 ${exif.dateTime.replace('T', ' ')}`);
-  }
-  if (exif.lat != null && exif.lng != null) {
-    form.lat = exif.lat;
-    form.lng = exif.lng;
-    setDecimalFieldValue('#f-lat', exif.lat);
-    setDecimalFieldValue('#f-lng', exif.lng);
-    updateGeoButtons();
-    exifParts.push(`위치 ${exif.lat.toFixed(5)}, ${exif.lng.toFixed(5)}`);
   }
 
   let resized;
@@ -3408,8 +3274,6 @@ async function onSubmitCatch(e) {
   const caughtAt = form.caughtAt || '';
   const lengthRaw = $('#f-length') ? $('#f-length').value : form.lengthCm;
   const weightRaw = $('#f-weight') ? $('#f-weight').value : form.weightKg;
-  const latRaw = $('#f-lat') ? $('#f-lat').value : form.lat;
-  const lngRaw = $('#f-lng') ? $('#f-lng').value : form.lng;
 
   if (!form.species) { showFormError('어종을 선택해 주세요.', '#species-search'); return; }
   if (!caughtAt) { showFormError('날짜를 입력해 주세요.', '#f-caught-at'); return; }
@@ -3421,14 +3285,6 @@ async function onSubmitCatch(e) {
   const wtNum = parseDecimalInput(weightRaw);
   if (wtNum != null && (!Number.isFinite(wtNum) || wtNum <= 0 || wtNum > 500)) {
     showFormError('무게는 0보다 크고 500kg 이하인 숫자로 입력해 주세요.', '#f-weight'); return;
-  }
-  const hasLat = latRaw !== '' && latRaw != null && latRaw !== '-';
-  const hasLng = lngRaw !== '' && lngRaw != null && lngRaw !== '-';
-  if (hasLat !== hasLng) { showFormError('위도와 경도는 함께 입력해 주세요.', '#f-lat'); return; }
-  const latNum = hasLat ? parseDecimalInput(latRaw) : null;
-  const lngNum = hasLng ? parseDecimalInput(lngRaw) : null;
-  if (hasLat && (latNum == null || latNum < -90 || latNum > 90 || lngNum == null || lngNum < -180 || lngNum > 180)) {
-    showFormError('좌표 범위가 올바르지 않습니다. (위도 -90~90, 경도 -180~180)', '#f-lat'); return;
   }
 
   const btn = $('#catch-submit');
@@ -3444,10 +3300,12 @@ async function onSubmitCatch(e) {
       caught_at: caughtAt,
       length_cm: lenNum,
       weight_kg: wtNum,
-      bait: ($('#f-bait') ? $('#f-bait').value : form.bait || '').trim(),
+      // 미끼 입력 UI 제거(2026-12-29) — 새 기록은 빈 값, 수정 시 기존 값 보존
+      bait: form.mode === 'edit' ? (form.bait || '') : '',
       spot_name: ($('#f-spot') ? $('#f-spot').value : form.spotName || '').trim(),
-      lat: latNum,
-      lng: lngNum,
+      // 위치 판독 기능 제거 — 새 기록은 좌표를 보내지 않(null)고, 수정 시엔 기존 기록의 좌표를 그대로 보존한다.
+      lat: form.mode === 'edit' ? form.lat : null,
+      lng: form.mode === 'edit' ? form.lng : null,
       memo: ($('#f-memo') ? $('#f-memo').value : form.memo || '').trim(),
       photo_key: photoKey || null,
     };
@@ -3535,7 +3393,6 @@ function renderRecordsList() {
     const thumb = c.photo_url ? `<img src="${esc(c.photo_url)}" alt="" loading="lazy">` : renderSilhouette(c.silhouette_key, c.species_slug);
     const subs = [];
     if (c.weight_kg != null) subs.push(`무게 ${fmtKg(c.weight_kg)}kg`);
-    if (c.bait) subs.push(`미끼 ${esc(c.bait)}`);
     const lenHtml = c.length_cm != null
       ? `<span class="record-len num">${fmtCm(c.length_cm)}<small>cm</small></span>`
       : '<span class="record-len is-empty">체장 미기록</span>';
@@ -3897,15 +3754,9 @@ function renderStats(data) {
       ${pbTopHtml}
     </section>
 
-    <section class="panel panel-grid">
-      <div>
-        <h2 class="panel-title">자주 잡은 포인트</h2>
-        ${rankListHtml(data.top_spots, '회')}
-      </div>
-      <div>
-        <h2 class="panel-title">자주 쓴 미끼·채비</h2>
-        ${rankListHtml(data.top_baits, '회')}
-      </div>
+    <section class="panel">
+      <h2 class="panel-title">자주 잡은 포인트</h2>
+      ${rankListHtml(data.top_spots, '회')}
     </section>
     </div>
   `;
@@ -3936,16 +3787,28 @@ function renderStats(data) {
 /* ───────────────────────── 새 어종 직접 추가 모달 ───────────────────────── */
 
 const SHAPE_OPTIONS = [
-  ['bream', '돔형', '체고가 높은 돔·붕어·잉어형'],
-  ['flat', '평체', '가자미·넙치·쥐치·홍어형'],
-  ['fusiform', '방추형', '고등어·삼치·참치·회유성'],
-  ['rockfish', '우럭형', '큰 머리·등가시·바리·쏘가리'],
-  ['elongate', '장어형', '장어·꽁치·갈치처럼 길쭉'],
-  ['small', '소형', '멸치·피라미·송사리·빙어'],
-  ['cephalopod', '오징어형', '오징어·갑오징어·한치'],
-  ['octopus', '문어형', '문어·낙지·주꾸미'],
-  ['crab', '게형', '게·대게·꽃게'],
-  ['catfish', '메기형', '메기·동자개·가물치'],
+  ['bream', '돔형', '돔·벵에돔·달고기처럼 체고가 높고 둥근 몸'],
+  ['flounder-left', '넙치형', '광어·강도다리 — 두 눈이 왼쪽에 모인 길쭉한 평체'],
+  ['flounder-right', '가자미형', '문치가자미·용가자미 — 두 눈이 오른쪽에 모인 마름모꼴 평체'],
+  ['sole', '서대형', '서대·용서대 — 혀처럼 길쭉한 평체'],
+  ['mackerel', '고등어형', '고등어·삼치·방어·참치 — 유선형 + 꼬리자루 작은 지느러미'],
+  ['rockfish', '우럭·볼락형', '우럭·볼락·쏨뱅이 — 큰 머리·가시 등지느러미·큰 입'],
+  ['bass', '쏘가리·배스형', '쏘가리·배스·농어 — 큰 입과 두꺼운 체고'],
+  ['goby', '망둑어형', '문절망둑(망둥어)·풀망둑·밀어 — 등지느러미 2개·큰 가슴지느러미'],
+  ['loach', '종개·미꾸리형', '참종개·쌀미꾸리·미꾸리 — 가늘고 긴 몸 + 입가 수염'],
+  ['eel', '장어형', '장어·붕장어·갯장어 — 뱀처럼 긴 몸 + 연속 지느러미'],
+  ['hairtail', '갈치형', '갈치 — 은빛 리본형 + 실처럼 가는 꼬리'],
+  ['puffer', '복어형', '자주복·졸복·까치복·황복 — 둥글고 통통한 몸'],
+  ['squid', '오징어형', '오징어·한치·꼴뚜기 — 외투막 + 삼각 지느러미 + 다리'],
+  ['octopus', '문어형', '문어·낙지·주꾸미 — 둥근 머리 + 다리 8개'],
+  ['crab', '게형', '대게·꽃게·돌게·참게 — 넓은 등딱지 + 집게발 2개'],
+  ['shrimp', '새우형', '대하·젓새우·닭새우 — 굽은 마디 몸 + 긴 더듬이'],
+  ['mud-shrimp', '쏙·갯가재형', '쏙·갯가재 — 황갈색 마디 몸 + 집게발 + 부채 꼬리'],
+  ['shell', '조개형', '바지락·키조개·가리비 — 부채꼴 조개 껍데기'],
+  ['carp', '잉어·붕어형', '잉어·붕어·향어 — 높은 등 + 둥근 비늘 + 수염(잉어)'],
+  ['catfish', '메기·동자개형', '메기·동자개·자가사리 — 큰 머리 + 긴 입수염'],
+  ['trout', '송어형', '송어·산천어·열목어 — 유선형 + 기름지느러미'],
+  ['minnow', '피라미·갈겨니형', '피라미·갈겨니·버들치·쉬리 — 날렵한 작은 계류어'],
 ];
 
 function openNewSpeciesModal({ defaultWater = 'sea', defaultCategory = '', defaultName = '', onCreated = null } = {}) {
@@ -4307,7 +4170,6 @@ async function buildShareCardCanvas(m) {
     ['날짜', `${d.date}${d.time ? ` ${d.time}` : ''}`.trim() || '—'],
     ['무게', m.weight_kg != null ? `${fmtKg(m.weight_kg)} kg` : '—'],
     ['포인트', m.spot_name || '—'],
-    ['미끼', m.bait || '—'],
   ];
   const cols = [64, 556];
   const rows = [1090, 1182];
@@ -4830,6 +4692,7 @@ function openRaidInviteModal(raid, { justCreated = false } = {}) {
     : '';
   root.innerHTML = `
     <div class="modal-card raid-share-modal" id="raid-share-modal" role="dialog" aria-modal="true" aria-label="${justCreated ? '레이드 생성 완료 · 초대' : '레이드 초대'}">
+      <button type="button" class="icon-btn modal-x" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
       <span class="add-kicker">${justCreated ? 'RAID CREATED' : 'RAID INVITE'}</span>
       <h2 class="raid-modal-title">${justCreated ? '레이드를 만들었습니다' : '레이드 초대'}</h2>
       <p class="raid-modal-sub">${justCreated
@@ -4855,6 +4718,8 @@ function openRaidInviteModal(raid, { justCreated = false } = {}) {
   document.body.classList.add('no-scroll');
   state.closeModalFn = closeModal;
   root.onclick = (e) => { if (e.target === root) closeModal(); };
+  const shareClose = root.querySelector('.modal-x');
+  if (shareClose) shareClose.addEventListener('click', closeModal);
   const linkInput = $('#raid-share-link', root);
   linkInput.addEventListener('focus', () => linkInput.select());
   $('#raid-invite-copy-link', root).addEventListener('click', async () => {
@@ -4896,6 +4761,7 @@ function openRaidJoinModal(prefill = '') {
   if (!root) return;
   root.innerHTML = `
     <div class="modal-card raid-modal" id="raid-join-modal" role="dialog" aria-modal="true" aria-label="초대 코드로 참가">
+      <button type="button" class="icon-btn modal-x" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
       <h2 class="raid-modal-title">초대 코드로 참가</h2>
       <p class="raid-modal-sub">친구에게 받은 6자리 코드를 입력하면 레이드 방에 들어갑니다.</p>
       <input id="raid-join-code" class="input input-lg raid-code-input num" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="예: K7M3P9" value="${esc(prefill)}" aria-label="6자리 초대 코드">
@@ -4936,6 +4802,7 @@ function openRaidJoinModal(prefill = '') {
   });
   input.addEventListener('blur', applyCode);
   $('#raid-join-cancel', root).addEventListener('click', closeModal);
+  { const x = root.querySelector('.modal-x'); if (x) x.addEventListener('click', closeModal); }
   const submit = async () => {
     const code = input.value.trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(code)) { showErr('초대 코드는 영문 대문자와 숫자 6자리입니다.'); input.focus(); return; }
@@ -4980,6 +4847,7 @@ function openRaidCreateModal(draft = null) {
     </button>`;
   root.innerHTML = `
     <div class="modal-card raid-create-modal" id="raid-create-modal" role="dialog" aria-modal="true" aria-label="레이드 만들기">
+      <button type="button" class="icon-btn modal-x" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
       <h2 class="raid-modal-title">레이드 만들기</h2>
       <p class="raid-modal-sub">6자리 초대 코드가 자동으로 만들어집니다. 방을 만든 사람이 방장이 됩니다.</p>
       <div class="field">
@@ -5048,6 +4916,7 @@ function openRaidCreateModal(draft = null) {
   $('#rc-starts', root).addEventListener('click', () => openDateTimePicker({ initial: draft.starts_at, onApply: (val) => { draft.starts_at = val; reopen(); }, onCancel: reopen }));
   $('#rc-ends', root).addEventListener('click', () => openDateTimePicker({ initial: draft.ends_at, onApply: (val) => { draft.ends_at = val; reopen(); }, onCancel: reopen }));
   $('#rc-cancel', root).addEventListener('click', closeModal);
+  { const x = root.querySelector('.modal-x'); if (x) x.addEventListener('click', closeModal); }
   const submitBtn = $('#rc-submit', root);
   submitBtn.addEventListener('click', async () => {
     const title = (draft.title || '').trim();

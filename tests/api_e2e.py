@@ -5,7 +5,7 @@
 - 멀티유저 회원가입·로그인·프로필·비밀번호·로그아웃·브루트포스
 - 멀티유저 데이터 격리(조과·커스텀 어종·사진·통계)
 - 랭킹(수집왕·대물왕 전체/어종별·조과왕 all/year/month·수역 필터·show_in_ranking 제외·me 순위)
-- 기존 기능(어종 135종, 초성 검색, EXIF 사진 D1 저장, 금어기/금지체장, PB 판정, 통계) 전량
+- 기존 기능(어종 210종 = 바다 133 + 민물 77, 방언/이명 검색, 초성 검색, EXIF 사진 D1 저장, 금어기/금지체장, PB 판정, 통계) 전량
 
 실행: python3 tests/api_e2e.py [--port 8788] [--no-reset]
 """
@@ -27,6 +27,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _server import ROOT, DevServer, reset_db, ensure_migrated  # noqa: E402
 
 FIXTURES = ROOT / 'tests' / 'fixtures'
+
+# 2026-12-29 — 0007 마이그레이션으로 135종 → 210종 (바다 133 + 민물 77)
+SEA_TOTAL = 133
+FRESH_TOTAL = 77
+SPECIES_TOTAL = 210
+CUSTOM_SORT_START = 211
 
 
 class Runner:
@@ -136,7 +142,7 @@ def run_all(R, B):
     r = anon.get(f'{B}/api/health')
     j = r.json()
     R.check('health 200', r.status_code == 200 and j.get('ok') is True, str(j))
-    R.check('health species=135', j.get('species') == 135, str(j))
+    R.check(f'health species={SPECIES_TOTAL}', j.get('species') == SPECIES_TOTAL, str(j))
     R.check('health photo_storage=d1', j.get('photo_storage') == 'd1', str(j))
     r = anon.get(f'{B}/')
     R.check('index.html 200 + 로그인/회원가입 탭', r.status_code == 200 and '낚시도감' in r.text and 'auth-tab' in r.text and '회원가입' in r.text)
@@ -145,13 +151,13 @@ def run_all(R, B):
     r = anon.get(f'{B}/app.js')
     R.check('app.js 200 (rankings + share card)', r.status_code == 200 and 'renderSilhouette' in r.text
             and 'mountRankings' in r.text and 'buildShareCardCanvas' in r.text)
-    app_js_e = anon.get(f'{B}/app.js?v=20261228i')
+    app_js_e = anon.get(f'{B}/app.js?v=20261229a')
     app_js = app_js_e.text
-    R.check('app.js?v=20261228i 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
+    R.check('app.js?v=20261229a 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
     html_root = anon.get(f'{B}/').text
-    R.check('index.html ?v=20261228i 통일 (styles/app/아이콘/manifest)',
-            all(q in html_root for q in ['/styles.css?v=20261228i', '/app.js?v=20261228i', '/favicon.ico?v=20261228i',
-                                         '/apple-touch-icon.png?v=20261228i', '/manifest.webmanifest?v=20261228i']),
+    R.check('index.html ?v=20261229a 통일 (styles/app/아이콘/manifest)',
+            all(q in html_root for q in ['/styles.css?v=20261229a', '/app.js?v=20261229a', '/favicon.ico?v=20261229a',
+                                         '/apple-touch-icon.png?v=20261229a', '/manifest.webmanifest?v=20261229a']),
             html_root[:120])
     R.check('app.js 회귀: 단일 메모리 읽기(file.arrayBuffer 1회) → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in app_js
@@ -406,15 +412,15 @@ def run_all(R, B):
     r = login(s3, B, 'angler_one', PW_A2)
     R.check('new password login → 200 (also resets failures)', r.status_code == 200, f'{r.status_code} {r.text[:120]}')
 
-    # ── 2. 어종 목록/검색 (사용자 A 기준 135종) ─────────────────
+    # ── 2. 어종 목록/검색 (사용자 A 기준 210종) ─────────────────
     r = s.get(f'{B}/api/species')
     d = r.json()
     items = d['items']
-    R.check('species list 200 & 135종', r.status_code == 200 and len(items) == 135, str(len(items)))
+    R.check(f'species list 200 & {SPECIES_TOTAL}종', r.status_code == 200 and len(items) == SPECIES_TOTAL, str(len(items)))
     sea = [x for x in items if x['water_type'] == 'sea']
     fresh = [x for x in items if x['water_type'] == 'fresh']
-    R.check('sea 90 / fresh 45', len(sea) == 90 and len(fresh) == 45, f'{len(sea)}/{len(fresh)}')
-    R.check('summary totals 90/45/135', d['summary']['sea']['total'] == 90 and d['summary']['fresh']['total'] == 45 and d['summary']['total']['total'] == 135)
+    R.check(f'sea {SEA_TOTAL} / fresh {FRESH_TOTAL}', len(sea) == SEA_TOTAL and len(fresh) == FRESH_TOTAL, f'{len(sea)}/{len(fresh)}')
+    R.check(f'summary totals {SEA_TOTAL}/{FRESH_TOTAL}/{SPECIES_TOTAL}', d['summary']['sea']['total'] == SEA_TOTAL and d['summary']['fresh']['total'] == FRESH_TOTAL and d['summary']['total']['total'] == SPECIES_TOTAL)
     R.check('all uncaught initially', d['summary']['total']['caught'] == 0 and all(not x['caught'] for x in items))
     R.check('all built-in species is_custom=false', all(x.get('is_custom') is False for x in items))
     R.check('categories sea/fresh non-empty', len(d['categories']['sea']) >= 8 and len(d['categories']['fresh']) >= 6,
@@ -428,13 +434,92 @@ def run_all(R, B):
             by['gwang-eo']['tier'] == 1 and by['u-reok']['tier'] == 1 and by['cham-da-rang-eo']['tier'] == 3
             and by['jaba-ri']['tier'] == 3 and by['man-sae-gi']['tier'] == 3 and by['gamseong-dom']['tier'] >= 2,
             str({k: by[k]['tier'] for k in ['gwang-eo', 'u-reok', 'cham-da-rang-eo', 'jaba-ri', 'man-sae-gi', 'gamseong-dom']}))
-    R.check('all silhouette keys known',
-            set(x['silhouette_key'] for x in items) <= {'bream', 'flat', 'fusiform', 'rockfish', 'elongate', 'small', 'cephalopod', 'octopus', 'crab', 'catfish'},
-            str(set(x['silhouette_key'] for x in items)))
-    R.check('slugs unique', len({x['slug'] for x in items}) == 135)
-    R.check('names unique', len({x['name_ko'] for x in items}) == 135)
-    R.check('sort_order 1..135 global (sea 1~90, fresh 91~135)',
-            sorted(x['sort_order'] for x in sea) == list(range(1, 91)) and sorted(x['sort_order'] for x in fresh) == list(range(91, 136)))
+    NEW_SHAPES = {'flounder-left', 'flounder-right', 'sole', 'goby', 'loach', 'eel', 'flathead', 'rockfish', 'bream',
+                  'mackerel', 'hairtail', 'puffer', 'filefish', 'needle', 'herring', 'squid', 'cuttlefish', 'octopus',
+                  'crab', 'shrimp', 'mud-shrimp', 'shell', 'abalone', 'conch', 'sea-squirt', 'sea-cucumber', 'carp',
+                  'bass', 'catfish', 'trout', 'minnow', 'cod', 'snailfish', 'skate', 'turtle', 'sturgeon'}
+    shapes_used = set(x['silhouette_key'] for x in items)
+    R.check('all silhouette keys are new anatomical 36 shapes (구 10종 키 잔존 0)',
+            shapes_used <= NEW_SHAPES and not (shapes_used & {'flat', 'fusiform', 'elongate', 'small', 'cephalopod'}), str(shapes_used))
+    R.check('해부학적 체형 30종 이상 실제 사용 (10개 체형 돌려쓰기 아님)', len(shapes_used) >= 30, str(len(shapes_used)))
+    R.check('slugs unique', len({x['slug'] for x in items}) == SPECIES_TOTAL)
+    R.check('names unique', len({x['name_ko'] for x in items}) == SPECIES_TOTAL)
+    R.check(f'sort_order 1..{SPECIES_TOTAL} global (sea 1~{SEA_TOTAL}, fresh {SEA_TOTAL + 1}~{SPECIES_TOTAL})',
+            sorted(x['sort_order'] for x in sea) == list(range(1, SEA_TOTAL + 1))
+            and sorted(x['sort_order'] for x in fresh) == list(range(SEA_TOTAL + 1, SPECIES_TOTAL + 1)))
+    # ── 2-1. 2026-12-29 추가 75종: 사용자 지적 어종 + 방언/이명 검색 + 해부학적 체형 매핑 ──
+    MUST_HAVE = ['문절망둑', '풀망둑', '검정망둑', '점망둑', '꾹저구', '문치가자미', '용가자미', '기름가자미', '물가자미',
+                 '참가자미', '돌가자미', '강도다리', '노랑가자미', '범가자미', '줄가자미', '용서대', '참종개', '기름종개',
+                 '줄종개', '점줄종개', '왕종개', '동방종개', '남방종개', '북방종개', '종개', '대륙종개', '쌀미꾸리', '미꾸리',
+                 '미꾸라지', '수수미꾸리', '미호종개', '부안종개', '개볼락', '불볼락', '황점볼락', '쏨뱅이', '미거지',
+                 '수조기', '흑돔', '가숭어', '밴댕이', '준치', '웅어', '망상어', '미역치', '꼴뚜기', '흰꼴뚜기', '참꼴뚜기',
+                 '반원니꼴뚜기', '키조개', '바지락', '가리비', '전복', '소라', '멍게', '해삼', '개불', '미더덕', '대하',
+                 '젓새우', '닭새우', '버들개', '돌고기', '가는돌고기', '어름치', '각시붕어', '납자루', '왜몰개', '몰개',
+                 '잉붕어', '돌마자', '꼬치동자개', '눈동자개', '자가사리', '퉁가리', '미유기', '황복', '브라운송어', '참게']
+    have_names = {x['name_ko'] for x in items}
+    missing = [n for n in MUST_HAVE if n not in have_names]
+    R.check(f'필수 추가 어종 {len(MUST_HAVE)}종 전부 포함', not missing, str(missing))
+    alias_hits = {
+        '망둥어': '문절망둑', '망둥이': '문절망둑', '문저리': '문절망둑', '꼬시래기': '문절망둑', '운저리': '문절망둑', '동태망둥어': '문절망둑',
+        '어구가자미': '용가자미', '포항가자미': '용가자미', '아구다리': '용가자미', '뱃가자미': '용가자미',
+        '봄도다리': '문치가자미', '도다리': '문치가자미', '문치가자미': '문치가자미',
+        '미주구리': '기름가자미', '살가자미': '물가자미', '호시가자미': '물가자미',
+        '쌀종개': '쌀미꾸리', '살종개': '쌀미꾸리', '하늘고기': '쌀미꾸리', '개미꾸리': '쌀미꾸리',
+        '빠가사리': '동자개', '참홍어': '홍어', '노랑가오리': '가오리', '간자미': '가오리', '따돔': '독가시치',
+        '장대': '양태', '열기': '불볼락', '민꽃게': '돌게', '산메기': '미유기', '농달치': '왜몰개',
+    }
+    alias_bad = []
+    for q, want in alias_hits.items():
+        rr = s.get(f'{B}/api/species', params={'q': q}).json()['items']
+        names = [x['name_ko'] for x in rr]
+        if want not in names or names[0] != want:
+            alias_bad.append((q, want, names[:4]))
+    R.check(f'방언·이명 검색 {len(alias_hits)}건 → 표준명 최상단 HIT', not alias_bad, str(alias_bad))
+    rr = s.get(f'{B}/api/species', params={'q': '물가자미'}).json()['items']
+    R.check('물가자미 검색 → 기름가자미(방언 물가자미) + 물가자미 둘 다', {'기름가자미', '물가자미'} <= {x['name_ko'] for x in rr}, str([x['name_ko'] for x in rr]))
+    rr = s.get(f'{B}/api/species', params={'q': '종개'}).json()['items']
+    R.check('종개 검색 → 종개·참종개·줄종개·점줄종개·왕종개 등 종개류 다수', len({'종개', '참종개', '줄종개', '점줄종개', '왕종개'} & {x['name_ko'] for x in rr}) == 5, str([x['name_ko'] for x in rr]))
+    # 해부학적 체형 매핑 (주요 어종 50종+ 1:1 확인 — 엉뚱한 매핑 0건)
+    SHAPE_EXPECT = {
+        'gwang-eo': 'flounder-left', 'gangdodari': 'flounder-left',
+        'dodari': 'flounder-right', 'yong-gajami': 'flounder-right', 'gireum-gajami': 'flounder-right',
+        'mul-gajami': 'flounder-right', 'cham-gajami': 'flounder-right', 'dol-gajami': 'flounder-right',
+        'norang-gajami': 'flounder-right', 'beom-gajami': 'flounder-right', 'jul-gajami': 'flounder-right',
+        'seodae': 'sole', 'yong-seodae': 'sole',
+        'munjeol-mangduk': 'goby', 'pul-mangduk': 'goby', 'geomjeong-mangduk': 'goby', 'jeom-mangduk': 'goby',
+        'kkukjeogu': 'goby', 'mil-eo': 'goby', 'dong-sa-ri': 'goby',
+        'cham-jonggae': 'loach', 'jul-jonggae': 'loach', 'jeomjul-jonggae': 'loach', 'wang-jonggae': 'loach',
+        'ssal-mikkuri': 'loach', 'mi-kku-ri': 'loach', 'mikkuraji': 'loach', 'gi-reum-jong-gae': 'loach', 'susu-mikkuri': 'loach',
+        'anago': 'eel', 'gaetjang-eo': 'eel', 'baemjang-eo': 'eel', 'gae-bul': 'eel',
+        'yang-tae': 'flathead',
+        'u-reok': 'rockfish', 'bol-lak': 'rockfish', 'jwi-noraemi': 'rockfish', 'gae-bollak': 'rockfish',
+        'bul-bollak': 'rockfish', 'hwangjeom-bollak': 'rockfish', 'jaba-ri': 'rockfish', 'neung-seong-eo': 'rockfish', 'sseum-baeng-i': 'rockfish',
+        'cham-dom': 'bream', 'gamseong-dom': 'bream', 'dol-dom': 'bream', 'beng-e-dom': 'bream', 'heuk-dom': 'bream',
+        'godeung-eo': 'mackerel', 'samchi': 'mackerel', 'bang-eo': 'mackerel', 'cham-da-rang-eo': 'mackerel', 'im-yeon-su-eo': 'mackerel',
+        'galchi': 'hairtail',
+        'ja-ju-bok': 'puffer', 'jol-bok': 'puffer', 'kka-chi-bok': 'puffer', 'hwang-bok': 'puffer',
+        'jwi-chi': 'filefish', 'mal-jwi-chi': 'filefish', 'gaek-ju-ri': 'filefish',
+        'hak-kkongchi': 'needle', 'kkongchi': 'needle', 'kkanari': 'needle',
+        'jeon-eo': 'herring', 'cheong-eo': 'herring', 'myeolchi': 'herring', 'sung-eo': 'herring', 'ga-sung-eo': 'herring', 'jun-chi': 'herring',
+        'ojingeo': 'squid', 'hanchi': 'squid', 'kkol-ttugi': 'squid', 'banwonni-kkol-ttugi': 'squid',
+        'gab-ojingeo': 'cuttlefish',
+        'muneo': 'octopus', 'nakji': 'octopus', 'jukkumi': 'octopus', 'dol-mun-eo': 'octopus',
+        'daege': 'crab', 'kkotge': 'crab', 'dol-ge': 'crab', 'bul-eun-dae-ge': 'crab', 'cham-ge': 'crab',
+        'dae-ha': 'shrimp', 'jeot-sae-u': 'shrimp', 'dak-sae-u': 'shrimp', 'ssok': 'mud-shrimp',
+        'ba-ji-rak': 'shell', 'ki-jo-gae': 'shell', 'ga-ri-bi': 'shell', 'jeon-bok': 'abalone', 'so-ra': 'conch',
+        'meong-ge': 'sea-squirt', 'mi-deo-deok': 'sea-squirt', 'hae-sam': 'sea-cucumber',
+        'ing-eo': 'carp', 'bungeo': 'carp', 'hyang-eo': 'carp',
+        'ssogari': 'bass', 'baeseu': 'bass', 'kkeokji': 'bass', 'nong-eo': 'bass', 'gamulchi': 'bass',
+        'megi': 'catfish', 'dongjagae': 'catfish', 'jagasari': 'catfish', 'tunggari': 'catfish', 'kkochi-dongjagae': 'catfish',
+        'sancheon-eo': 'trout', 'mujigae-song-eo': 'trout', 'yeolmok-eo': 'trout', 'yeon-eo': 'trout', 'brown-song-eo': 'trout', 'eun-eo': 'trout',
+        'pirami': 'minnow', 'galgyeoni': 'minnow', 'beodeulchi': 'minnow', 'swi-ri': 'minnow', 'beodeulgae': 'minnow', 'molgae': 'minnow',
+        'daegu': 'cod', 'myeongtae': 'cod', 'dorumuk': 'cod',
+        'kkom-chi': 'snailfish', 'mul-me-gi': 'snailfish', 'mi-geoji': 'snailfish', 'be-do-ra-chi': 'snailfish',
+        'hong-eo': 'skate', 'ga-o-ri': 'skate', 'ja-ra': 'turtle', 'cheol-gap-sang-eo': 'sturgeon',
+    }
+    shape_bad = [(sl, exp, by[sl]['silhouette_key']) for sl, exp in SHAPE_EXPECT.items() if sl not in by or by[sl]['silhouette_key'] != exp]
+    R.check(f'해부학적 체형 매핑 {len(SHAPE_EXPECT)}종 1:1 정확 (엉뚱한 매핑 0건)', not shape_bad, str(shape_bad[:6]))
+    R.check('쏙 = mud-shrimp 갑각류 체형 (장어/어류 체형 0건)', by['ssok']['silhouette_key'] == 'mud-shrimp' and by['ssok']['category'] == '갯벌·갑각류', str(by['ssok']['silhouette_key']))
 
     # 법정 데이터 스팟 체크 (수산자원관리법 시행령 별표 기준)
     R.check('광어 min 35 / no ban', by['gwang-eo']['min_size_cm'] == 35 and by['gwang-eo']['banned_period'] == '')
@@ -443,27 +528,75 @@ def run_all(R, B):
             by['jwi-noraemi']['min_size_cm'] == 20 and by['jwi-noraemi']['ban_start_mmdd'] == '11-01' and by['jwi-noraemi']['ban_end_mmdd'] == '12-31')
     R.check('도다리 금어기 12-01~01-31 / min 20',
             by['dodari']['ban_start_mmdd'] == '12-01' and by['dodari']['ban_end_mmdd'] == '01-31' and by['dodari']['min_size_cm'] == 20)
-    R.check('고등어 min 21 / ban text but no fixed months',
-            by['godeung-eo']['min_size_cm'] == 21 and by['godeung-eo']['banned_period'] and by['godeung-eo']['ban_start_mmdd'] is None)
+    R.check('고등어 min 21 / 금어기 5-01~05-31 (해양수산부장관 고시 기간 반영)',
+            by['godeung-eo']['min_size_cm'] == 21 and by['godeung-eo']['banned_period']
+            and by['godeung-eo']['ban_start_mmdd'] == '05-01' and by['godeung-eo']['ban_end_mmdd'] == '05-31')
     R.check('꽃게 min 6.4 / ban text but no fixed months',
             by['kkotge']['min_size_cm'] == 6.4 and by['kkotge']['banned_period'] and by['kkotge']['ban_start_mmdd'] is None)
     R.check('참돔 24 / 감성돔 25(5월 금어기) / 돌돔 24',
             by['cham-dom']['min_size_cm'] == 24 and by['gamseong-dom']['min_size_cm'] == 25 and by['gamseong-dom']['ban_start_mmdd'] == '05-01' and by['dol-dom']['min_size_cm'] == 24)
     R.check('농어 30 / 대구 35(1-16~2-15) / 방어 30',
             by['nong-eo']['min_size_cm'] == 30 and by['daegu']['min_size_cm'] == 35 and by['daegu']['ban_start_mmdd'] == '01-16' and by['bang-eo']['min_size_cm'] == 30)
-    R.check('민물 45종은 금지체장/금어기 NULL',
-            all(x['min_size_cm'] is None and not x['banned_period'] and x['ban_start_mmdd'] is None for x in fresh))
+    R.check('민물 77종은 금지체장 NULL · 고정 금어기는 연어(10/1~11/30)뿐 · 나머지는 보호종/관찰종 안내 문구만',
+            all(x['min_size_cm'] is None for x in fresh)
+            and all(x['ban_start_mmdd'] is None for x in fresh if x['slug'] != 'yeon-eo')
+            and by['yeon-eo']['ban_start_mmdd'] == '10-01' and by['yeon-eo']['ban_end_mmdd'] == '11-30'
+            and all((not x['banned_period']) or ('포획·채취 절대 금지' in x['banned_period'] or '관찰종' in x['banned_period']) or x['slug'] == 'yeon-eo' for x in fresh))
     R.check('확장 대표종 포함 (혹돔·자바리·참다랑어·만새기·무늬오징어·쏙)',
             {'혹돔', '자바리', '참다랑어', '만새기', '무늬오징어', '쏙'} <= {x['name_ko'] for x in sea})
     R.check('확장 민물 대표종 포함 (떡붕어·끄리·쉬리·철갑상어·줄납자루)',
             {'떡붕어', '끄리', '쉬리', '철갑상어', '줄납자루'} <= {x['name_ko'] for x in fresh})
     R.check('다금바리 alias → 자바리', [x['name_ko'] for x in items if x['name_ko'] == '자바리' and '다금바리' in x['aliases']] == ['자바리'])
 
+    # 2026.7.1 시행령 별표 1·2 — 2026-12-29 추가·보정분 검증
+    R.check('문치가자미: 금어기 12-01~01-31 · 금지체장 20cm · 이명 도다리/봄도다리',
+            by['dodari']['name_ko'] == '문치가자미' and by['dodari']['ban_start_mmdd'] == '12-01' and by['dodari']['ban_end_mmdd'] == '01-31'
+            and by['dodari']['min_size_cm'] == 20 and '도다리' in by['dodari']['aliases'] and '봄도다리' in by['dodari']['aliases'])
+    R.check('용가자미(어구가자미): 20cm · 금어기 없음',
+            by['yong-gajami']['min_size_cm'] == 20 and not by['yong-gajami']['banned_period'] and by['yong-gajami']['ban_start_mmdd'] is None
+            and '어구가자미' in by['yong-gajami']['aliases'])
+    R.check('참가자미 20 · 기름가자미 20 · 돌가자미/강도다리/노랑가자미/범가자미/줄가자미/물가자미 법정값 없음(오기 0)',
+            by['cham-gajami']['min_size_cm'] == 20 and by['gireum-gajami']['min_size_cm'] == 20
+            and all(by[sl]['min_size_cm'] is None and not by[sl]['banned_period'] for sl in
+                    ['dol-gajami', 'gangdodari', 'norang-gajami', 'beom-gajami', 'jul-gajami', 'mul-gajami']))
+    R.check('감성돔 25·5/1~31 · 참돔 24 · 돌돔 24 · 광어(넙치) 35 · 농어 30 · 우럭(조피볼락) 23 · 볼락 15',
+            by['gamseong-dom']['min_size_cm'] == 25 and by['gamseong-dom']['ban_start_mmdd'] == '05-01' and by['gamseong-dom']['ban_end_mmdd'] == '05-31'
+            and by['cham-dom']['min_size_cm'] == 24 and by['dol-dom']['min_size_cm'] == 24 and by['gwang-eo']['min_size_cm'] == 35
+            and by['nong-eo']['min_size_cm'] == 30 and by['u-reok']['min_size_cm'] == 23 and by['bol-lak']['min_size_cm'] == 15)
+    R.check('쥐노래미 20·11/1~12/31 · 대구 35·1/16~2/15 · 방어 30 · 삼치 5/1~31',
+            by['jwi-noraemi']['min_size_cm'] == 20 and by['jwi-noraemi']['ban_start_mmdd'] == '11-01' and by['jwi-noraemi']['ban_end_mmdd'] == '12-31'
+            and by['daegu']['min_size_cm'] == 35 and by['daegu']['ban_start_mmdd'] == '01-16' and by['daegu']['ban_end_mmdd'] == '02-15'
+            and by['bang-eo']['min_size_cm'] == 30 and by['samchi']['ban_start_mmdd'] == '05-01' and by['samchi']['ban_end_mmdd'] == '05-31')
+    R.check('고등어 21·5/1~31(고시) · 갈치 항문장 18·7/1~31 · 참조기(보구치) 15·7/1~31 · 전어 5/1~7/15',
+            by['godeung-eo']['min_size_cm'] == 21 and by['godeung-eo']['ban_start_mmdd'] == '05-01' and by['godeung-eo']['ban_end_mmdd'] == '05-31'
+            and by['galchi']['min_size_cm'] == 18 and by['galchi']['ban_start_mmdd'] == '07-01' and by['galchi']['ban_end_mmdd'] == '07-31'
+            and by['bo-gu-chi']['min_size_cm'] == 15 and by['bo-gu-chi']['ban_start_mmdd'] == '07-01' and by['bo-gu-chi']['ban_end_mmdd'] == '07-31'
+            and by['jeon-eo']['ban_start_mmdd'] == '05-01' and by['jeon-eo']['ban_end_mmdd'] == '07-15')
+    R.check('말쥐치 18·5/1~7/31 · 민어 33 · 아나고(붕장어) 35 · 갯장어 40 · 도루묵 11 · 청어 20 · 미거지 40',
+            by['mal-jwi-chi']['min_size_cm'] == 18 and by['mal-jwi-chi']['ban_start_mmdd'] == '05-01' and by['mal-jwi-chi']['ban_end_mmdd'] == '07-31'
+            and by['min-eo']['min_size_cm'] == 33 and by['anago']['min_size_cm'] == 35 and by['gaetjang-eo']['min_size_cm'] == 40
+            and by['dorumuk']['min_size_cm'] == 11 and by['cheong-eo']['min_size_cm'] == 20 and by['mi-geoji']['min_size_cm'] == 40)
+    R.check('옥돔 7/21~8/20 · 참홍어(홍어) 체반폭 42·6/1~7/15 · 연어 10/1~11/30 · 명태 연중 금어기',
+            by['ok-dom']['ban_start_mmdd'] == '07-21' and by['ok-dom']['ban_end_mmdd'] == '08-20'
+            and by['hong-eo']['min_size_cm'] == 42 and by['hong-eo']['min_size_note'] == '체반폭'
+            and by['hong-eo']['ban_start_mmdd'] == '06-01' and by['hong-eo']['ban_end_mmdd'] == '07-15'
+            and by['yeon-eo']['ban_start_mmdd'] == '10-01' and by['yeon-eo']['ban_end_mmdd'] == '11-30'
+            and by['myeongtae']['ban_start_mmdd'] == '01-01' and by['myeongtae']['ban_end_mmdd'] == '12-31')
+    R.check('보호종(미호종개·부안종개·가는돌고기·어름치·꼬치동자개·열목어·꺽저기) — 포획 절대 금지 문구 + 금지체장 NULL',
+            all('포획·채취 절대 금지' in by[sl]['banned_period'] and by[sl]['min_size_cm'] is None and '보호종' in by[sl]['description']
+                for sl in ['miho-jonggae', 'buan-jonggae', 'ganeun-dol-gogi', 'eoreum-chi', 'kkochi-dongjagae', 'yeolmok-eo', 'kkeok-jeo-gi']))
+    R.check('새 패류·갑각류 법령: 해삼 7/1~31 · 대하 5/1~6/30 · 키조개 18·7/1~8/31 · 전복 7·9/1~10/31 · 소라 각고 5',
+            by['hae-sam']['ban_start_mmdd'] == '07-01' and by['hae-sam']['ban_end_mmdd'] == '07-31'
+            and by['dae-ha']['ban_start_mmdd'] == '05-01' and by['dae-ha']['ban_end_mmdd'] == '06-30'
+            and by['ki-jo-gae']['min_size_cm'] == 18 and by['ki-jo-gae']['ban_start_mmdd'] == '07-01' and by['ki-jo-gae']['ban_end_mmdd'] == '08-31'
+            and by['jeon-bok']['min_size_cm'] == 7 and by['jeon-bok']['ban_start_mmdd'] == '09-01' and by['jeon-bok']['ban_end_mmdd'] == '10-31'
+            and by['so-ra']['min_size_cm'] == 5)
+
     # filters
     r = s.get(f'{B}/api/species', params={'water': 'sea'})
-    R.check('filter water=sea → 90', len(r.json()['items']) == 90)
+    R.check(f'filter water=sea → {SEA_TOTAL}', len(r.json()['items']) == SEA_TOTAL)
     r = s.get(f'{B}/api/species', params={'water': 'fresh'})
-    R.check('filter water=fresh → 45', len(r.json()['items']) == 45)
+    R.check(f'filter water=fresh → {FRESH_TOTAL}', len(r.json()['items']) == FRESH_TOTAL)
     r = s.get(f'{B}/api/species', params={'q': '광어'})
     names = [x['name_ko'] for x in r.json()['items']]
     R.check('search 광어', '광어' in names and len(names) == 1, str(names))
@@ -490,9 +623,14 @@ def run_all(R, B):
     R.check('search no match → []', r.json()['items'] == [])
     r = s.get(f'{B}/api/species', params={'water': 'sea', 'category': '돔류'})
     dom = [x['name_ko'] for x in r.json()['items']]
-    R.check('category 돔류 → 5종', set(dom) == {'참돔', '감성돔', '돌돔', '벵에돔', '자리돔'}, str(dom))
+    R.check('category 돔류 → 6종 (흑돔 추가)', set(dom) == {'참돔', '감성돔', '돌돔', '벵에돔', '자리돔', '흑돔'}, str(dom))
+    r = s.get(f'{B}/api/species', params={'water': 'sea', 'category': '망둑어류'})
+    R.check('category 망둑어류 → 문절망둑 등 4종', set(x['name_ko'] for x in r.json()['items']) == {'문절망둑', '풀망둑', '검정망둑', '점망둑'}, str([x['name_ko'] for x in r.json()['items']]))
+    r = s.get(f'{B}/api/species', params={'water': 'fresh', 'category': '종개·미꾸리류'})
+    R.check('category 종개·미꾸리류 → 16종 (기존 미꾸리·미꾸라지·기름종개 포함)',
+            len(r.json()['items']) == 16 and {'미꾸리', '미꾸라지', '기름종개', '참종개', '쌀미꾸리'} <= {x['name_ko'] for x in r.json()['items']}, str(len(r.json()['items'])))
     r = s.get(f'{B}/api/species', params={'status': 'uncaught'})
-    R.check('status=uncaught → 135', len(r.json()['items']) == 135)
+    R.check(f'status=uncaught → {SPECIES_TOTAL}', len(r.json()['items']) == SPECIES_TOTAL)
 
     # detail
     r = s.get(f'{B}/api/species/gwang-eo')
@@ -673,11 +811,11 @@ def run_all(R, B):
     r = s.get(f'{B}/api/species', params={'water': 'sea'})
     sea_items = {x['slug']: x for x in r.json()['items']}
     R.check('species list reflects catches', sea_items['gwang-eo']['caught'] and sea_items['gwang-eo']['catch_count'] == 3 and sea_items['gwang-eo']['pb_cm'] == 45.5 and sea_items['gwang-eo']['photo_url'] == f'/api/photos/{pk2}')
-    R.check('summary caught counts', r.json()['summary']['sea']['caught'] == 2 and r.json()['summary']['sea']['total'] == 90)
+    R.check('summary caught counts', r.json()['summary']['sea']['caught'] == 2 and r.json()['summary']['sea']['total'] == SEA_TOTAL)
     r = s.get(f'{B}/api/species', params={'water': 'sea', 'status': 'caught'})
     R.check('status=caught → 2 sea species', {x['name_ko'] for x in r.json()['items']} == {'광어', '우럭'})
     r = s.get(f'{B}/api/species', params={'water': 'sea', 'status': 'uncaught'})
-    R.check('status=uncaught → 88 sea species', len(r.json()['items']) == 88)
+    R.check(f'status=uncaught → {SEA_TOTAL - 2} sea species', len(r.json()['items']) == SEA_TOTAL - 2)
 
     # detail history
     r = s.get(f'{B}/api/species/gwang-eo')
@@ -742,9 +880,9 @@ def run_all(R, B):
     R.check('stats total 4 / kept 1 / released 3',
             st['summary']['total_catches'] == 4 and st['summary']['kept'] == 1 and st['summary']['released'] == 3, str(st['summary']))
     R.check('stats max length 45.5', st['summary']['max_length_cm'] == 45.5)
-    R.check('stats collection sea 2/90 fresh 1/45',
-            st['collection']['sea'] == {'total': 90, 'caught': 2} and st['collection']['fresh'] == {'total': 45, 'caught': 1}
-            and st['collection']['overall'] == {'total': 135, 'caught': 3}, str(st['collection']))
+    R.check(f'stats collection sea 2/{SEA_TOTAL} fresh 1/{FRESH_TOTAL} overall 3/{SPECIES_TOTAL}',
+            st['collection']['sea'] == {'total': SEA_TOTAL, 'caught': 2} and st['collection']['fresh'] == {'total': FRESH_TOTAL, 'caught': 1}
+            and st['collection']['overall'] == {'total': SPECIES_TOTAL, 'caught': 3}, str(st['collection']))
     R.check('stats by_water', st['by_water']['sea'] == {'total': 3, 'kept': 1, 'released': 2} and st['by_water']['fresh'] == {'total': 1, 'kept': 0, 'released': 1}, str(st['by_water']))
     R.check('stats pb_top order', [p['length_cm'] for p in st['pb_top']] == [45.5, 42, 18], str([p['length_cm'] for p in st['pb_top']]))
     R.check('stats pb_top species', [p['species_name'] for p in st['pb_top']] == ['광어', '광어', '우럭'])
@@ -769,7 +907,7 @@ def run_all(R, B):
     st = s.get(f'{B}/api/stats').json()
     R.check('stats total 7 after extras', st['summary']['total_catches'] == 7 and st['summary']['kept'] == 3 and st['summary']['released'] == 4, str(st['summary']))
     R.check('pb_top limited to 5 and ordered', len(st['pb_top']) == 5 and [p['length_cm'] for p in st['pb_top']] == [55, 45.5, 42, 28, 24], str([p['length_cm'] for p in st['pb_top']]))
-    R.check('collection overall 6/135', st['collection']['overall'] == {'total': 135, 'caught': 6}, str(st['collection']))
+    R.check(f'collection overall 6/{SPECIES_TOTAL}', st['collection']['overall'] == {'total': SPECIES_TOTAL, 'caught': 6}, str(st['collection']))
     R.check('top_spots 시화방조제 now 3', st['top_spots'][0] == {'name': '시화방조제', 'count': 3}, str(st['top_spots']))
     R.check('top_baits counts', st['top_baits'][0]['count'] >= 2 and len(st['top_baits']) <= 5, str(st['top_baits']))
 
@@ -821,9 +959,9 @@ def run_all(R, B):
     j = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
     cus = j.get('item') or {}
     R.check('POST species valid → 201', r.status_code == 201 and j.get('ok') is True, r.text[:200])
-    R.check('custom item fields/number 136/is_custom',
+    R.check(f'custom item fields/sort_order {CUSTOM_SORT_START}/is_custom',
             cus.get('name_ko') == '보라돌돔' and cus.get('is_custom') is True
-            and cus.get('sort_order') == 136 and str(cus.get('slug', '')).startswith('custom-')
+            and cus.get('sort_order') == CUSTOM_SORT_START and str(cus.get('slug', '')).startswith('custom-')
             and cus.get('catch_count') == 0 and cus.get('caught') is False
             and cus.get('category') == '아열대·손님고기' and cus.get('silhouette_key') == 'rockfish' and cus.get('tier') in (1, 2, 3), str(cus)[:300])
     cus_id, cus_slug = cus.get('id'), cus.get('slug')
@@ -831,15 +969,15 @@ def run_all(R, B):
     R.check('duplicate custom name → 409', r.status_code == 409, str(r.status_code))
     r = s.get(f'{B}/api/species', params={'water': 'sea'})
     d2 = r.json()
-    R.check('list reflects custom (sea 91 / total 136)', len(d2['items']) == 91 and d2['summary']['sea']['total'] == 91 and d2['summary']['total']['total'] == 136, str(d2['summary']))
+    R.check(f'list reflects custom (sea {SEA_TOTAL + 1} / total {SPECIES_TOTAL + 1})', len(d2['items']) == SEA_TOTAL + 1 and d2['summary']['sea']['total'] == SEA_TOTAL + 1 and d2['summary']['total']['total'] == SPECIES_TOTAL + 1, str(d2['summary']))
     r = s.get(f'{B}/api/species/{cus_slug}')
     R.check('custom detail 200 + is_custom', r.status_code == 200 and r.json()['item']['is_custom'] is True and r.json()['item']['name_ko'] == '보라돌돔')
 
     r = s.post(f'{B}/api/species', json={'name_ko': '괴물오징어', 'water_type': 'sea'})
     j2 = r.json() if r.status_code == 201 else {}
     cus2 = j2.get('item') or {}
-    R.check('POST species defaults: category 기타·희귀종 + shape auto cephalopod + sort_order 137',
-            r.status_code == 201 and cus2.get('category') == '기타·희귀종' and cus2.get('silhouette_key') == 'cephalopod' and cus2.get('sort_order') == 137, f'{r.status_code} {str(cus2)[:200]}')
+    R.check(f'POST species defaults: category 기타·희귀종 + shape auto squid + sort_order {CUSTOM_SORT_START + 1}',
+            r.status_code == 201 and cus2.get('category') == '기타·희귀종' and cus2.get('silhouette_key') == 'squid' and cus2.get('sort_order') == CUSTOM_SORT_START + 1, f'{r.status_code} {str(cus2)[:200]}')
 
     # 삭제 보호: 기본 어종 403 / 조과 있는 커스텀 409 / 빈 커스텀 200
     r = s.delete(f'{B}/api/species/gwang-eo')
@@ -858,7 +996,7 @@ def run_all(R, B):
     R.check('DELETE custom after catch removed → 200', r.status_code == 200, f'{r.status_code} {r.text[:100]}')
     R.check('DELETE unknown species → 404', s.delete(f'{B}/api/species/no-such-fish').status_code == 404)
     st2 = s.get(f'{B}/api/species').json()
-    R.check('after cleanup total back to 135', st2['summary']['total']['total'] == 135 and st2['summary']['sea']['total'] == 90 and st2['summary']['fresh']['total'] == 45, str(st2['summary']))
+    R.check(f'after cleanup total back to {SPECIES_TOTAL}', st2['summary']['total']['total'] == SPECIES_TOTAL and st2['summary']['sea']['total'] == SEA_TOTAL and st2['summary']['fresh']['total'] == FRESH_TOTAL, str(st2['summary']))
 
     # ── 7. 랭킹: 사용자 A 단독 기준 (수집왕·대물왕·조과왕) ─────────
     # 현재 A: 총 7건 (광어 45.5·42, 우럭 18, 참돔 28, 고등어 24, 붕어 null, 잉어 55)
@@ -947,7 +1085,7 @@ def run_all(R, B):
     detb = r.json()['item']
     R.check('B species detail gwang-eo: no catch_count/pb/history', detb['catch_count'] == 0 and detb['pb_cm'] is None and detb['history'] == [], str(detb)[:200])
     r = sb.get(f'{B}/api/species')
-    R.check('B species summary caught=0, total 135', r.json()['summary']['total']['total'] == 135 and r.json()['summary']['total']['caught'] == 0)
+    R.check(f'B species summary caught=0, total {SPECIES_TOTAL}', r.json()['summary']['total']['total'] == SPECIES_TOTAL and r.json()['summary']['total']['caught'] == 0)
 
     # A 의 조과 ID 로 접근 차단
     aid = s.get(f'{B}/api/catches').json()['items'][0]['id']  # A 의 광어 45.5 기록
@@ -964,7 +1102,7 @@ def run_all(R, B):
     r = s.get(f'{B}/api/species', params={'q': '비밀커스텀어'})
     R.check('A sees own custom species', len(r.json()['items']) == 1)
     r = sb.get(f'{B}/api/species')
-    R.check('B species list 135 (A custom hidden)', len(r.json()['items']) == 135 and all(x['name_ko'] != '비밀커스텀어' for x in r.json()['items']))
+    R.check(f'B species list {SPECIES_TOTAL} (A custom hidden)', len(r.json()['items']) == SPECIES_TOTAL and all(x['name_ko'] != '비밀커스텀어' for x in r.json()['items']))
     r = sb.get(f'{B}/api/species', params={'q': '비밀커스텀어'})
     R.check('B search A custom species → 0', r.json()['items'] == [])
     R.check('B GET A custom species detail → 404', sb.get(f'{B}/api/species/{cus_a["slug"]}').status_code == 404)
@@ -974,7 +1112,7 @@ def run_all(R, B):
     r = sb.post(f'{B}/api/species', json={'name_ko': '비밀커스텀어', 'water_type': 'sea'})
     cus_b = r.json().get('item') or {}
     R.check('B can use same custom name independently → 201 (own id)', r.status_code == 201 and cus_b.get('id') != cus_a.get('id'), f'{r.status_code} {r.text[:160]}')
-    R.check('A list still 136 (only own custom)', len(s.get(f'{B}/api/species').json()['items']) == 136)
+    R.check(f'A list still {SPECIES_TOTAL + 1} (only own custom)', len(s.get(f'{B}/api/species').json()['items']) == SPECIES_TOTAL + 1)
     R.check('B DELETE own custom → 200', sb.delete(f'{B}/api/species/{cus_b["slug"]}').status_code == 200)
     R.check('A DELETE own custom → 200', s.delete(f'{B}/api/species/{cus_a["slug"]}').status_code == 200)
 
@@ -1164,7 +1302,7 @@ def run_all(R, B):
     bz_again = sd.get(f'{B}/api/badges').json()
     R.check('badges: 타인 격리 — badge_zero 는 계속 0 / 18', bz_again['earned_count'] == 0 and all(b['progress'] == 0 for b in bz_again['badges']))
 
-    # (4) 만능 사용자 — 기본 135종 전부 등록(100cm + 사진 5건) → 18종 전부 획득
+    # (4) 만능 사용자 — 기본 210종 전부 등록(100cm + 사진 5건) → 18종 전부 획득
     sh = requests.Session()
     register(sh, B, 'badge_all', 'badgepass1', '올컬렉터')
     ph_h = sh.post(f'{B}/api/photos', json={'dataUrl': f'data:image/png;base64,{png_b64}'})
@@ -1172,7 +1310,7 @@ def run_all(R, B):
     ph_h_key = ph_h.json()['key']
     sp_list = sh.get(f'{B}/api/species').json()['items']
     ids135 = sorted(x['id'] for x in sp_list if not x.get('is_custom'))
-    R.check('badges: 기본 135종 시드 확인', len(ids135) == 135 and ids135[0] == 1 and ids135[-1] == 135, str(len(ids135)))
+    R.check('badges: 기본 210종 시드 확인 (기존 id 1~135 + 0007 추가 id 1001~1075)', len(ids135) == SPECIES_TOTAL and ids135[0] == 1 and 135 in ids135 and 1001 in ids135 and ids135[-1] == 1075, str(len(ids135)))
     newly_all = []
     for idx, sp_id in enumerate(ids135):
         payload = {'species_id': sp_id, 'caught_at': '2026-11-01T09:00', 'length_cm': (100.0 if idx == 0 else 20.0)}
@@ -1183,7 +1321,7 @@ def run_all(R, B):
         newly_all += [b['key'] for b in rr.json().get('newly_earned_badges', [])]
     bh = sh.get(f'{B}/api/badges').json()
     earned_h = [b['key'] for b in bh['badges'] if b['earned']]
-    R.check('badges: 135종 완주 → 18종 전부 획득 (earned_count 18)', bh['earned_count'] == 18 and earned_h == EXPECTED_KEYS, str(earned_h))
+    R.check('badges: 210종 완주 → 18종 전부 획득 (earned_count 18)', bh['earned_count'] == 18 and earned_h == EXPECTED_KEYS, str(earned_h))
     R.check('badges: newly_earned_badges 누적도 정확히 18종 (중복 없음)', sorted(newly_all) == sorted(EXPECTED_KEYS) and len(newly_all) == 18, str(newly_all))
     R.check('badges: 획득 뱃지 progress == target · reached true · earned_at 존재', all(b['progress'] == b['target'] and b['earned_at'] and b['reached'] for b in bh['badges']))
     R.check('badges: big_100 진행률 100 / 100 · dex_135 135 / 135 · sea_50 50 / 50 · fresh_30 30 / 30',
@@ -1216,7 +1354,7 @@ def run_all(R, B):
             and bdmap['photo_5']['progress'] == 0 and bdmap['photo_5']['earned'] is False, str((bdmap['big_50'], bdmap['photo_5'])))
     R.check('badges: first_catch 획득·진행률 1 / 1 유지', bdmap['first_catch']['earned'] is True and bdmap['first_catch']['progress'] == 1)
     sh_del = sh.get(f'{B}/api/catches', params={'limit': 500}).json()
-    R.check('badges: 올컬렉터 135건 유지 · 18종 유지', sh_del['total'] == 135 and sh.get(f'{B}/api/badges').json()['earned_count'] == 18)
+    R.check('badges: 올컬렉터 210건 유지 · 18종 유지', sh_del['total'] == SPECIES_TOTAL and sh.get(f'{B}/api/badges').json()['earned_count'] == 18)
 
     # ── 9. 로그아웃 & 브루트포스 잠금 ──────────────────────────────
     r = s.post(f'{B}/api/auth/logout')
@@ -1547,8 +1685,8 @@ def run_raid_checks(R, B):
             and H.get(f'{B}/api/catches/{HC1}').status_code == 200)
 
     # (14) 소스/정적 검증 — 레이드 UI · 커스텀 컨트롤 0건
-    js = requests.get(f'{B}/app.js?v=20261228i').text
-    css = requests.get(f'{B}/styles.css?v=20261228i').text
+    js = requests.get(f'{B}/app.js?v=20261229a').text
+    css = requests.get(f'{B}/styles.css?v=20261229a').text
     html = requests.get(f'{B}/').text
     R.check('raid: 프런트 소스에 레이드 라우트·화면·결과 카드·API 연계 · 상/하단 레이드 단독 메뉴 포함',
             all(k in js for k in ['mountRaids', 'mountRaidDetail', 'mountRaidJoin', 'openRaidCreateModal', 'openRaidJoinModal',
@@ -1560,8 +1698,8 @@ def run_raid_checks(R, B):
             and html.count('data-tab="raids"') == 2 and 'rankSubnav' not in js and '.rank-subnav' not in css)
     R.check('raid: 네이티브 컨트롤 0건 규칙 유지 (<select·datetime-local·date·time·datalist·alert/confirm/prompt)',
             all(p not in (html + '\n' + js) for p in ['<select', 'type="datetime-local"', 'type="date"', 'type="time"', '<datalist', 'alert(', 'confirm(', 'prompt(']))
-    R.check('raid: index.html 캐시 버스팅 ?v=20261228i · 이전 g 잔존 0건',
-            '/app.js?v=20261228i' in html and '/styles.css?v=20261228i' in html and '20261228g' not in html and '20261228h' not in html)
+    R.check('raid: index.html 캐시 버스팅 ?v=20261229a · 이전 g 잔존 0건',
+            '/app.js?v=20261229a' in html and '/styles.css?v=20261229a' in html and '20261228g' not in html and '20261228h' not in html)
 
 
 def run_identify_checks(R, port_a=8792, port_b=8793):
@@ -1600,13 +1738,13 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
 
         # 정적: 스킨 · AI 카드 · 2열 등록 · CSP 해시
         html = requests.get(f'{B}/').text
-        css = requests.get(f'{B}/styles.css?v=20261228i').text
-        js = requests.get(f'{B}/app.js?v=20261228i').text
-        exif_js = requests.get(f'{B}/exif.js?v=20261228i').text
+        css = requests.get(f'{B}/styles.css?v=20261229a').text
+        js = requests.get(f'{B}/app.js?v=20261229a').text
+        exif_js = requests.get(f'{B}/exif.js?v=20261229a').text
         csp = requests.get(f'{B}/').headers.get('content-security-policy', '')
-        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261228i',
+        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261229a',
                 "localStorage.getItem('fdx_theme')" in html and 'id="login-theme-btn"' in html
-                and '/styles.css?v=20261228i' in html and '/app.js?v=20261228i' in html and '20261228g' not in html and '20261228h' not in html)
+                and '/styles.css?v=20261229a' in html and '/app.js?v=20261229a' in html and '20261228g' not in html and '20261228h' not in html)
         R.check('theme: CSP script-src 에 인라인 테마 스크립트 sha256 해시 포함',
                 "script-src 'self' 'sha256-" in csp, csp[:160])
         R.check('theme: CSS 스킨 4종 토큰(light·ivory·dark·ocean 배경/포인트)',
@@ -1627,27 +1765,28 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
                 and 'if (!convertedFromHeic)' not in js)
         R.check('exif: exif.js HEIC 컨테이너(meta/iinf/infe Exif/iloc/idat) 파서 포함',
                 all(k in exif_js for k in ['parseHeicExif', "'Exif'", "b.type === 'meta'", "b.type === 'iloc'", "b.type === 'idat'", 'isHeicHeader']))
-        R.check('numeric: type="number" 0건 · 4필드 type=text+inputmode=decimal · 실시간 정제(input·paste·compositionend·beforeinput)·blur 정리',
+        R.check('numeric: type="number" 0건 · 2필드(체장·무게) type=text+inputmode=decimal · 실시간 정제(input·paste·compositionend·beforeinput)·blur 정리',
                 'type="number"' not in (html + '\n' + js)
                 and all(f'id="{fid}" class="input num" type="text" inputmode="decimal" autocomplete="off"' in js
-                        for fid in ['f-length', 'f-weight', 'f-lat', 'f-lng'])
+                        for fid in ['f-length', 'f-weight'])
                 and all(k in js for k in ['function sanitizeDecimalInput', 'function parseDecimalInput', 'function attachDecimalInput',
                                           "addEventListener('beforeinput'", "addEventListener('compositionend'", "addEventListener('paste'",
                                           'function sanitizeRaidCode', 'allowNegative', 'maxDecimals'])
-                and all(f'id="{fid}-error" class="field-error"' in js for fid in ['f-length', 'f-weight', 'f-lat', 'f-lng']))
-        R.check('ai-toggle: 자동 판별 ON/OFF(fdx_ai_auto) · OFF 수동 버튼 · 다시 판별 제외(exclude_ids/exclude_names · 제외 초기화)',
-                all(k in js for k in ['fdx_ai_auto', 'isAiAutoEnabled', 'id="ai-auto-toggle"', 'ai-auto-switch',
+                and all(f'id="{fid}-error" class="field-error"' in js for fid in ['f-length', 'f-weight']))
+        R.check('ai-toggle: 자동 판별 기본 OFF(localStorage fdx_ai_auto === \'1\' 일 때만 ON) · 수동 버튼 · 다시 판별 제외(exclude_ids/exclude_names · 제외 초기화)',
+                all(k in js for k in ['fdx_ai_auto', 'isAiAutoEnabled', "localStorage.getItem(AI_AUTO_KEY) === '1'", 'id="ai-auto-toggle"', 'ai-auto-switch',
                                       "status: 'paused'", '자동 판별이 꺼져 있습니다', 'AI로 판별하기',
                                       'aiExcludedIds', 'aiExcludedNames', 'collectAiExcludedFromResult',
                                       "fd.append('exclude_ids'", "fd.append('exclude_names'", 'data-ai-action="reset-excluded"',
                                       '제외 초기화', '제외한 후보:'])
                 and all(k in css for k in ['.ai-auto-switch', '.ai-excluded', '.ai-excluded-reset']))
-        R.check('coords: 데스크톱 ≥520px 1줄 grid(1fr 1fr auto · align-items stretch) · 모바일 <520px 2행 유지',
-                all(k in css for k in ['@media (min-width: 520px)',
-                                       '.add-form .coords-block { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: stretch; }',
-                                       '.add-form .coords-inputs { grid-column: 1 / 3; grid-row: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }',
-                                       '.add-form .coords-row { grid-column: 3; grid-row: 1; display: flex; align-items: stretch; }'])
-                and 'aria-label="현재 위치 가져오기">현재 위치</button>' in js)
+        R.check('위치 판독 제거: 좌표 입력 UI(#f-lat·#f-lng·현재 위치·좌표 지우기) 0건 · geolocation 호출 0건 · EXIF GPS 자동 입력 제거 · 촬영일시 EXIF 유지',
+                all(k not in js for k in ['id="f-lat"', 'id="f-lng"', 'geo-btn', 'geo-clear', 'geo-status', 'navigator.geolocation', 'requestGeolocation', 'exif.lat', 'exif.lng', '현재 위치'])
+                and all(k not in css for k in ['.add-form .coords-block', '.add-form .coords-inputs', '.add-form .coords-row'])
+                and all(k not in exif_js for k in ['GPS_LAT', 'TAG_GPS_POINTER', 'gpsMap'])
+                and 'EXIF 촬영일시 자동 입력 · HEIC 자동 변환' in js
+                and '촬영일시·위치' not in js
+                and 'await readExifFromFile(exifBlob)' in js)
 
     # ── 서버 B: 목업 Gemini 연결 ───────────────────────────────────────
     mock = GeminiMock()
@@ -1664,7 +1803,7 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
             sp_items = ai.get(f'{B}/api/species').json()['items']
             base135 = [x for x in sp_items if not x.get('is_custom')]
             by_name = {x['name_ko']: x for x in base135}
-            R.check('identify: 도감 기본 135종 조회', len(base135) == 135, str(len(base135)))
+            R.check(f'identify: 도감 기본 {SPECIES_TOTAL}종 조회', len(base135) == SPECIES_TOTAL, str(len(base135)))
 
             def call_identify(mode, **kw):
                 mock.mode = mode
@@ -1694,9 +1833,9 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
             R.check('identify: 목업 호출 경로 /v1beta/models/mock-flash-1:generateContent · x-goog-api-key 헤더',
                     req.get('path', '').endswith('/v1beta/models/mock-flash-1:generateContent')
                     and req.get('headers', {}).get('x-goog-api-key') == KEY, str(req.get('path')))
-            R.check('identify: 프롬프트에 135종 목록(id: 이름 · 수역 · 분류) 전부 + 바다 힌트 포함',
-                    len(species_lines) == 135 and '135종' in prompt_text and '광어' in prompt_text and '쏘가리' in prompt_text
-                    and '바다(해수)' in prompt_text, f'lines={len(species_lines)}')
+            R.check(f'identify: 프롬프트에 {SPECIES_TOTAL}종 목록(id: 이름 · 수역 · 분류) 전부 + 바다 힌트 포함',
+                    len(species_lines) == SPECIES_TOTAL and f'{SPECIES_TOTAL}종' in prompt_text and '광어' in prompt_text and '쏘가리' in prompt_text
+                    and '문절망둑' in prompt_text and '바다(해수)' in prompt_text, f'lines={len(species_lines)}')
             R.check('identify: inlineData 에 업로드 원본 JPEG base64 · mimeType image/jpeg',
                     inline.get('mimeType') == 'image/jpeg' and inline.get('data') == jpg_b64, str(inline.get('mimeType')))
             gc = body.get('generationConfig') or {}
