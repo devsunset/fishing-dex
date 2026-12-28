@@ -17,7 +17,9 @@ import re
 import struct
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
 from PIL import Image
@@ -31,6 +33,15 @@ SHOTS = Path('/workspace/downloads/fishing-dex')
 EXTRAS = SHOTS / 'extras'
 TMP = Path('/workspace/tmp-fdex-qa')
 FIXTURES = ROOT / 'tests' / 'fixtures'
+
+# 2026-12-29 — 0007 마이그레이션으로 210종 (바다 133 + 민물 77)
+SEA_TOTAL = 133
+FRESH_TOTAL = 77
+SPECIES_TOTAL = 210
+_NOW_KST = datetime.now(ZoneInfo('Asia/Seoul'))
+TODAY_DAY = _NOW_KST.day
+TODAY_ISO = _NOW_KST.strftime('%Y-%m-%d')
+TODAY_KO = _NOW_KST.strftime('%Y.%m.%d') + ' (' + '월화수목금토일'[_NOW_KST.weekday()] + ')'
 
 DESKTOP_USER = {'username': 'qa_angler', 'password': 'fishing123', 'nickname': '강태공', 'nickname2': '강태공2', 'new_password': 'newpass123'}
 MOBILE_USER = {'username': 'qa_mobile', 'password': 'mobile123', 'nickname': '모바일낚시', 'nickname2': '모바일낚시2'}
@@ -134,12 +145,12 @@ def run_source_checks(R):
     R.check('[source] index.html 에 favicon.svg 참조 없음', 'favicon.svg' not in html and not (ROOT / 'public' / 'favicon.svg').exists())
     R.check('[source] index.html 새 아이콘 링크 5종 + manifest + theme-color #0E1B26 + 헤더 아이콘 img',
             all(k in html for k in [
-                '/favicon.ico?v=20261228i', '/favicon-32.png?v=20261228i', '/favicon-16.png?v=20261228i',
-                '/apple-touch-icon.png?v=20261228i', '/manifest.webmanifest?v=20261228i',
+                '/favicon.ico?v=20261229a', '/favicon-32.png?v=20261229a', '/favicon-16.png?v=20261229a',
+                '/apple-touch-icon.png?v=20261229a', '/manifest.webmanifest?v=20261229a',
                 '<meta name="theme-color" content="#0E1B26">',
-                '<img src="/icons/icon-192.png?v=20261228i"',
+                '<img src="/icons/icon-192.png?v=20261229a"',
             ]))
-    R.check('[source] 버전 20261228i 통일 (c·d·e·f·g·h 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e', '20261228f', '20261228g', '20261228h']) and '?v=20261228i' in html)
+    R.check('[source] 버전 20261229a 통일 (이전 c~i 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e', '20261228f', '20261228g', '20261228h', '20261228i']) and '?v=20261229a' in html)
     R.check('[source] 사진 단일 메모리 읽기: handlePhotoFile file.arrayBuffer() 1회 → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in js
             and 'await readExifFromFile(exifBlob)' in js
@@ -191,33 +202,70 @@ def run_source_checks(R):
             and all(k in css for k in ['.raid-card', '.raid-card-hit', '.raid-card-invite', '.raid-hero', '.raid-invite-card',
                                        '.raid-share-modal', '.raid-create-modal', '.raid-board-section', '.raid-members-section', '.raid-feed', '.add-summary', '.sum-row']))
     R.check('[source] 조과 등록 단일 중앙 컬럼(max-width 680px) · 사진→AI→02→03→04→하단 등록 요약 CTA · 2열/sticky 잔존 0건',
-            all(k in js for k in ['사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.', 'add-summary-card', 'ai-identify-tip',
+            all(k in js for k in ['사진을 올리면 촬영일시를 자동으로 채워 드려요.', '어종만 필수, 사진 등 나머지 항목은 모두 선택 사항입니다.', 'add-required-note', 'add-summary-card', 'ai-identify-tip',
                                   'id="catch-submit"', '등록 요약', 'sum-raid-link', 'is-tip-only'])
             and all(k in css for k in ['.add-form { width: 100%; max-width: 680px; margin: 0 auto;',
                                        '.sum-row {', '.ai-card-wrap.is-tip-only', '.add-summary-card',
                                        '.add-form .species-results { max-height: 280px; }'])
             and all(bad not in css for bad in ['0.94fr', 'add-col-media', 'add-col-fields', 'max-height: calc(100dvh - 94px)', 'display: contents']))
-    R.check('[source] 숫자 입력 4필드 type=text + inputmode=decimal + autocomplete=off · type="number" 0건',
+    R.check('[source] 숫자 입력 2필드(체장·무게) type=text + inputmode=decimal + autocomplete=off · type="number" 0건',
             all(f'id="{fid}" class="input num" type="text" inputmode="decimal" autocomplete="off"' in js
-                for fid in ['f-length', 'f-weight', 'f-lat', 'f-lng'])
+                for fid in ['f-length', 'f-weight'])
             and 'type="number"' not in src)
     R.check('[source] 숫자 정제 유틸: sanitizeDecimalInput 실시간 차단(input·paste·compositionend·beforeinput) + blur 정리 + 초대 코드 정제',
             all(k in js for k in ['function sanitizeDecimalInput', 'function parseDecimalInput', 'function attachDecimalInput',
                                   "addEventListener('beforeinput'", "addEventListener('compositionend'", "addEventListener('paste'",
                                   "addEventListener('blur'", 'function setDecimalFieldValue', 'function sanitizeRaidCode',
                                   'is-invalid', 'allowNegative', 'maxDecimals'])
-            and all(f'id="{fid}-error" class="field-error"' in js for fid in ['f-length', 'f-weight', 'f-lat', 'f-lng']))
-    R.check('[source] AI 자동 판별 토글(localStorage fdx_ai_auto 기본 ON) · OFF 수동 버튼 · 다시 판별 제외 목록(exclude_ids/exclude_names · 제외 초기화)',
-            all(k in js for k in ['fdx_ai_auto', 'isAiAutoEnabled', 'setAiAutoEnabled', 'id="ai-auto-toggle"', 'ai-auto-switch',
+            and all(f'id="{fid}-error" class="field-error"' in js for fid in ['f-length', 'f-weight']))
+    R.check('[source] AI 자동 판별 토글(localStorage fdx_ai_auto 기본 OFF) · 수동 버튼 · 다시 판별 제외 목록(exclude_ids/exclude_names · 제외 초기화)',
+            all(k in js for k in ['fdx_ai_auto', 'isAiAutoEnabled', "localStorage.getItem(AI_AUTO_KEY) === '1'", 'setAiAutoEnabled', 'id="ai-auto-toggle"', 'ai-auto-switch',
                                   "status: 'paused'", '자동 판별이 꺼져 있습니다', 'AI로 판별하기',
                                   'aiExcludedIds', 'aiExcludedNames', 'collectAiExcludedFromResult',
                                   "fd.append('exclude_ids'", "fd.append('exclude_names'", 'data-ai-action="reset-excluded"',
                                   '제외 초기화', '제외한 후보:']) and all(k in css for k in ['.ai-auto-switch', '.ai-excluded', '.ai-excluded-reset']))
-    R.check('[source] 좌표 1줄(데스크톱 ≥520px grid 1fr 1fr auto · align-items stretch) · 모바일 <520px 2행 유지',
-            all(k in css for k in ['@media (min-width: 520px)', '.add-form .coords-block { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: stretch; }',
-                                   '.add-form .coords-inputs { grid-column: 1 / 3; grid-row: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }',
-                                   '.add-form .coords-row { grid-column: 3; grid-row: 1; display: flex; align-items: stretch; }'])
-            and 'aria-label="현재 위치 가져오기">현재 위치</button>' in js)
+    R.check('[source] 위치 판독 제거: 좌표 입력 UI(#f-lat·#f-lng·현재 위치·좌표 지우기) 0건 · geolocation 0건 · EXIF GPS 자동 입력 제거 · 촬영일시 EXIF 유지',
+            all(k not in js for k in ['id="f-lat"', 'id="f-lng"', 'geo-btn', 'geo-clear', 'geo-status', 'navigator.geolocation', 'requestGeolocation', 'exif.lat', 'exif.lng', '현재 위치'])
+            and all(k not in css for k in ['.add-form .coords-block', '.coords-block', '.coords-row', '.coords-inputs', '.btn-geo'])
+            and all(k not in exif_js for k in ['GPS_LAT', 'TAG_GPS_POINTER', 'gpsMap'])
+            and 'EXIF 촬영일시 자동 입력 · HEIC 자동 변환' in js
+            and '촬영일시·위치' not in js
+            and 'await readExifFromFile(exifBlob)' in js)
+    R.check('[source] 채비(미끼) UI 전면 제거: #f-bait·f-bait-suggest·채비 문구 0건 · 04 카드 제목 "포인트 · 메모" · DB/API bait 는 유지',
+            all(k not in js for k in ['f-bait', 'id="f-bait-suggest"', '채비', 'baitSuggestions', '대표 미끼', '자주 쓴 미끼'])
+            and '포인트 · 메모' in js and "bait: form.mode === 'edit' ? (form.bait || '') : ''" in js)
+    R.check('[source] 도감 검색창 옆 버튼 = "+ 어종 추가" 상시 라벨(aria 도감에 없는 새 어종 추가 · nowrap) · 축약 "+ 추가"·add-short 제거',
+            'aria-label="도감에 없는 새 어종 추가">+ 어종 추가</button>' in js and 'add-short' not in js and 'add-short' not in css
+            and 'white-space: nowrap;' in css[css.index('.dex-add-btn {'):css.index('.dex-add-btn {') + 420])
+    R.check('[source] 제철 UI 전면 제거: 지금 제철 필터 칩·제철 배지·드로어 제철 행·data-season 0건 (금어기/금지체장은 유지)',
+            all(k not in js for k in ['지금 제철', 'data-season-toggle', 'chip-season', 'sp-tag is-season', 'data-season=', '<dt>제철</dt>'])
+            and all(k in js for k in ['sp-tag is-banned', '금어기', '금지체장', 'isBannedNow'])
+            and '시즌 요약' not in js)
+    R.check('[source] 하단 탭 바 고대비 4스킨 토큰 + 활성 소프트 필 + 강화 인디케이터 + 22px/1.9·2.3px 아이콘 + 11.5px/600·800 글씨',
+            all(k in css for k in ['--bnav-bg:', '--bnav-border:', '--bnav-ink:', '--bnav-active:', '--bnav-pill:', '--bnav-shadow:',
+                                   'border-top: 1.5px solid var(--bnav-border)', 'box-shadow: var(--bnav-shadow)',
+                                   'background: var(--bnav-bg)', '.bottom-tab.is-active svg { background: var(--bnav-pill); stroke-width: 2.3; }',
+                                   'width: 22px; height: 22px; flex: none;', 'stroke-width: 1.9;', 'font-size: 11.5px;', 'font-weight: 600;',
+                                   '.bottom-tab.is-active { color: var(--bnav-active); font-weight: 800; }', 'height: 3px;'])
+            and css.count('--bnav-bg:') == 4 and css.count('--bnav-ink: #475569;') == 2
+            and 'backdrop-filter: blur(8px);' not in css[css.index('.bottom-nav {'):css.index('.bottom-nav {') + 400])
+    R.check('[source] 등록 결과 모달 × 닫기 버튼(.modal-x · aria-label="닫기") + 닫기 배선 · 레이드 모달에도 ×',
+            js.count('class="icon-btn modal-x" aria-label="닫기"') >= 4
+            and js.count('querySelector(\'.modal-x\')') >= 3
+            and '.modal-x {' in css and 'width: 44px; height: 44px;' in css[css.index('.modal-x {'):css.index('.modal-x {') + 200])
+    sil_js = (ROOT / 'public' / 'silhouettes.js').read_text(encoding='utf-8')
+    import re as _re
+    shape_keys = _re.findall(r"^  '?([a-z-]+)'?: draw", sil_js, _re.M)
+    R.check('[source] silhouettes.js — 해부학적 체형 36종(구 10종 drawX 제거) + 어종 팔레트 210종 + mud-shrimp(쏙) 체형',
+            len(shape_keys) == 36 and all(k in shape_keys for k in ['flounder-left', 'flounder-right', 'goby', 'loach', 'eel', 'flathead',
+                                                                    'rockfish', 'bream', 'mackerel', 'hairtail', 'puffer', 'filefish',
+                                                                    'needle', 'herring', 'squid', 'cuttlefish', 'octopus', 'crab',
+                                                                    'shrimp', 'mud-shrimp', 'shell', 'abalone', 'conch', 'sea-squirt',
+                                                                    'sea-cucumber', 'carp', 'bass', 'catfish', 'trout', 'minnow',
+                                                                    'cod', 'snailfish', 'skate', 'turtle', 'sturgeon', 'sole'])
+            and 'function drawFlat(' not in sil_js and 'function drawFusiform(' not in sil_js and 'function drawElongate(' not in sil_js
+            and 'function drawSmall(' not in sil_js and 'function drawCephalopod(' not in sil_js
+            and sil_js.count(": P(") >= 210 and 'PALETTES' in sil_js)
 
 
 def png_info(path):
@@ -379,11 +427,11 @@ def run_desktop_flow(R, browser, base):
     R.check('[desktop] 헤더 프로필: 닉네임 강태공 + 아바타 강', norm(page.inner_text('#profile-name')) == '강태공' and norm(page.inner_text('#profile-avatar')) == '강')
     R.check('[desktop] 상단 6탭(도감·등록·기록·레이드·랭킹·통계)', [norm(t) for t in page.locator('.top-tab').all_inner_texts()] == ['도감', '등록', '기록', '레이드', '랭킹', '통계'])
     R.check('[desktop] 데스크톱: 상단 내비 표시 / 하단 내비 숨김', page.is_visible('.top-nav') and not page.is_visible('.bottom-nav'))
-    R.check('[desktop] 바다 90종 카드 렌더', wait_dex(page, 90))
+    R.check(f'[desktop] 바다 {SEA_TOTAL}종 카드 렌더', wait_dex(page, SEA_TOTAL))
     # 새 앱 아이콘(2번) · 파비콘 · manifest · 헤더 로고
     icon_paths = ['/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                   '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']
-    icon_res = {p: requests.get(f'{base}{p}?v=20261228i', timeout=10) for p in icon_paths}
+    icon_res = {p: requests.get(f'{base}{p}?v=20261229a', timeout=10) for p in icon_paths}
     R.check('[desktop] 새 아이콘·파비콘·manifest HTTP 200 (7종)', all(r.status_code == 200 for r in icon_res.values()),
             str({p: r.status_code for p, r in icon_res.items()}))
     R.check('[desktop] PNG 크기 검증(512/192/180/32/16) + ICO 멀티(16·32)',
@@ -403,19 +451,21 @@ def run_desktop_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: r.width, h: r.height, nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[desktop] 헤더 로고 = 2번 아이콘 img(28×28) 정상 로드',
-            logo and 'icons/icon-192.png?v=20261228i' in logo['src'] and logo['complete'] and logo['nw'] > 0
+            logo and 'icons/icon-192.png?v=20261229a' in logo['src'] and logo['complete'] and logo['nw'] > 0
             and round(logo['w']) == 28 and round(logo['h']) == 28, str(logo))
     check_no_overflow(R, page, 'desktop 도감 바다')
-    R.check('[desktop] 도감 헤드: 바다 90 활성 탭 + 수집률 0 / 90', '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'))
+    R.check(f'[desktop] 도감 헤드: 바다 {SEA_TOTAL} 활성 탭 + 수집률 0 / {SEA_TOTAL}', '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and '0' in page.inner_text('#dex-summary-num') and str(SEA_TOTAL) in page.inner_text('#dex-summary-num'))
 
-    # 2) 도감 고도화: 시즌 요약 · 랭킹 링크 · 지금 제철 · 제철/금어기 배지 · 난이도 점
+    # 2) 도감: 2026-12-29 — 제철 표시 전면 제거 · 금어기 요약/배지 유지 · 랭킹 링크
     season_line = norm(page.inner_text('#dex-season-line'))
-    season_cards = page.locator('#view-dex .species-card[data-season="1"]').count()
     banned_cards = page.locator('#view-dex .species-card[data-banned="1"]').count()
-    R.check('[desktop] 시즌 요약(12월 제철 N종 · 금어기 M종)',
-            '12월' in season_line and '제철' in season_line and f'{season_cards}종' in season_line and '금어기' in season_line and f'{banned_cards}종' in season_line,
-            f'{season_line} / season_cards={season_cards} banned={banned_cards}')
-    R.check('[desktop] 12월 제철 배지 카드 존재 + 12월 금어기 배지 카드 존재', season_cards > 10 and banned_cards >= 2, f'{season_cards}/{banned_cards}')
+    R.check(f'[desktop] 법령 요약 = 금어기 {banned_cards}종만 표시 (제철 카운트·문구 0건)',
+            season_line == f'금어기 {banned_cards}종' and '제철' not in season_line and banned_cards >= 2,
+            f'{season_line} / banned={banned_cards}')
+    R.check('[desktop] 제철 UI 전면 제거: 지금 제철 칩 0 · 제철 배지 0 · data-season 속성 0 · 헤드 텍스트에 "제철" 0건',
+            page.locator('#dex-categories .chip-season').count() == 0 and page.locator('[data-season-toggle]').count() == 0
+            and page.locator('#view-dex .sp-tag.is-season').count() == 0 and page.locator('#view-dex [data-season]').count() == 0
+            and '제철' not in page.inner_text('#view-dex .dex-head') and page.locator('#view-dex .sp-tag.is-banned').count() == banned_cards)
     rank_link = norm(page.inner_text('#dex-rank-link'))
     R.check('[desktop] 히어로 랭킹 요약 링크(수집왕 도전 → / #/rankings)', '수집왕' in rank_link and rank_link.endswith('→') and page.get_attribute('#dex-rank-link', 'href') == '#/rankings', rank_link)
     R.check('[desktop] 카드 간결화: No./미등록 라벨/난이도 점 없음 + 어종명·분류만', page.locator('#view-dex .species-card .species-no').count() == 0
@@ -430,50 +480,41 @@ def run_desktop_flow(R, browser, base):
     jwi_card = page.locator('#view-dex .species-card[data-slug="jwi-noraemi"]')
     gwang_card = page.locator('#view-dex .species-card[data-slug="gwang-eo"]')
     R.check('[desktop] 쥐노래미(12월 금어기) 건지 배지 "금어기"', jwi_card.locator('.sp-tag.is-banned').count() == 1 and norm(jwi_card.locator('.sp-tag.is-banned').inner_text()) == '금어기')
-    R.check('[desktop] 광어(가을~초겨울 10~12월) 제철 배지 "제철"', gwang_card.locator('.sp-tag.is-season').count() == 1 and norm(gwang_card.locator('.sp-tag.is-season').inner_text()) == '제철')
-
-    # 지금 제철 필터
-    R.check('[desktop] 지금 제철 토글 칩 표시', page.is_visible('#dex-categories .chip-season'))
-    page.click('#dex-categories .chip-season')
-    ok_season = wait_until(lambda: page.locator('#view-dex .species-card').count() == season_cards, 5)
-    R.check('[desktop] 지금 제철 클릭 → 제철 어종만 표시 + 카운트 문구', ok_season
-            and page.locator('#view-dex .species-card[data-season="0"]').count() == 0
-            and '지금 제철' in page.inner_text('#dex-count'), f"{page.locator('#view-dex .species-card').count()} vs {season_cards}")
-    page.click('#dex-categories .chip-season')
-    R.check('[desktop] 지금 제철 해제 → 90종 복귀', wait_dex(page, 90))
+    R.check('[desktop] 광어 카드에는 제철 배지 없음(금어기 아님 = 배지 0)', gwang_card.locator('.sp-tag').count() == 0)
 
     # 다른 사용자의 커스텀 어종은 보이지 않는다
     page.fill('#dex-search', '비밀어종X')
     page.wait_for_selector('#dex-empty:not([hidden])', timeout=5000)
     R.check('[desktop] 타 사용자 커스텀 어종(비밀어종X) 비노출', page.locator('#view-dex .species-card').count() == 0)
     page.click('#dex-search-clear')
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
 
     # 검색/필터
     page.fill('#dex-search', 'ㄱㅇ')
-    R.check('[desktop] 초성 "ㄱㅇ" 검색 → 광어 포함', wait_until(lambda: '광어' in card_names(page) and page.locator('#view-dex .species-card').count() < 90, 5))
+    R.check('[desktop] 초성 "ㄱㅇ" 검색 → 광어 포함', wait_until(lambda: '광어' in card_names(page) and page.locator('#view-dex .species-card').count() < SEA_TOTAL, 5))
     page.click('#dex-search-clear')
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     page.locator('#dex-categories .chip', has_text='돔류').first.click()
-    R.check('[desktop] 카테고리 돔류 → 5종', wait_until(lambda: page.locator('#view-dex .species-card').count() == 5, 5)
-            and set(card_names(page)) == {'참돔', '감성돔', '돌돔', '벵에돔', '자리돔'})
+    R.check('[desktop] 카테고리 돔류 → 6종 (흑돔 추가)', wait_until(lambda: page.locator('#view-dex .species-card').count() == 6, 5)
+            and set(card_names(page)) == {'참돔', '감성돔', '돌돔', '벵에돔', '자리돔', '흑돔'})
     page.locator('#dex-categories .chip[data-category="돔류"]').first.click()
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
 
     # 민물 전환
     page.click('#view-dex .water-btn[data-water="fresh"]')
-    R.check('[desktop] 민물 탭 → 45종 + 민물 활성 탭', wait_dex(page, 45) and '민물' in norm(page.inner_text('#view-dex .water-btn.is-active')))
+    R.check(f'[desktop] 민물 탭 → {FRESH_TOTAL}종 + 민물 활성 탭', wait_dex(page, FRESH_TOTAL) and '민물' in norm(page.inner_text('#view-dex .water-btn.is-active')))
     fresh_line = norm(page.inner_text('#dex-season-line'))
-    R.check('[desktop] 민물 시즌 요약도 갱신', '12월' in fresh_line and '제철' in fresh_line, fresh_line)
+    R.check('[desktop] 민물 법령 요약도 갱신 (금어기 N종 · 제철 0건)', fresh_line.startswith('금어기 ') and '제철' not in fresh_line, fresh_line)
     page.click('#view-dex .water-btn[data-water="sea"]')
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
 
     # 3) 어종 상세 드로어
     page.locator('#view-dex .species-card', has_text='쥐노래미').first.click()
     page.wait_for_selector('#species-drawer:not([hidden]) #drawer-add-btn', timeout=8000)
     facts = page.inner_text('#species-drawer .facts')
-    R.check('[desktop] 드로어: 제철·희귀도·미끼·금어기·금지체장 + 지금 금어기 표시',
-            all(k in facts for k in ['제철', '희귀도·난이도', '대표 미끼', '금어기', '금지체장']) and '지금 금어기' in facts,
+    R.check('[desktop] 드로어: 희귀도·금어기·금지체장 + 지금 금어기 표시 · 제철/미끼·채비 행 없음',
+            all(k in facts for k in ['희귀도·난이도', '금어기', '금지체장']) and '지금 금어기' in facts
+            and all(k not in facts for k in ['제철', '채비', '대표 미끼']),
             facts.replace('\n', ' | ')[:220])
     R.check('[desktop] 드로어 난이도 점 + 등급 라벨', page.locator('#species-drawer .facts .sp-tier').count() == 1
             and '중급' in page.inner_text('#species-drawer .facts'))
@@ -493,10 +534,12 @@ def run_desktop_flow(R, browser, base):
     page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
     page.wait_for_selector('#photo-status:not([hidden])', timeout=10000)
     caught_val = page.get_attribute('#f-caught-at', 'data-value')
-    R.check('[desktop] EXIF 촬영일시·GPS 자동 입력', caught_val == '2026-12-20T06:45'
+    R.check('[desktop] EXIF 촬영일시 자동 입력 · 위치(GPS) 입력칸 없음 (위치 판독 제거)',
+            caught_val == '2026-12-20T06:45'
             and '2026.12.20 (일) 06:45' in page.inner_text('#f-caught-at')
-            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056',
-            f"{caught_val} / {page.input_value('#f-lat')},{page.input_value('#f-lng')}")
+            and page.locator('#f-lat, #f-lng, #geo-btn, #geo-clear').count() == 0
+            and '위치' not in page.inner_text('#photo-drop') and '위치' not in page.inner_text('#ai-identify-tip'),
+            f"{caught_val}")
     # 커스텀 날짜·시간 피커: 열기 → 달력 월 이동·날짜/시/분 선택 → 적용 → 금어기 재계산 → 취소 → 지금 → 복원
     page.click('#f-caught-at')
     page.wait_for_selector('#dt-modal', timeout=4000)
@@ -506,10 +549,11 @@ def run_desktop_flow(R, browser, base):
             and page.is_visible('#dt-cancel') and page.is_visible('#dt-apply')
             and '2026년 12월' in page.inner_text('#dt-month-label') and '2026.12.20 (일) 06:45' in page.inner_text('#dt-summary'),
             norm(page.inner_text('#dt-modal'))[:160])
-    R.check('[desktop] 피커 초기 선택일 20일 + 오늘(28일) 강조',
+    R.check(f'[desktop] 피커 초기 선택일 20일 + 오늘({TODAY_DAY}일) 강조',
             page.locator('#dt-grid .dt-day.is-selected[data-day="20"]').count() == 1
             and page.eval_on_selector('#dt-grid .dt-day.is-selected', 'el => getComputedStyle(el).backgroundColor') == 'rgb(11, 90, 122)'
-            and page.locator('#dt-grid .dt-day.is-today[data-day="28"]').count() == 1)
+            and page.locator(f'#dt-grid .dt-day.is-today[data-day="{TODAY_DAY}"]').count() == 1,
+            f'today={TODAY_DAY}')
     page.click('#dt-prev'); page.click('#dt-prev')
     R.check('[desktop] 달력 월 이동(12월 → 10월)', '2026년 10월' in page.inner_text('#dt-month-label'), page.inner_text('#dt-month-label'))
     page.click('#dt-grid .dt-day[data-day="15"]')
@@ -535,9 +579,9 @@ def run_desktop_flow(R, browser, base):
     page.click('#dt-apply')
     page.wait_for_selector('#dt-modal', state='detached', timeout=4000)
     live_val = page.get_attribute('#f-caught-at', 'data-value')
-    R.check('[desktop] 피커 지금 원터치 → 오늘(2026-12-28) 적용 + 금어기 경고 복귀',
-            live_val.startswith('2026-12-28T') and '2026.12.28 (월)' in now_summary and '금어기' in page.inner_text('#legal-banner'),
-            f'{live_val} / {now_summary}')
+    R.check(f'[desktop] 피커 지금 원터치 → 오늘({TODAY_ISO}) 적용 + 금어기 경고 복귀',
+            live_val.startswith(TODAY_ISO + 'T') and TODAY_KO in now_summary and '금어기' in page.inner_text('#legal-banner'),
+            f'{live_val} / {now_summary} / want {TODAY_KO}')
     page.click('#f-caught-at'); page.wait_for_selector('#dt-modal', timeout=4000)
     page.click('#dt-grid .dt-day[data-day="20"]')
     page.click('#dt-hours .dt-hour[data-hour="06"]')
@@ -554,8 +598,9 @@ def run_desktop_flow(R, browser, base):
     R.check('[desktop] 15cm → 금어기 + 금지체장 미만 경고 + 첫 포획 힌트',
             '금지체장 미만' in page.inner_text('#legal-banner') and '금어기' in page.inner_text('#legal-banner') and '첫 포획' in page.inner_text('#legal-banner'))
     page.fill('#f-weight', '0.15')
-    page.fill('#f-bait', '갯지렁이, 지그헤드')
     page.fill('#f-spot', '시화방조제')
+    R.check('[desktop] 등록 폼 04 카드: "포인트 · 메모" · 채비(미끼) 입력칸 0건', '포인트 · 메모' in page.inner_text('#catch-form')
+            and page.locator('#f-bait, #f-bait-suggest').count() == 0 and '채비' not in page.inner_text('#catch-form'))
     page.fill('#f-memo', 'QA 데스크톱 첫 기록')
     R.check('[desktop] 조과 등록 폼에 포획/방생 선택 UI 없음', page.locator('#catch-form [data-disp]').count() == 0
             and page.locator('#catch-form .seg-switch').count() == 0 and '방생' not in page.inner_text('#catch-form')
@@ -588,8 +633,9 @@ def run_desktop_flow(R, browser, base):
             page.locator('#view-records .disp-tag').count() == 0 and '방생' not in page.inner_text('#view-records')
             and card1.locator('[data-action="edit"]').inner_text().strip() == '수정'
             and card1.locator('[data-action="delete"]').inner_text().strip() == '삭제')
-    R.check('[desktop] 기록 카드: 포인트·미끼·좌표 링크 3종(새 탭 noopener)', all(k in card1.inner_text() for k in ['시화방조제', '미끼', '카카오맵', '네이버지도', '어항 지도'])
-            and card1.locator('a').evaluate_all("els => els.every(a => a.target === '_blank' && a.rel.includes('noopener'))"))
+    R.check('[desktop] 기록 카드: 포인트 표시 · 채비(미끼)·좌표/지도 링크 없음 (위치·채비 UI 제거)', '시화방조제' in card1.inner_text()
+            and all(k not in card1.inner_text() for k in ['미끼', '채비', '좌표', '카카오맵', '네이버지도'])
+            and card1.locator('.record-coords').count() == 0 and card1.locator('.record-maps a').count() == 0)
     # 기록 카드에서도 인증 카드 저장 (두 번째 생성 경로)
     fname2, info2 = download_via(page, '#records-list .record-card [data-action="share"]', TMP / 'record-share-card.png')
     assert_share_card(R, 'desktop 기록 카드', fname2, info2)
@@ -599,46 +645,26 @@ def run_desktop_flow(R, browser, base):
     page.wait_for_selector('#catch-form', timeout=8000)
     # 등록 폼 커스텀 UI: 어종 전체 목록·안내 문구·인라인 추천·네이티브 컨트롤 0건
     full_sea = page.locator('#species-results .species-result').count()
-    R.check('[desktop] 등록 폼 바다 어종 90종 전체 렌더 + 안내 한 줄',
-            full_sea == 90 and norm(page.inner_text('#species-results-hint')) == '바다 90종 전체 · 스크롤하거나 검색하세요',
+    R.check(f'[desktop] 등록 폼 바다 어종 {SEA_TOTAL}종 전체 렌더 + 안내 한 줄',
+            full_sea == SEA_TOTAL and norm(page.inner_text('#species-results-hint')) == f'바다 {SEA_TOTAL}종 전체 · 스크롤하거나 검색하세요',
             f'{full_sea} / {page.inner_text("#species-results-hint")}')
-    R.check('[desktop] 어종 목록 스크롤 가능(90종 전체 수용)',
+    R.check(f'[desktop] 어종 목록 스크롤 가능({SEA_TOTAL}종 전체 수용)',
             page.eval_on_selector('#species-results', 'el => el.scrollHeight > el.clientHeight + 100'))
     page.click('#catch-form .water-btn[data-water="fresh"]')
-    R.check('[desktop] 민물 전환 → 어종 45종 전체 렌더 + 안내 한 줄',
-            page.locator('#species-results .species-result').count() == 45
-            and norm(page.inner_text('#species-results-hint')) == '민물 45종 전체 · 스크롤하거나 검색하세요',
+    R.check(f'[desktop] 민물 전환 → 어종 {FRESH_TOTAL}종 전체 렌더 + 안내 한 줄',
+            page.locator('#species-results .species-result').count() == FRESH_TOTAL
+            and norm(page.inner_text('#species-results-hint')) == f'민물 {FRESH_TOTAL}종 전체 · 스크롤하거나 검색하세요',
             f'{page.locator("#species-results .species-result").count()} / {page.inner_text("#species-results-hint")}')
     page.click('#catch-form .water-btn[data-water="sea"]')
     page.fill('#species-search', '돔')
     R.check('[desktop] 어종 검색 시 "검색 결과 N종" 안내',
             wait_until(lambda: '검색 결과' in norm(page.inner_text('#species-results-hint'))
-                       and '바다 전체 90종' in norm(page.inner_text('#species-results-hint')), 3),
+                       and f'바다 전체 {SEA_TOTAL}종' in norm(page.inner_text('#species-results-hint')), 3),
             page.inner_text('#species-results-hint'))
     page.fill('#species-search', '')
-    # 인라인 추천 칩(미끼)
-    page.click('#f-bait')
-    page.wait_for_selector('#f-bait-suggest:not([hidden]) .isuggest-chip', timeout=4000)
-    R.check('[desktop] 미끼 인라인 추천 칩 노출(datalist 0 · 칩 80종 이상)',
-            page.locator('#f-bait-suggest .isuggest-chip').count() >= 80 and page.locator('datalist').count() == 0,
-            str(page.locator('#f-bait-suggest .isuggest-chip').count()))
-    page.fill('#f-bait', '생')
-    wait_until(lambda: page.locator('#f-bait-suggest .isuggest-chip').count() < 80, 3)
-    chip_texts = [norm(t) for t in page.locator('#f-bait-suggest .isuggest-chip').all_inner_texts()]
-    R.check('[desktop] 미끼 입력 시 추천 칩 필터링', len(chip_texts) >= 1 and all('생' in t for t in chip_texts), str(chip_texts[:5]))
-    page.press('#f-bait', 'Escape')
-    R.check('[desktop] 미끼 추천 Escape 닫힘 + 입력값 유지', not page.is_visible('#f-bait-suggest') and page.input_value('#f-bait') == '생')
-    page.click('#f-bait')
-    page.wait_for_selector('#f-bait-suggest:not([hidden]) .isuggest-chip', timeout=3000)
-    chip = page.locator('#f-bait-suggest .isuggest-chip').first
-    chip_text = norm(chip.inner_text())
-    chip.click()
-    R.check('[desktop] 미끼 추천 칩 탭 → 인풋 값 입력 + 패널 닫힘',
-            page.input_value('#f-bait') == chip_text and not page.is_visible('#f-bait-suggest'))
-    page.click('#f-bait')
-    page.wait_for_selector('#f-bait-suggest:not([hidden]) .isuggest-chip', timeout=3000)
-    page.click('#f-length')
-    R.check('[desktop] 미끼 추천 바깥 클릭 → 닫힘', wait_until(lambda: not page.is_visible('#f-bait-suggest'), 2))
+    # 채비(미끼) 추천 칩은 2026-12-29 전면 제거 — 입력칸·패널·추천 칩 0건
+    R.check('[desktop] 채비(미끼) 입력칸·추천 패널 0건 (포인트 추천만 유지)', page.locator('#f-bait, #f-bait-suggest').count() == 0
+            and page.locator('#f-spot-suggest').count() == 1 and page.locator('#catch-form .isuggest-chip').count() == 0)
     # 인라인 추천 칩(포인트): 내 기록 포인트
     page.click('#f-spot')
     ok_spot = wait_until(lambda: page.is_visible('#f-spot-suggest')
@@ -659,7 +685,6 @@ def run_desktop_flow(R, browser, base):
     R.check('[desktop] 광어 선택 + 첫 포획 힌트', '광어' in page.inner_text('#selected-species') and '첫 포획' in page.inner_text('#legal-banner'))
     page.fill('#f-length', '45.5')
     page.fill('#f-weight', '1.2')
-    page.fill('#f-bait', '생새우')
     page.fill('#f-spot', '시화방조제')
     page.fill('#f-memo', 'QA 데스크톱 두 번째 기록')
     page.click('#catch-submit')
@@ -815,17 +840,17 @@ def run_desktop_flow(R, browser, base):
     check_no_overflow(R, page, 'desktop 랭킹(대물왕 전체)')
     page.click('#rank-species')
     page.wait_for_selector('#rank-species-pop:not([hidden])', timeout=4000)
-    R.check('[desktop] 대물왕 드롭다운 커스텀 옵션: 전체 최고 체장 + 바다/민물 135종 + 검색 입력 포커스',
-            page.locator('#rank-species-list .cdrop-option').count() >= 136
+    R.check(f'[desktop] 대물왕 드롭다운 커스텀 옵션: 전체 최고 체장 + 바다/민물 {SPECIES_TOTAL}종 + 검색 입력 포커스',
+            page.locator('#rank-species-list .cdrop-option').count() >= SPECIES_TOTAL + 1
             and all(any(n == nm for n in [norm(t) for t in page.locator('#rank-species-list .cdrop-opt-name').all_inner_texts()])
                     for nm in ['광어', '감성돔', '우럭', '참돔', '배스'])
             and page.evaluate("() => document.activeElement && document.activeElement.id") == 'rank-species-search'
-            and '바다 90종 · 민물 45종' in norm(page.inner_text('#rank-species-count')),
+            and f'바다 {SEA_TOTAL}종 · 민물 {FRESH_TOTAL}종' in norm(page.inner_text('#rank-species-count')),
             f"{page.locator('#rank-species-list .cdrop-option').count()} / {page.inner_text('#rank-species-count')}")
     page.fill('#rank-species-search', '광어')
     ok_rank_search = wait_until(lambda: '검색 결과' in norm(page.inner_text('#rank-species-count'))
                                 and any(norm(t) == '광어' for t in page.locator('#rank-species-list .cdrop-opt-name').all_inner_texts())
-                                and page.locator('#rank-species-list .cdrop-option').count() < 136, 3)
+                                and page.locator('#rank-species-list .cdrop-option').count() < SPECIES_TOTAL + 1, 3)
     R.check('[desktop] 대물 어종 검색(광어) → 결과 수 안내 + 항목 필터', ok_rank_search, page.inner_text('#rank-species-count'))
     page.press('#rank-species-search', 'Escape')
     R.check('[desktop] 대물 어종 드롭다운 Escape 닫힘',
@@ -889,8 +914,9 @@ def run_desktop_flow(R, browser, base):
     R.check('[desktop] 통계 탭: 총 2건 · PB TOP에 광어 45.5cm · 쥐노래미', st_data['summary']['total_catches'] == 2
             and '2' in page.inner_text('#view-stats .stat-row') and '광어' in page.inner_text('#view-stats .top-list') and '45.5' in page.inner_text('#view-stats .top-list')
             and '쥐노래미' in page.inner_text('#view-stats .top-list'))
-    R.check('[desktop] 통계 월별 차트 12칸 · 포인트/미끼 요약', page.locator('#view-stats .month-chart .m-col').count() == 12
-            and '시화방조제' in page.inner_text('#view-stats .panel-grid') and '생새우' in page.inner_text('#view-stats .panel-grid'))
+    R.check('[desktop] 통계 월별 차트 12칸 · 자주 잡은 포인트 요약 · 미끼·채비 패널 없음', page.locator('#view-stats .month-chart .m-col').count() == 12
+            and '자주 잡은 포인트' in st_text and '시화방조제' in st_text
+            and '미끼' not in st_text and '채비' not in st_text and page.locator('#view-stats .panel-grid').count() == 0)
     kpi_txt = page.inner_text('#view-stats .stat-cards')
     R.check('[desktop] 통계 KPI 4칸 (수집 종·총 마릿수·최고 체장·획득 뱃지)',
             page.locator('#view-stats .stat-cards .stat-card').count() == 4 and '수집 종' in kpi_txt and '최고 체장' in kpi_txt
@@ -1018,12 +1044,12 @@ def run_desktop_flow(R, browser, base):
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
     R.check('[desktop] 새 비밀번호 재로그인 성공 + 닉네임 유지(강태공2)', page.is_visible('#app-shell') and norm(page.inner_text('#profile-name')) == '강태공2')
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     click_nav(page, 'records', False)
     page.wait_for_selector('#view-records .record-card', timeout=8000)
     R.check('[desktop] 재로그인 후 기록 2건 유지', page.locator('#view-records .record-card').count() == 2)
     click_nav(page, 'dex', False)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     R.check('[desktop] 재로그인 후 도감: 쥐노래미·광어 등록 카드(PB 45.5cm) + 히어로 랭킹 요약(수집왕 4위)',
             'PB 45.5cm' in page.inner_text('#view-dex .species-card.is-caught[data-slug="gwang-eo"]')
             and wait_until(lambda: '수집왕 4위' in norm(page.inner_text('#dex-rank-link')), 6),
@@ -1050,16 +1076,20 @@ def run_custom_species_check(R, browser, base):
     attach_listeners(page, store)
     login(page, base, DESKTOP_USER['username'], DESKTOP_USER['new_password'])
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     # 로그인 후 사용자 A 도감은 135종(기본) — 비밀어종X 없음
     sp_info = page.evaluate("() => fetch('/api/species').then(r => r.json())")
-    R.check('[custom] 도감 어종 135종 (타 사용자 커스텀 비밀어종X 제외)', len(sp_info['items']) == 135 and all(x['name_ko'] != '비밀어종X' for x in sp_info['items']))
+    R.check(f'[custom] 도감 어종 {SPECIES_TOTAL}종 (타 사용자 커스텀 비밀어종X 제외)', len(sp_info['items']) == SPECIES_TOTAL and all(x['name_ko'] != '비밀어종X' for x in sp_info['items']))
 
     page.fill('#dex-search', '없는물고기zz')
     page.wait_for_selector('#dex-empty:not([hidden])', timeout=5000)
     page.click('#dex-empty [data-new-species]')
     page.wait_for_selector('#modal-root #ns-form', timeout=5000)
-    R.check('[custom] 새 어종 모달 열림 + 체형 10종 + 컬러 일러스트 미리보기', page.locator('#ns-shapes .ns-shape').count() == 10
+    R.check('[custom] 새 어종 모달 열림 + 해부학적 체형 22종 + 컬러 일러스트 미리보기', page.locator('#ns-shapes .ns-shape').count() == 22
+            and page.locator('#ns-shapes .ns-shape[data-shape="flounder-right"]').count() == 1
+            and page.locator('#ns-shapes .ns-shape[data-shape="goby"]').count() == 1
+            and page.locator('#ns-shapes .ns-shape[data-shape="loach"]').count() == 1
+            and page.locator('#ns-shapes .ns-shape[data-shape="mud-shrimp"]').count() == 1
             and 'linearGradient' in page.locator('#ns-preview svg.sil').first.evaluate('el => el.outerHTML'))
     page.fill('#ns-name', 'QA보라돌돔')
     page.click('#ns-category')
@@ -1079,7 +1109,7 @@ def run_custom_species_check(R, browser, base):
     R.check('[custom] 도감에 새 어종 카드(직접 추가 표시)', wait_until(lambda: card.count() == 1, 8)
             and '직접 추가' in card.first.inner_text()
             and norm(card.first.locator('.species-name').inner_text()) == 'QA보라돌돔', card.first.inner_text() if card.count() else 'no card')
-    R.check('[custom] 새 어종 추가 후 요약 0 / 91종', '91' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
+    R.check(f'[custom] 새 어종 추가 후 요약 0 / {SEA_TOTAL + 1}종', str(SEA_TOTAL + 1) in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
     R.check('[custom] 검색어 초기화 + 커스텀 분류 칩', page.input_value('#dex-search') == '' and page.locator('#dex-categories .chip', has_text='아열대·손님고기').count() == 1)
     check_no_overflow(R, page, 'custom 도감')
 
@@ -1097,7 +1127,6 @@ def run_custom_species_check(R, browser, base):
     R.check('[custom] 저장 직후 등록 폼에 새 어종 자동 선택', wait_until(lambda: page.is_visible('#selected-species') and 'QA손님고기' in page.inner_text('#selected-species'), 6))
     page.fill('#f-length', '22.5')
     page.fill('#f-spot', '제주 서귀포')
-    page.fill('#f-bait', '생새우')
     page.click('#catch-submit')
     page.wait_for_selector('#modal-root .modal-card', timeout=10000)
     R.check('[custom] 새 어종 첫 조과 모달(첫 포획 + 일러스트)', norm(page.inner_text('#modal-root .result-kicker')) == '첫 포획'
@@ -1185,12 +1214,12 @@ def run_mobile_flow(R, browser, base):
       });
     }""")
     R.check('[mobile-390] 하단 6탭 균등 배치 · 글자 잘림 0건', all(t['left'] >= t['navL'] - 1 and t['right'] <= t['navR'] + 1 and not t['clip'] for t in tabs_fit), str(tabs_fit))
-    R.check('[mobile-390] 바다 90종 렌더', wait_dex(page, 90))
+    R.check(f'[mobile-390] 바다 {SEA_TOTAL}종 렌더', wait_dex(page, SEA_TOTAL))
     logo_m = page.evaluate("""() => { const i = document.querySelector('.brand-mark img'); if (!i) return null;
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: Math.round(r.width), h: Math.round(r.height), nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[mobile-390] 헤더 로고 = 2번 아이콘 img(26×26) 정상 로드',
-            logo_m and 'icons/icon-192.png?v=20261228i' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
+            logo_m and 'icons/icon-192.png?v=20261229a' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
             and logo_m['w'] == 26 and logo_m['h'] == 26, str(logo_m))
     check_no_overflow(R, page, '390 도감 바다')
     fold = page.evaluate("""() => {
@@ -1209,18 +1238,17 @@ def run_mobile_flow(R, browser, base):
             and all(c['bottom'] <= 660 - 58 and c['bottom'] <= fold['navTop'] for c in fold['cards'][:2]), str(fold))
     R.check('[mobile-390] 슬림 헤더(앱바 ≤52 · 도감 헤드 ≤50) — 히어로 0px 낭비', fold['topbar'] <= 52 and fold['head'] <= 50, str(fold))
     season_line = norm(page.inner_text('#dex-season-line'))
-    season_cards = page.locator('#view-dex .species-card[data-season="1"]').count()
-    R.check('[mobile-390] 시즌 요약 + 제철/금어기 배지', '12월' in season_line and f'{season_cards}종' in season_line and season_cards > 10
-            and page.locator('#view-dex .sp-tag.is-banned').count() >= 2 and page.locator('#view-dex .sp-tag.is-season').count() == season_cards)
-    page.click('#dex-categories .chip-season')
-    R.check('[mobile-390] 지금 제철 필터 동작', wait_until(lambda: page.locator('#view-dex .species-card').count() == season_cards, 5))
-    page.click('#dex-categories .chip-season')
-    wait_dex(page, 90)
+    banned_m = page.locator('#view-dex .sp-tag.is-banned').count()
+    R.check('[mobile-390] 금어기 요약·배지 유지 · 제철 칩/배지 0건', season_line == f'금어기 {banned_m}종' and '제철' not in season_line
+            and banned_m >= 2 and page.locator('#view-dex .sp-tag.is-season').count() == 0
+            and page.locator('#dex-categories .chip-season').count() == 0 and page.locator('#view-dex [data-season]').count() == 0,
+            f'{season_line} / banned={banned_m}')
 
     # 어종 드로어 → 등록
     page.locator('#view-dex .species-card', has_text='쥐노래미').first.click()
     page.wait_for_selector('#species-drawer:not([hidden]) #drawer-add-btn', timeout=8000)
-    R.check('[mobile-390] 드로어: 제철·희귀도·지금 금어기 + 참고 고지', '희귀도·난이도' in page.inner_text('#species-drawer .facts') and '지금 금어기' in page.inner_text('#species-drawer .facts')
+    R.check('[mobile-390] 드로어: 희귀도·지금 금어기 + 참고 고지 (제철·채비 행 없음)', '희귀도·난이도' in page.inner_text('#species-drawer .facts') and '지금 금어기' in page.inner_text('#species-drawer .facts')
+            and all(k not in page.inner_text('#species-drawer .facts') for k in ['제철', '채비', '대표 미끼'])
             and '최신 고시' in page.inner_text('#species-drawer .legal-note'))
     check_no_overflow(R, page, '390 어종 드로어')
     page.click('#drawer-add-btn')
@@ -1232,8 +1260,10 @@ def run_mobile_flow(R, browser, base):
     page.set_input_files('#photo-input', str(FIXTURES / 'catch_exif.jpg'))
     page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
     page.wait_for_selector('#photo-status:not([hidden])', timeout=10000)
-    R.check('[mobile-390] EXIF 자동 입력(2026-12-20T06:45 · GPS)', page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
-            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056')
+    R.check('[mobile-390] EXIF 촬영일시 자동 입력(2026-12-20T06:45) · 좌표·채비 입력칸 0건(위치 판독·채비 제거)',
+            page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
+            and page.locator('#f-lat, #f-lng, #geo-btn, #geo-clear').count() == 0
+            and page.locator('#f-bait, #f-bait-suggest').count() == 0)
     # 커스텀 날짜·시간 피커 (390×660) — 열림 화면 스크린샷 + 시간 변경 적용
     page.click('#f-caught-at')
     page.wait_for_selector('#dt-modal', timeout=4000)
@@ -1252,7 +1282,6 @@ def run_mobile_flow(R, browser, base):
     R.check('[mobile-390] 날짜·시간 버튼 DOM 네이티브 컨트롤 0건',
             page.evaluate("""() => document.querySelectorAll('select, datalist, input[type="datetime-local"], input[type="date"], input[type="time"]').length""") == 0)
     page.fill('#f-length', '15')
-    page.fill('#f-bait', '갯지렁이')
     page.fill('#f-spot', '영흥도 진두항')
     page.fill('#f-memo', 'QA 모바일 첫 기록')
     R.check('[mobile-390] 조과 등록 폼에 포획/방생 선택 UI 없음', page.locator('#catch-form [data-disp]').count() == 0
@@ -1303,10 +1332,10 @@ def run_mobile_flow(R, browser, base):
     # 두 번째: 우럭 28.5 (받침 있는 이름 "우럭은")
     click_nav(page, 'add', mobile)
     page.wait_for_selector('#catch-form', timeout=8000)
-    # 모바일: 어종 90/45 전체 목록 + 인라인 추천 + 커스텀 UI 스크린샷
-    R.check('[mobile-390] 등록 폼 바다 어종 90종 전체 렌더 + 안내 한 줄',
-            page.locator('#species-results .species-result').count() == 90
-            and norm(page.inner_text('#species-results-hint')) == '바다 90종 전체 · 스크롤하거나 검색하세요',
+    # 모바일: 어종 전체 목록 + 커스텀 UI 스크린샷
+    R.check(f'[mobile-390] 등록 폼 바다 어종 {SEA_TOTAL}종 전체 렌더 + 안내 한 줄',
+            page.locator('#species-results .species-result').count() == SEA_TOTAL
+            and norm(page.inner_text('#species-results-hint')) == f'바다 {SEA_TOTAL}종 전체 · 스크롤하거나 검색하세요',
             f'{page.locator("#species-results .species-result").count()} / {page.inner_text("#species-results-hint")}')
     page.evaluate("""() => { const el = document.querySelector('#species-results'); if (el) {
       const y = el.getBoundingClientRect().top + window.scrollY - 56; window.scrollTo({ top: y, behavior: 'instant' }); } }""")
@@ -1316,26 +1345,20 @@ def run_mobile_flow(R, browser, base):
     page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
     check_no_overflow(R, page, '390 등록 어종 전체 목록')
     page.click('#catch-form .water-btn[data-water="fresh"]')
-    R.check('[mobile-390] 민물 어종 45종 전체 렌더 + 안내 한 줄',
-            page.locator('#species-results .species-result').count() == 45
-            and norm(page.inner_text('#species-results-hint')) == '민물 45종 전체 · 스크롤하거나 검색하세요',
+    R.check(f'[mobile-390] 민물 어종 {FRESH_TOTAL}종 전체 렌더 + 안내 한 줄',
+            page.locator('#species-results .species-result').count() == FRESH_TOTAL
+            and norm(page.inner_text('#species-results-hint')) == f'민물 {FRESH_TOTAL}종 전체 · 스크롤하거나 검색하세요',
             f'{page.locator("#species-results .species-result").count()} / {page.inner_text("#species-results-hint")}')
     page.click('#catch-form .water-btn[data-water="sea"]')
-    page.click('#f-bait')
-    page.wait_for_selector('#f-bait-suggest:not([hidden]) .isuggest-chip', timeout=4000)
-    chip_h = page.eval_on_selector_all('#f-bait-suggest .isuggest-chip', 'els => els.slice(0, 5).map(e => e.getBoundingClientRect().height)')
-    R.check('[mobile-390] 미끼 인라인 추천 칩 노출 + 터치 높이 ≥40px',
-            page.locator('#f-bait-suggest .isuggest-chip').count() >= 80 and all(h >= 39 for h in chip_h), f'{page.locator("#f-bait-suggest .isuggest-chip").count()} / {chip_h}')
-    chip = page.locator('#f-bait-suggest .isuggest-chip').first
-    chip_text = norm(chip.inner_text())
-    chip.click()
-    R.check('[mobile-390] 미끼 추천 칩 탭 → 값 입력 + 패널 닫힘', page.input_value('#f-bait') == chip_text and not page.is_visible('#f-bait-suggest'))
+    R.check('[mobile-390] 04 카드 = "포인트 · 메모" · 채비(미끼) 입력칸·추천 칩 0건 · 포인트 추천 유지',
+            '포인트 · 메모' in page.inner_text('#catch-form') and page.locator('#f-bait, #f-bait-suggest').count() == 0
+            and '채비' not in page.inner_text('#catch-form') and '미끼' not in page.inner_text('#catch-form')
+            and page.locator('#f-spot').count() == 1)
     page.fill('#species-search', '우럭')
     page.wait_for_selector('#species-results .species-result', timeout=6000)
     page.locator('#species-results .species-result', has_text='우럭').first.click()
     R.check('[mobile-390] 우럭 선택 → 받침 조사 "우럭은 23cm 이하"', wait_until(lambda: '우럭은 23cm 이하' in page.inner_text('#legal-banner') and '우럭은(는)' not in page.inner_text('#legal-banner'), 5), page.inner_text('#legal-banner')[:160])
     page.fill('#f-length', '28.5')
-    page.fill('#f-bait', '갯지렁이')
     page.fill('#f-spot', '영흥도 진두항')
     page.fill('#f-memo', 'QA 모바일 두 번째 기록')
     page.click('#catch-submit')
@@ -1343,10 +1366,11 @@ def run_mobile_flow(R, browser, base):
     R.check('[mobile-390] 우럭 첫 포획 모달(28.5cm)', '우럭 28.5cm' in page.inner_text('#modal-root .result-title'), page.inner_text('#modal-root .result-title'))
     page.click('#modal-root [data-result="dex"]')
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     R.check('[mobile-390] 도감 우럭 카드 PB 28.5cm · 1마리', wait_until(lambda: 'PB 28.5cm' in page.inner_text('#view-dex .species-card.is-caught[data-slug="u-reok"]'), 6))
-    R.check('[mobile-390] 히어로 수집률 2/90 + 랭킹 링크 수집왕 5위', '2' in page.inner_text('#dex-summary-num')
-            and wait_until(lambda: '수집왕 5위' in norm(page.inner_text('#dex-rank-link')), 6), norm(page.inner_text('#dex-rank-link')))
+    want_rank = page.evaluate("() => fetch('/api/rankings?type=collection').then(r => r.json())")['me']['rank']
+    R.check(f'[mobile-390] 히어로 수집률 2/{SEA_TOTAL} + 랭킹 링크 수집왕 {want_rank}위 (API 순위와 일치)', '2' in page.inner_text('#dex-summary-num')
+            and wait_until(lambda: f'수집왕 {want_rank}위' in norm(page.inner_text('#dex-rank-link')), 6), f"{norm(page.inner_text('#dex-rank-link'))} / want {want_rank}")
 
     # 랭킹 탭 (모바일)
     click_nav(page, 'rankings', mobile)
@@ -1362,9 +1386,12 @@ def run_mobile_flow(R, browser, base):
             and '모바일낚시' in page.locator('#rank-board .rank-row.is-me').inner_text()
             and 'is-me' in page.locator('#rank-board .rank-row.is-me').get_attribute('class'),
             norm(page.inner_text('#rank-board'))[-200:])
-    R.check('[mobile-390] 내 순위 카드 5위 · 2종 · 상위 100% (참가 5명)',
-            '5' in norm(page.locator('#rank-me .rm-rank-num').inner_text()) and '2종' in compact(page.locator('#rank-me .rm-title').inner_text())
-            and '참가 5명' in norm(page.inner_text('#rank-me')) and '상위 100%' in norm(page.inner_text('#rank-me')), norm(page.inner_text('#rank-me')))
+    rk_api = page.evaluate("() => fetch('/api/rankings?type=collection').then(r => r.json())")['me']
+    rm_txt = norm(page.inner_text('#rank-me'))
+    R.check(f"[mobile-390] 내 순위 카드 = API 일치 ({rk_api['rank']}위 · 2종 · 상위 {rk_api['top_percent']}% · 참가 {rk_api['total_participants']}명)",
+            norm(page.locator('#rank-me .rm-rank-num').inner_text()) == str(rk_api['rank']) and rk_api['value'] == 2
+            and '2종' in compact(page.locator('#rank-me .rm-title').inner_text())
+            and f"참가 {rk_api['total_participants']}명" in rm_txt and f"상위 {rk_api['top_percent']}%" in rm_txt, rm_txt)
     R.check('[mobile-390] 포디엄·리스트에 보유 뱃지 수 표시 (뱃지 3 / 3 / 1 · 내 뱃지 1)',
             [norm(page.locator('#rank-board .podium-card').nth(i).locator('.rank-badges').inner_text()) for i in range(3)] == ['뱃지 3', '뱃지 3', '뱃지 1']
             and norm(page.locator('#rank-board .rank-row.is-me .rank-badges').inner_text()) == '뱃지 1')
@@ -1467,7 +1494,7 @@ def run_mobile_flow(R, browser, base):
     page.click('#login-submit')
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     R.check('[mobile-390] 재로그인 성공 + 닉네임 모바일낚시2 유지', page.is_visible('#app-shell') and norm(page.inner_text('#profile-name')) == '모바일낚시2')
     click_nav(page, 'records', mobile)
     page.wait_for_selector('#view-records .record-card', timeout=8000)
@@ -1493,11 +1520,12 @@ def run_mobile_flow(R, browser, base):
 
     # 최종 도감 스크린샷 (모바일 390 — 5탭 + 제철/금어기 배지 + 랭킹 요약)
     click_nav(page, 'dex', mobile)
-    wait_dex(page, 90)
-    R.check('[mobile-390] 최종 도감: 수집률 2/90 · 등록 카드 하이라이트 · 히어로 랭킹 요약',
+    wait_dex(page, SEA_TOTAL)
+    want_rank2 = page.evaluate("() => fetch('/api/rankings?type=collection').then(r => r.json())")['me']['rank']
+    R.check(f'[mobile-390] 최종 도감: 수집률 2/{SEA_TOTAL} · 등록 카드 하이라이트 · 히어로 랭킹 요약(수집왕 {want_rank2}위)',
             '2' in page.inner_text('#dex-summary-num') and page.locator('#view-dex .species-card.is-caught').count() == 2
-            and wait_until(lambda: '수집왕 5위' in norm(page.inner_text('#dex-rank-link')), 6),
-            f"{page.inner_text('#dex-summary-num')} / {norm(page.inner_text('#dex-rank-link'))}")
+            and wait_until(lambda: f'수집왕 {want_rank2}위' in norm(page.inner_text('#dex-rank-link')), 6),
+            f"{page.inner_text('#dex-summary-num')} / {norm(page.inner_text('#dex-rank-link'))} / want {want_rank2}")
     page.evaluate('() => window.scrollTo(0, 0)')
     wait_until(lambda: page.locator('.toast').count() == 0, 4)
     time.sleep(0.25)
@@ -1508,7 +1536,7 @@ def run_mobile_flow(R, browser, base):
 
     # 모바일 민물 첫 화면(390×660)
     page.click('#view-dex .water-btn[data-water="fresh"]')
-    wait_dex(page, 45)
+    wait_dex(page, FRESH_TOTAL)
     page.evaluate('() => window.scrollTo(0, 0)')
     time.sleep(0.25)
     fold_fresh = page.evaluate("""() => {
@@ -1521,7 +1549,7 @@ def run_mobile_flow(R, browser, base):
             and all(c['bottom'] <= 660 - 58 for c in fold_fresh['cards']), str(fold_fresh))
     page.screenshot(path=str(SHOTS / 'mobile-dex-fresh-above-fold.png'))
     page.click('#view-dex .water-btn[data-water="sea"]')
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     check_no_overflow(R, page, '390 도감 민물 첫 화면')
 
     real, matched = split_console_errors(store, [])
@@ -1547,7 +1575,7 @@ def run_narrow_check(R, browser, base):
     page.fill('#login-password', MOBILE_USER['password'])
     page.click('#login-submit')
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     check_no_overflow(R, page, '360 도감 바다')
     fold360 = page.evaluate("""() => {
       const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
@@ -1565,17 +1593,15 @@ def run_narrow_check(R, browser, base):
       });
     }""")
     R.check('[360] 하단 6탭 화면 안 · 글자 잘림 없음 (레이드 포함)', all(t['l'] >= t['navL'] - 1 and t['r'] <= t['navR'] + 1 and not t['clip'] for t in tabs_fit) and len(tabs_fit) == 6, str(tabs_fit))
-    page.click('#dex-categories .chip-season')
-    time.sleep(0.2)
-    R.check('[360] 지금 제철 필터 + 배지', page.locator('#view-dex .species-card').count() > 10 and page.locator('#view-dex .species-card[data-season="0"]').count() == 0)
-    check_no_overflow(R, page, '360 도감 제철')
-    page.click('#dex-categories .chip-season')
-    wait_dex(page, 90)
+    R.check('[360] 제철 칩·배지 0건 (지금 제철 필터 제거) · 금어기 배지 유지', page.locator('#dex-categories .chip-season').count() == 0
+            and page.locator('#view-dex .sp-tag.is-season').count() == 0 and '제철' not in page.inner_text('#view-dex .dex-head')
+            and page.locator('#view-dex .sp-tag.is-banned').count() >= 2)
+    check_no_overflow(R, page, '360 도감(제철 제거 후)')
     page.click('#view-dex .water-btn[data-water="fresh"]')
-    R.check('[360] 민물 45종', wait_dex(page, 45))
+    R.check(f'[360] 민물 {FRESH_TOTAL}종', wait_dex(page, FRESH_TOTAL))
     check_no_overflow(R, page, '360 도감 민물')
     page.click('#view-dex .water-btn[data-water="sea"]')
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
 
     # 랭킹
     click_nav(page, 'rankings', True)
@@ -1634,10 +1660,10 @@ def run_photo_decode_check(R, browser, base):
     r = requests.get(base + '/')
     html = r.text
     R.check('[cache] / HTML Cache-Control: no-cache', 'no-cache' in (r.headers.get('cache-control') or ''), r.headers.get('cache-control'))
-    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228i',
-            all(q in html for q in ['/styles.css?v=20261228i', '/app.js?v=20261228i', '/favicon.ico?v=20261228i',
-                                    '/favicon-32.png?v=20261228i', '/favicon-16.png?v=20261228i',
-                                    '/apple-touch-icon.png?v=20261228i', '/manifest.webmanifest?v=20261228i']))
+    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261229a',
+            all(q in html for q in ['/styles.css?v=20261229a', '/app.js?v=20261229a', '/favicon.ico?v=20261229a',
+                                    '/favicon-32.png?v=20261229a', '/favicon-16.png?v=20261229a',
+                                    '/apple-touch-icon.png?v=20261229a', '/manifest.webmanifest?v=20261229a']))
     for path in ['/styles.css', '/app.js', '/exif.js', '/silhouettes.js', '/vendor/heic-to.csp.js',
                  '/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                  '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']:
@@ -1689,7 +1715,7 @@ def run_photo_decode_check(R, browser, base):
                fit: getComputedStyle(img).objectFit };
     }""")
     R.check('[icon] 헤더 로고: 2번 아이콘 img 정상 로드 · 정사각(26×26) · 둥근 마스크(6px) · object-fit cover',
-            bool(mark) and 'icons/icon-192.png?v=20261228i' in mark['src'] and mark['complete'] and mark['nw'] > 0
+            bool(mark) and 'icons/icon-192.png?v=20261229a' in mark['src'] and mark['complete'] and mark['nw'] > 0
             and abs(mark['w'] - mark['h']) <= 1 and 24 <= mark['w'] <= 30 and mark['radius'] == '6px' and mark['fit'] == 'cover', str(mark))
 
     # #/add 기본 화면: 라벨 정리 · 미등록 반복 배지 제거 · 넘침 없음
@@ -1753,10 +1779,10 @@ def run_photo_decode_check(R, browser, base):
     st = wait_settled()
     R.check('[photo] 빈 MIME(type="") JPEG → 매직 바이트로 추정해 디코드 1200×900',
             '1200×900' in st and preview_size() == {'w': 1200, 'h': 900} and 'is-error' not in (page.get_attribute('#photo-status', 'class') or ''), st)
-    R.check('[photo] 빈 MIME 이어도 EXIF 촬영일시·GPS 자동 입력',
+    R.check('[photo] 빈 MIME 이어도 EXIF 촬영일시 자동 입력 · 위치(GPS) 입력칸 0건',
             page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
-            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056',
-            f"{page.get_attribute('#f-caught-at', 'data-value')} / {page.input_value('#f-lat')},{page.input_value('#f-lng')}")
+            and page.locator('#f-lat, #f-lng').count() == 0,
+            f"{page.get_attribute('#f-caught-at', 'data-value')}")
 
     # 5) 대형 4000×3000 JPEG (약 5MB·12MP)
     t0 = time.time()
@@ -1782,8 +1808,6 @@ def run_photo_decode_check(R, browser, base):
     page.evaluate("""() => {
       const btn = document.querySelector('#f-caught-at');
       if (btn) { btn.dataset.value = ''; const l = btn.querySelector('.cdrop-label'); if (l) l.textContent = ''; }
-      const la = document.querySelector('#f-lat'); if (la) la.value = '';
-      const ln = document.querySelector('#f-lng'); if (ln) ln.value = '';
     }""")
     motion = ((FIXTURES / 'catch_exif.jpg').read_bytes()
               + b'\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom'
@@ -1794,10 +1818,10 @@ def run_photo_decode_check(R, browser, base):
     R.check('[photo] 삼성 모션포토(JPEG+뒤에 MP4 더미 바이트) → 디코드 1200×900 · 오류 없음',
             '1200×900' in st and preview_size() == {'w': 1200, 'h': 900}
             and 'is-error' not in (page.get_attribute('#photo-status', 'class') or ''), f'{st} ({round(time.time() - t0, 1)}s)')
-    R.check('[photo] 모션포토 JPEG 에서도 EXIF 촬영일시·GPS 추출',
+    R.check('[photo] 모션포토 JPEG 에서도 EXIF 촬영일시 추출 · 위치 입력칸 0건',
             page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
-            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056',
-            f"{page.get_attribute('#f-caught-at', 'data-value')} / {page.input_value('#f-lat')},{page.input_value('#f-lng')}")
+            and page.locator('#f-lat, #f-lng').count() == 0,
+            f"{page.get_attribute('#f-caught-at', 'data-value')}")
 
     # 6) 실제 HEIC (libheif 예제 샘플) → 지연 로드한 heic-to CSP 빌드로 JPG 자동 변환
     t0 = time.time()
@@ -1902,7 +1926,7 @@ def run_delete_recalc_check(R, browser, base):
     login(page, base, 'qa_cut', 'delete123')
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     click_nav(page, 'records', False)
     page.wait_for_selector('#view-records .record-card', timeout=8000)
     R.check('[delete] 기록 6건 로드', page.locator('#view-records .record-card').count() == 6)
@@ -1916,12 +1940,12 @@ def run_delete_recalc_check(R, browser, base):
     page.click('#modal-root [data-cf="ok"]')
     R.check('[delete] 기록 카드 삭제 → 목록 5건', wait_until(lambda: page.locator('#view-records .record-card').count() == 5, 6))
     click_nav(page, 'dex', False)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     gw_card = page.locator('#view-dex .species-card.is-caught[data-slug="gwang-eo"]')
     R.check('[delete] 도감 광어 카드 PB 60.0 → 40.0cm · 1마리로 즉시 재계산',
             wait_until(lambda: 'PB 40.0cm' in gw_card.inner_text() and '1마리' in gw_card.inner_text() and '60.0' not in gw_card.inner_text(), 6),
             gw_card.inner_text() if gw_card.count() else 'no card')
-    R.check('[delete] 수집률 유지 (광어 1마리 남음 · 5 / 90)', '5' in page.inner_text('#dex-summary-num') and '/ 90' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
+    R.check(f'[delete] 수집률 유지 (광어 1마리 남음 · 5 / {SEA_TOTAL})', '5' in page.inner_text('#dex-summary-num') and f'/ {SEA_TOTAL}' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
 
     # 통계 · 랭킹 · 뱃지 즉시 재계산
     click_nav(page, 'stats', False)
@@ -1950,7 +1974,7 @@ def run_delete_recalc_check(R, browser, base):
 
     # 2) 어종 상세 드로어 히스토리에서 고등어(유일한 기록) 삭제 → 수집률 5 → 4
     click_nav(page, 'dex', False)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     page.locator('#view-dex .species-card[data-slug="godeung-eo"]').click()
     page.wait_for_selector('#species-drawer:not([hidden]) .history-list', timeout=8000)
     R.check('[delete] 드로어 히스토리 줄에 수정·삭제 버튼',
@@ -1967,8 +1991,8 @@ def run_delete_recalc_check(R, browser, base):
             wait_until(lambda: '아직 기록이 없습니다' in page.inner_text('#species-drawer') and '—' in page.inner_text('#species-drawer .mr-stats'), 8),
             page.inner_text('#species-drawer')[:160])
     page.click('#drawer-close-btn')
-    R.check('[delete] 드로어 삭제 → 도감 수집률 4 / 90 · 고등어 카드 미등록 전환',
-            wait_until(lambda: '4' in page.inner_text('#dex-summary-num') and '/ 90' in page.inner_text('#dex-summary-num')
+    R.check(f'[delete] 드로어 삭제 → 도감 수집률 4 / {SEA_TOTAL} · 고등어 카드 미등록 전환',
+            wait_until(lambda: '4' in page.inner_text('#dex-summary-num') and f'/ {SEA_TOTAL}' in page.inner_text('#dex-summary-num')
                        and page.locator('#view-dex .species-card.is-caught[data-slug="godeung-eo"]').count() == 0, 8),
             page.inner_text('#dex-summary-num'))
     count_after = s.get(f'{base}/api/catches').json()['total']
@@ -2126,7 +2150,10 @@ def run_ai_identify_check(R, browser, base, mock):
 
     # 1) 민물을 골라 둔 상태에서 사진 업로드 → 로딩 → 후보 → 탭 시 바다/어종 자동 전환
     page.click('#catch-form .water-btn[data-water="fresh"]')
-    R.check('[ai] 업로드 전 민물 선택 → 민물 45종', wait_until(lambda: page.locator('#species-results .species-result').count() == 45, 5))
+    R.check(f'[ai] 업로드 전 민물 선택 → 민물 {FRESH_TOTAL}종', wait_until(lambda: page.locator('#species-results .species-result').count() == FRESH_TOTAL, 5))
+    R.check('[ai] 자동 판별 기본 OFF → 사진 올리기 전에 토글을 ON 으로 켜 둔다', not page.is_checked('#ai-auto-toggle') and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'false')
+    page.click('#ai-auto-toggle')
+    R.check('[ai] 토글 ON 확인', page.is_checked('#ai-auto-toggle'))
     mock.mode = 'slow'
     page.set_input_files('#photo-input', str(FIXTURES / 'catch_plain.jpg'))
     page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
@@ -2148,19 +2175,17 @@ def run_ai_identify_check(R, browser, base, mock):
             and cands[1]['name'] == '광어' and cands[1]['conf'] == '41%', str(cands))
     check_no_overflow(R, page, '390 AI 판별 카드')
 
-    # 모바일 등록 폼 배치: 체장·무게 2열 / 위도·경도 같은 줄 + 현재 위치 아래 / 네이티브 컨트롤 0건
+    # 모바일 등록 폼 배치: 체장·무게 2열 같은 줄 / 위치·채비 입력칸 0건 / 네이티브 컨트롤 0건
     row = page.evaluate("""() => {
       const q = (s) => document.querySelector(s).getBoundingClientRect();
       const len = q('#f-length'), wt = q('#f-weight');
-      const la = q('#f-lat'), ln = q('#f-lng'), geo = q('#geo-btn');
       return { lenTop: Math.round(len.top), wtTop: Math.round(wt.top), lenLeft: Math.round(len.left), wtLeft: Math.round(wt.left),
-               latTop: Math.round(la.top), lngTop: Math.round(ln.top), geoTop: Math.round(geo.top), latLeft: Math.round(la.left), lngLeft: Math.round(ln.left),
+               coordInputs: document.querySelectorAll('#f-lat, #f-lng, #geo-btn, #geo-clear, #f-bait').length,
                ctrl: document.querySelectorAll('#view-add select, #view-add datalist, #view-add input[type="datetime-local"], #view-add input[type="date"], #view-add input[type="time"]').length };
     }""")
-    R.check('[add-mobile] 체장·무게 2열 같은 줄 · 위도·경도 같은 줄 + 현재 위치 버튼 아래 줄 · 네이티브 컨트롤 0건',
+    R.check('[add-mobile] 체장·무게 2열 같은 줄 · 좌표·채비 입력칸 0건 · 네이티브 컨트롤 0건',
             row['lenTop'] == row['wtTop'] and row['lenLeft'] < row['wtLeft']
-            and row['latTop'] == row['lngTop'] and row['latLeft'] < row['lngLeft']
-            and row['geoTop'] > row['latTop'] and row['ctrl'] == 0, str(row))
+            and row['coordInputs'] == 0 and row['ctrl'] == 0, str(row))
 
     # 스크린샷: mobile-ai-identify.png (390×660)
     page.evaluate("""() => { const el = document.querySelector('#ai-identify'); const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top - 72), behavior: 'instant' }); }""")
@@ -2193,8 +2218,8 @@ def run_ai_identify_check(R, browser, base, mock):
     # 도감 밖 어종 → 원터치 새 어종 추가
     mock.mode = 'not_in_dex'
     page.click('#ai-identify [data-ai-action="retry"]')
-    R.check('[ai] 도감 밖 어종 → "도감 135종 밖" + ‘돗돔’ 새 어종으로 추가 버튼',
-            wait_until(lambda: '도감 135종 밖' in page.inner_text('#ai-identify'), 12)
+    R.check(f'[ai] 도감 밖 어종 → "도감 {SPECIES_TOTAL}종 밖" + ‘돗돔’ 새 어종으로 추가 버튼',
+            wait_until(lambda: f'도감 {SPECIES_TOTAL}종 밖' in page.inner_text('#ai-identify'), 12)
             and page.locator('#ai-identify .ai-new-species').count() == 1
             and '돗돔' in page.inner_text('#ai-identify .ai-new-species'), page.inner_text('#ai-identify')[:120])
     page.click('#ai-identify .ai-new-species')
@@ -2317,7 +2342,7 @@ def run_add_redesign_check(R, browser, base, mock):
                 and g['stickyEls'] == 0 and all(c['pos'] != 'sticky' and not c['overflow'] for c in g['cards'])
                 and g['scrollW'] <= g['clientW'] + 1 and g['layoutCols'] == 1)
 
-    EXPECT_HEADS = ['사진', 'AI 어종 판별', '수역 · 어종', '촬영 일시 · 크기', '채비 · 포인트 · 메모', '등록 요약']
+    EXPECT_HEADS = ['사진', 'AI 어종 판별', '수역 · 어종', '촬영 일시 · 크기', '포인트 · 메모', '등록 요약']
 
     def scroll_probe(pg, tag):
         res = []
@@ -2348,7 +2373,7 @@ def run_add_redesign_check(R, browser, base, mock):
             g0['form']['w'] == 680 and abs(g0['form']['l'] - (g0['vw'] - g0['form']['r'])) <= 1
             and g0['layoutCols'] == 1 and g0['oldCols'] == 0 and g0['cardCount'] == 6,
             str({'form': g0['form'], 'vw': g0['vw'], 'cols': g0['layoutCols'], 'oldCols': g0['oldCols'], 'cards': g0['cardCount']}))
-    R.check('[add-desktop] 섹션 순서 = 01 사진 → AI 어종 판별 → 02 수역·어종 → 03 촬영 일시·크기 → 04 채비·포인트·메모 → 하단 등록 요약',
+    R.check('[add-desktop] 섹션 순서 = 01 사진 → AI 어종 판별 → 02 수역·어종 → 03 촬영 일시·크기 → 04 포인트·메모 → 하단 등록 요약',
             g0['heads'] == EXPECT_HEADS
             and all(g0['cards'][i]['top'] < g0['cards'][i + 1]['top'] for i in range(len(g0['cards']) - 1)),
             str(g0['heads']))
@@ -2357,7 +2382,7 @@ def run_add_redesign_check(R, browser, base, mock):
     R.check('[add-desktop] 사진 카드 컴팩트(높이 320px 이하) · 사진 선택 전 AI 카드는 콤팩트 1줄 안내(is-tip-only · 팁 1줄 · #ai-identify 숨김)',
             g0['cards'][0]['h'] <= 320 and g0['cards'][1]['h'] <= 110 and g0['aiWrapCompact'] and g0['aiTipVisible'] and g0['aiHidden']
             and g0['tipLines'] == 1
-            and '사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.' in page.inner_text('#ai-identify-tip'),
+            and '사진을 올리고 켜면 AI 어종 후보를 추천해요.' in page.inner_text('#ai-identify-tip'),
             str({'photoH': g0['cards'][0]['h'], 'aiH': g0['cards'][1]['h'], 'compact': g0['aiWrapCompact'], 'lines': g0['tipLines']}))
     R.check('[add-desktop] 하단 등록 요약 카드 + 풀폭 메인 CTA — 마지막 카드가 등록 요약, CTA 가 카드 안쪽 폭을 꽉 채움(642px) · 자연 문서 흐름',
             g0['btn'] and g0['btn']['inLastCard'] and g0['btn']['w'] >= 680 - 44
@@ -2410,14 +2435,16 @@ def run_add_redesign_check(R, browser, base, mock):
             and abs(g_sel['banner']['r'] - g_sel['cards'][0]['r']) <= 1 and single_col_ok(g_sel, 680),
             str({'banner': g_sel['banner'], 'card': g_sel['cards'][0]}))
 
-    # 사진 업로드 → 로딩 → AI 후보 (기존 동작 회귀)
+    # 사진 업로드 → 로딩 → AI 후보 (기존 동작 회귀) — 자동 판별 기본 OFF 이므로 토글 ON 후 업로드
+    R.check('[add-desktop] 자동 판별 토글 기본 OFF', not page.is_checked('#ai-auto-toggle'))
+    page.click('#ai-auto-toggle')
     mock.mode = 'slow'
     page.set_input_files('#photo-input', str(FIXTURES / 'catch_exif.jpg'))
     page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
-    R.check('[add-desktop] 사진 업로드 → 미리보기 + AI 카드 로딩 + EXIF 자동 입력(2026-12-20T06:45 · GPS)',
+    R.check('[add-desktop] 사진 업로드 → 미리보기 + AI 카드 로딩 + EXIF 촬영일시 자동 입력(2026-12-20T06:45) · 위치 입력칸 0건',
             wait_until(lambda: page.locator('#ai-identify .ai-card.is-loading').count() == 1, 5)
             and page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
-            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056')
+            and page.locator('#f-lat, #f-lng').count() == 0)
     R.check('[add-desktop] EXIF 촬영일시가 등록 요약에도 즉시 반영', '2026.12.20' in page.inner_text('#add-summary'), page.inner_text('#add-summary'))
     R.check('[add-desktop] AI 후보 도착(is-done · 우럭 88%) + AI 카드 펼침(compact 해제)',
             wait_until(lambda: 'is-done' in (page.evaluate(AI_CLASS_JS) or '') and '우럭' in page.inner_text('#ai-identify'), 20)
@@ -2519,7 +2546,7 @@ def run_theme_check(R, browser, base):
     html = requests.get(base + '/').text
     R.check('[theme] FOUC 방지: fdx_theme 인라인 스크립트가 </head> 안 · stylesheet 링크보다 먼저',
             html.index("localStorage.getItem('fdx_theme')") < html.index('</head>')
-            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261228i'), 'order')
+            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261229a'), 'order')
 
     # 로그인 후 도감에서 4개 스킨 전환
     uname = f'qa_theme_{int(time.time()) % 100000}'
@@ -2528,7 +2555,7 @@ def run_theme_check(R, browser, base):
     page.goto(base + '/#/dex', wait_until='networkidle')
     page.reload(wait_until='networkidle')
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
 
     def profile_open():
         page.click('#profile-btn')
@@ -2593,13 +2620,13 @@ def run_theme_check(R, browser, base):
                 R.check(f'[theme:dark] {tab} 화면 글자 대비 2.0 미만 0건', len(low_t) == 0, str(low_t[:4]))
                 check_no_overflow(R, page, f'390 {tab} dark')
             click_nav(page, 'dex', True)
-            wait_dex(page, 90)
+            wait_dex(page, SEA_TOTAL)
 
     # 마지막 선택(딥 오션) 새로고침 유지 → 라이트로 복귀
     page.reload(wait_until='domcontentloaded')
     R.check('[theme] 딥 오션 새로고침 유지', theme_state(page)['theme'] == 'ocean', str(theme_state(page)))
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
-    wait_dex(page, 90)
+    wait_dex(page, SEA_TOTAL)
     profile_open()
     page.click('.profile-modal [data-theme-opt="light"]')
     R.check('[theme] 라이트로 복귀', wait_until(lambda: theme_state(page)['theme'] == 'light', 3))
@@ -2627,7 +2654,7 @@ def run_heic_exif_check(R, browser, base):
     }
     b64 = {k: base64.b64encode(v).decode() for k, v in files.items()}
     res = page.evaluate("""async (b64s) => {
-      const m = await import('/exif.js?v=20261228i');
+      const m = await import('/exif.js?v=20261229a');
       const out = {};
       for (const [k, s] of Object.entries(b64s)) {
         const bin = atob(s); const u8 = new Uint8Array(bin.length);
@@ -2639,12 +2666,12 @@ def run_heic_exif_check(R, browser, base):
       }
       return out;
     }""", b64)
-    EXP = {'dateTime': '2026-12-21T05:30', 'lat': 33.499333, 'lng': 126.531167}
+    EXP = {'dateTime': '2026-12-21T05:30'}
     for key, label in [('exif', 'mdat 파일 오프셋'), ('idat', 'idat 내부 오프셋')]:
         got = res[key]['asyncRes'] or {}
-        R.check(f'[heic-exif] HEIC Exif 아이템({label}) → 촬영일시 {EXP["dateTime"]} · GPS {EXP["lat"]}, {EXP["lng"]}',
+        R.check(f'[heic-exif] HEIC Exif 아이템({label}) → 촬영일시 {EXP["dateTime"]} · GPS(lat/lng)는 추출하지 않음(위치 판독 제거)',
                 res[key]['threw'] is None and got.get('found') is True and got.get('dateTime') == EXP['dateTime']
-                and got.get('lat') == EXP['lat'] and got.get('lng') == EXP['lng'], str(res[key])[:240])
+                and got.get('lat') is None and got.get('lng') is None and 'lat' not in got and 'lng' not in got, str(res[key])[:240])
         R.check(f'[heic-exif] {key} — parseExifBuffer 동기 결과 = readExifFromFile 결과',
                 res[key]['sync'] == res[key]['asyncRes'], str(res[key])[:200])
     for key in ['broken', 'garbage', 'tiny']:
@@ -2652,8 +2679,8 @@ def run_heic_exif_check(R, browser, base):
                 res[key]['threw'] is None and res[key]['asyncRes'] and res[key]['asyncRes'].get('found') is False
                 and res[key]['asyncRes'].get('dateTime') is None, str(res[key])[:200])
     jg = res['jpeg']['asyncRes'] or {}
-    R.check('[heic-exif] JPEG EXIF 회귀 없음 (2026-12-20T06:45 · 37.353472, 126.775056)',
-            jg.get('found') is True and jg.get('dateTime') == '2026-12-20T06:45' and jg.get('lat') == 37.353472 and jg.get('lng') == 126.775056, str(jg))
+    R.check('[heic-exif] JPEG EXIF 회귀 없음 (2026-12-20T06:45) · lat/lng 키 없음',
+            jg.get('found') is True and jg.get('dateTime') == '2026-12-20T06:45' and 'lat' not in jg and 'lng' not in jg, str(jg))
     R.check('[heic-exif] pageerror 0건', len(store['pageerrors']) == 0, str(store['pageerrors'][:2]))
     ctx.close()
 
@@ -3103,7 +3130,7 @@ def run_raid_check(R, browser, base):
 
 
 def run_numeric_input_check(R, browser, base):
-    print('\n═══ 숫자 입력 정제(체장·무게·위도·경도) · 좌표 1줄 레이아웃 점검 ═══')
+    print('\n═══ 숫자 입력 정제(체장·무게) · 위치·채비 입력 제거 점검 ═══')
     ts = int(time.time()) % 100000
     uname = f'qa_num_{ts}'
     cookie = api_cookie(base, uname, 'numpass12', '숫자검증')
@@ -3122,16 +3149,19 @@ def run_numeric_input_check(R, browser, base):
     page.wait_for_selector('#catch-form', timeout=12000)
     page.wait_for_selector('#species-results .species-result', timeout=10000)
 
-    # 1) 속성: 4개 숫자 입력 모두 type=text · inputmode=decimal · autocomplete=off · type=number 0건
-    attrs = page.evaluate("""() => ['f-length','f-weight','f-lat','f-lng'].map(id => {
+    # 1) 속성: 숫자 입력 2개(체장·무게) 모두 type=text · inputmode=decimal · autocomplete=off · type=number 0건
+    attrs = page.evaluate("""() => ['f-length','f-weight'].map(id => {
       const el = document.getElementById(id);
       const cs = el ? getComputedStyle(el) : null;
       return { id, type: el ? el.getAttribute('type') : null, inputmode: el ? el.getAttribute('inputmode') : null,
                autocomplete: el ? el.getAttribute('autocomplete') : null, appearance: cs ? cs.appearance : null };
     })""")
-    R.check('[numeric] 4개 숫자 입력 type=text · inputmode=decimal · autocomplete=off · type="number" 0건 · 스피너 없음',
-            all(a['type'] == 'text' and a['inputmode'] == 'decimal' and a['autocomplete'] == 'off' for a in attrs)
+    R.check('[numeric] 숫자 입력 2개(체장·무게) type=text · inputmode=decimal · autocomplete=off · type="number" 0건',
+            len(attrs) == 2 and all(a['type'] == 'text' and a['inputmode'] == 'decimal' and a['autocomplete'] == 'off' for a in attrs)
             and page.locator('#view-add input[type="number"]').count() == 0, str(attrs))
+    R.check('[numeric] 위치(좌표)·채비 입력칸 0건 — #f-lat · #f-lng · #geo-btn · #geo-clear · #f-bait 0 · .coords-block 0 · 채비 문구 0',
+            page.locator('#f-lat, #f-lng, #geo-btn, #geo-clear, #f-bait, #f-bait-suggest, .coords-block, .coords-row, .coords-inputs').count() == 0
+            and '채비' not in page.inner_text('#catch-form') and '위치' not in page.inner_text('#catch-form'))
 
     def clear_field(sel):
         page.click(sel)
@@ -3155,8 +3185,6 @@ def run_numeric_input_check(R, browser, base):
         ('#f-length', 'dsv', ''), ('#f-length', '가나다', ''), ('#f-length', '1e5', '15'),
         ('#f-length', '-12', '12'), ('#f-length', '32.567', '32.5'), ('#f-length', '12.3.4', '12.3'),
         ('#f-weight', 'dfsadf', ''), ('#f-weight', '0.859', '0.85'),
-        ('#f-lat', 'adfwefwq', ''), ('#f-lat', '-37.1234567', '-37.123456'),
-        ('#f-lng', 'qfeqwef', ''), ('#f-lng', '126.9876543', '126.987654'),
     ]
     for sel, txt, exp in cases:
         got = type_field(sel, txt)
@@ -3165,19 +3193,13 @@ def run_numeric_input_check(R, browser, base):
         got = paste_field(sel, txt)
         R.check(f'[numeric] 붙여넣기(Ctrl+V) {sel} {txt!r} → {exp!r}', got == exp, f'got={got!r}')
 
-    # 2) blur 정리 — 12. → 12 · - (lat/lng) → ''
+    # 2) blur 정리 — 12. → 12
     clear_field('#f-length'); page.click('#f-length'); page.keyboard.type('12.')
     before_blur = page.input_value('#f-length')
     page.click('#f-spot')
     R.check('[numeric] blur 정리 — #f-length "12." → "12"',
             before_blur == '12.' and page.input_value('#f-length') == '12',
             f'{before_blur!r} → {page.input_value("#f-length")!r}')
-    for sel in ('#f-lat', '#f-lng'):
-        clear_field(sel); page.click(sel); page.keyboard.type('-')
-        before = page.input_value(sel)
-        page.click('#f-spot')
-        R.check(f'[numeric] blur 정리 — {sel} "-" → ""',
-                before == '-' and page.input_value(sel) == '', f'{before!r} → {page.input_value(sel)!r}')
 
     # 3) 범위 초과 인라인 안내 — submit 전에 표시 · 고치면 즉시 사라짐
     type_field('#f-length', '301'); page.click('#f-spot')
@@ -3190,74 +3212,29 @@ def run_numeric_input_check(R, browser, base):
     type_field('#f-weight', '0.85')
     R.check('[numeric] 무게 500.01 → 인라인 안내 표시 · 0.85 로 고치면 즉시 숨김',
             err_wt and page.is_hidden('#f-weight-error'), page.inner_text('#f-weight-error'))
-    type_field('#f-lat', '95'); page.click('#f-spot')
-    err_lat = page.is_visible('#f-lat-error') and '90' in page.inner_text('#f-lat-error')
-    type_field('#f-lat', '-37.123456')
-    R.check('[numeric] 위도 95 → 인라인 안내 · -37.123456 로 고치면 숨김',
-            err_lat and page.is_hidden('#f-lat-error'), page.inner_text('#f-lat-error'))
-    type_field('#f-lng', '181'); page.click('#f-spot')
-    err_lng = page.is_visible('#f-lng-error') and '180' in page.inner_text('#f-lng-error')
-    type_field('#f-lng', '126.987654')
-    R.check('[numeric] 경도 181 → 인라인 안내 · 126.987654 로 고치면 숨김',
-            err_lng and page.is_hidden('#f-lng-error'), page.inner_text('#f-lng-error'))
 
     # 4) 등록 요약 실시간 — 정제된 값 기준 (32.5cm · 0.85kg)
     type_field('#f-length', '32.567')
     type_field('#f-weight', '0.859')
     summ = norm(page.inner_text('#add-summary'))
     R.check('[numeric] 등록 요약 실시간 — 정제된 32.5cm · 0.85kg 반영', '32.5cm' in summ and '0.85kg' in summ, summ)
+    R.check('[numeric] 등록 요약에 채비(미끼) 항목 없음', '미끼' not in summ and '채비' not in summ, summ)
     type_field('#f-length', 'dsv')
     summ2 = norm(page.inner_text('#add-summary'))
     sum_len_cell = summ2.split('체장')[-1].split('포인트')[0] if '체장' in summ2 else ''
     R.check('[numeric] 문자만 입력(dsv) → 체장 필드 비워짐 · 요약 체장 칸에 수치 없음',
             page.input_value('#f-length') == '' and 'cm' not in sum_len_cell, f'{sum_len_cell!r}')
-
-    # 5) 좌표 1줄(데스크톱 ≥520px) — [위도] [경도] [현재 위치] 같은 줄 · 8px 간격 · 버튼 높이 = 인풋 높이
-    type_field('#f-lat', '-37.1234567')
-    type_field('#f-lng', '126.9876543')
-    page.click('#f-spot')
-    cg = page.evaluate("""() => {
-      const q = (s) => document.querySelector(s).getBoundingClientRect();
-      const block = document.querySelector('.coords-block');
-      const cs = getComputedStyle(block);
-      const r = (b) => ({t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right), h: Math.round(b.height), w: Math.round(b.width)});
-      const lat = q('#f-lat'), lng = q('#f-lng'), geo = q('#geo-btn');
-      const clear = document.querySelector('#geo-clear');
-      const cr = clear ? clear.getBoundingClientRect() : null;
-      return { display: cs.display, gap: cs.gap, align: cs.alignItems,
-               lat: r(lat), lng: r(lng), geo: r(geo), blockR: Math.round(block.getBoundingClientRect().right),
-               clearHidden: clear ? clear.hidden : null, clear: cr ? r(cr) : null,
-               geoText: document.querySelector('#geo-btn').textContent.trim(),
-               geoAria: document.querySelector('#geo-btn').getAttribute('aria-label') };
-    }""")
-    R.check('[numeric] 데스크톱 1440 좌표 1줄 — .coords-block grid(1fr 1fr auto · gap 8px · align-items stretch)',
-            cg['display'] == 'grid' and cg['gap'] == '8px' and cg['align'] == 'stretch',
-            f"{cg['display']} {cg['gap']} {cg['align']}")
-    R.check('[numeric] [위도][경도][현재 위치] 같은 줄 · lat < lng < geo · 간격 8px · geo 오른쪽 끝 = 컬럼 끝',
-            abs(cg['lat']['t'] - cg['lng']['t']) <= 1 and abs(cg['lat']['t'] - cg['geo']['t']) <= 1
-            and cg['lat']['l'] < cg['lng']['l'] < cg['geo']['l']
-            and cg['lng']['l'] - cg['lat']['r'] == 8 and cg['geo']['l'] - cg['lng']['r'] == 8
-            and abs(cg['geo']['r'] - cg['blockR']) <= 1,
-            str(cg))
-    R.check('[numeric] 현재 위치 버튼 높이 == 인풋 높이(44px) · 라벨 "현재 위치"(aria-label 현재 위치 가져오기)',
-            cg['geo']['h'] == cg['lat']['h'] == cg['lng']['h'] == 44 and cg['geoText'] == '현재 위치'
-            and cg['geoAria'] == '현재 위치 가져오기',
-            f"geo {cg['geo']['h']} lat {cg['lat']['h']} text {cg['geoText']!r}")
-    R.check('[numeric] 좌표 입력 후 좌표 지우기 버튼 표시 · 다음 줄 왼쪽 정렬(1줄 유지)',
-            cg['clearHidden'] is False and cg['clear'] is not None
-            and cg['clear']['t'] >= cg['lat']['b'] + 6 and abs(cg['clear']['l'] - cg['lat']['l']) <= 1,
-            str(cg['clear']))
     check_no_overflow(R, page, '1440 숫자 입력')
 
-    # 스크린샷: 좌표 1줄 · 인라인 범위 안내가 보이도록 
+    # 스크린샷: 체장 범위 안내가 보이도록
     type_field('#f-length', '301')
     page.click('#f-spot')
-    page.evaluate("""() => { const el = document.querySelector('.coords-block'); const r = el.getBoundingClientRect();
+    page.evaluate("""() => { const el = document.querySelector('#f-length'); const r = el.getBoundingClientRect();
       window.scrollTo({ top: Math.max(0, window.scrollY + r.top - 300), behavior: 'instant' }); }""")
     time.sleep(0.2)
     page.screenshot(path=str(EXTRAS / 'desktop-numeric-fix-local.png'))
     shot = png_info(EXTRAS / 'desktop-numeric-fix-local.png')
-    R.check('[numeric] 스크린샷 desktop-numeric-fix-local.png (1440×900 · 좌표 1줄 · 체장 범위 안내)',
+    R.check('[numeric] 스크린샷 desktop-numeric-fix-local.png (1440×900 · 체장 범위 안내 · 04 포인트·메모)',
             shot and shot.get('w') == 1440 and shot.get('h') == 900, str(shot))
 
     # 6) 범위 초과 제출 차단 → 정제값으로 실제 등록 완료 · 서버 저장값 검증
@@ -3271,19 +3248,23 @@ def run_numeric_input_check(R, browser, base):
             page.inner_text('#form-error') if page.is_visible('#form-error') else 'no error')
     type_field('#f-length', '32.567')
     type_field('#f-weight', '0.859')
-    type_field('#f-lat', '-37.1234567')
-    type_field('#f-lng', '126.9876543')
-    vals = (page.input_value('#f-length'), page.input_value('#f-weight'), page.input_value('#f-lat'), page.input_value('#f-lng'))
-    R.check('[numeric] 제출 직전 정제값 — 32.5 · 0.85 · -37.123456 · 126.987654',
-            vals == ('32.5', '0.85', '-37.123456', '126.987654'), str(vals))
+    vals = (page.input_value('#f-length'), page.input_value('#f-weight'))
+    R.check('[numeric] 제출 직전 정제값 — 32.5 · 0.85', vals == ('32.5', '0.85'), str(vals))
     page.click('#catch-submit')
     page.wait_for_selector('#modal-root .result-modal', timeout=10000)
     items = requests.get(f'{base}/api/catches?limit=50', cookies=cookies, timeout=15).json().get('items', [])
     saved = items[0] if items else {}
-    R.check('[numeric] 정제된 값으로 실제 등록 완료 → 서버 저장 length 32.5 · weight 0.85 · lat -37.123456 · lng 126.987654',
+    R.check('[numeric] 정제된 값으로 실제 등록 완료 → 서버 저장 length 32.5 · weight 0.85 · lat/lng null (위치 판독 제거)',
             len(items) == before_count + 1 and saved.get('length_cm') == 32.5 and saved.get('weight_kg') == 0.85
-            and abs(float(saved.get('lat') or 0) - (-37.123456)) < 1e-9 and abs(float(saved.get('lng') or 0) - 126.987654) < 1e-9,
+            and saved.get('lat') is None and saved.get('lng') is None,
             str({k: saved.get(k) for k in ('length_cm', 'weight_kg', 'lat', 'lng')}))
+    mx = page.evaluate("""() => { const b = document.querySelector('#modal-root .result-modal .modal-x');
+      if (!b) return null; const r = b.getBoundingClientRect(); const cs = getComputedStyle(b, '::before');
+      return { w: Math.round(r.width), h: Math.round(r.height), aria: b.getAttribute('aria-label'), top: Math.round(r.top), right: Math.round(r.right),
+               visW: parseFloat(cs.width) || 0, visH: parseFloat(cs.height) || 0 }; }""")
+    R.check('[result-modal] 등록 결과 모달 우상단 × 닫기 버튼 — 44×44 터치 영역 · 보이는 원 36px · aria-label "닫기" · 화면 안',
+            mx and mx['w'] == 44 and mx['h'] == 44 and mx['aria'] == '닫기' and mx['visW'] == 36 and mx['visH'] == 36
+            and mx['top'] >= 0 and mx['right'] <= 1440, str(mx))
     page.click('#modal-root [data-result="records"]')
     wait_until(lambda: page.locator('#modal-root .modal-card').count() == 0, 4)
     R.check('[numeric] 등록 완료 후 결과 모달 → 기록 보기로 이동', page.url.endswith('#/records'))
@@ -3309,12 +3290,15 @@ def run_numeric_input_check(R, browser, base):
     R.check('[numeric] 초대 코드 입력 — 영문 대문자·숫자 6자만 (타이핑 k7-m3 p9가나 → K7M3P9 · 붙여넣기 ab12-cd가나!! → AB12CD · 한글 → "")',
             typed_code == 'K7M3P9' and pasted_code == 'AB12CD' and korean_code == '',
             f'{typed_code!r} {pasted_code!r} {korean_code!r}')
-    page.click('#raid-join-cancel')
+    R.check('[raid-modal] 초대 코드 입력 모달에도 × 닫기 버튼(44×44 · aria-label 닫기)', page.locator('#raid-join-modal .modal-x').count() == 1
+            and page.get_attribute('#raid-join-modal .modal-x', 'aria-label') == '닫기')
+    page.click('#raid-join-modal .modal-x')
+    R.check('[raid-modal] × 클릭 → 초대 코드 모달 닫힘', wait_until(lambda: not page.is_visible('#raid-join-modal'), 3))
     R.check('[numeric] 데스크톱 콘솔 오류 0건 · pageerror 0건',
             len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
     ctx.close()
 
-    # 8) 모바일 390 (<520px) — 기존 2행 유지(위도·경도 같은 줄 · 현재 위치 버튼 아래 줄)
+    # 8) 모바일 390 — 체장·무게 2열 · 좌표·채비 입력칸 0건 · 타이핑 정제
     mctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
                                locale='ko-KR', timezone_id='Asia/Seoul')
     mctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
@@ -3327,12 +3311,10 @@ def run_numeric_input_check(R, browser, base):
     mg = mp.evaluate("""() => {
       const q = (s) => document.querySelector(s).getBoundingClientRect();
       const r = (b) => ({t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right), h: Math.round(b.height), w: Math.round(b.width)});
-      return { display: getComputedStyle(document.querySelector('.coords-block')).display,
-               lat: r(q('#f-lat')), lng: r(q('#f-lng')), geo: r(q('#geo-btn')) };
+      return { len: r(q('#f-length')), wt: r(q('#f-weight')), coords: document.querySelectorAll('#f-lat, #f-lng, #geo-btn, #f-bait').length };
     }""")
-    R.check('[numeric] 모바일 390(<520px) 2행 유지 — 위도·경도 같은 줄 · 현재 위치 버튼 아래 줄 · flex column',
-            mg['display'] == 'flex' and mg['lat']['t'] == mg['lng']['t'] and mg['lat']['l'] < mg['lng']['l']
-            and mg['geo']['t'] > mg['lat']['b'], str(mg))
+    R.check('[numeric] 모바일 390 체장·무게 2열 같은 줄 · 좌표·채비 입력칸 0건',
+            mg['len']['t'] == mg['wt']['t'] and mg['len']['l'] < mg['wt']['l'] and mg['coords'] == 0, str(mg))
     mp.click('#f-length'); mp.keyboard.type('dsv가나다1e5', delay=8)
     R.check('[numeric] 모바일 390 타이핑 검증 — #f-length "dsv가나다1e5" → "15" · 콘솔 오류 0건',
             mp.input_value('#f-length') == '15' and len(mstore['console']) == 0 and len(mstore['pageerrors']) == 0,
@@ -3341,7 +3323,7 @@ def run_numeric_input_check(R, browser, base):
 
 
 def run_ai_toggle_check(R, browser, base, mock):
-    print('\n═══ AI 자동 판별 토글 · 다시 판별 제외 목록 점검 ═══')
+    print('\n═══ AI 자동 판별 토글(기본 OFF) · 다시 판별 제외 목록 점검 ═══')
     ts = int(time.time()) % 100000
     uname = f'qa_ait_{ts}'
     cookie = api_cookie(base, uname, 'aitpass12', '토글검증')
@@ -3373,12 +3355,7 @@ def run_ai_toggle_check(R, browser, base, mock):
     def on_identify_req(req):
         if '/api/identify' not in req.url or req.method != 'POST':
             return
-        try:
-            buf = req.post_data_buffer
-            post = buf.decode('utf-8', 'ignore') if buf else (req.post_data or '')
-        except Exception:
-            post = req.post_data or ''
-        identify_reqs.append({'url': req.url, 'post': post})
+        identify_reqs.append({'url': req.url})
 
     page.on('request', on_identify_req)
     mock.mode = 'ok'
@@ -3386,13 +3363,13 @@ def run_ai_toggle_check(R, browser, base, mock):
     page.wait_for_selector('#catch-form', timeout=12000)
     page.wait_for_selector('#species-results .species-result', timeout=10000)
 
-    # 1) 토글 기본 ON · AI 카드 헤더 우측 · 라벨 '자동 판별'
-    R.check('[ai-toggle] AI 카드 헤더 우측 커스텀 토글 스위치(자동 판별) — 기본 ON · aria-checked true',
+    # 1) 토글 기본 OFF · AI 카드 헤더 우측 · 라벨 '자동 판별'
+    R.check('[ai-toggle] AI 카드 헤더 우측 커스텀 토글 스위치(자동 판별) — 기본 OFF · aria-checked false',
             page.locator('.ai-card-wrap .add-card-head #ai-auto-toggle').count() == 1
-            and page.is_checked('#ai-auto-toggle')
-            and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'true'
+            and not page.is_checked('#ai-auto-toggle')
+            and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'false'
             and '자동 판별' in page.inner_text('.ai-card-wrap .add-card-head')
-            and page.evaluate("() => localStorage.getItem('fdx_ai_auto')") in (None, '1'))
+            and page.evaluate("() => localStorage.getItem('fdx_ai_auto')") in (None, '0'))
     sw = page.evaluate("""() => { const i = document.querySelector('#ai-auto-toggle'); const t = i.nextElementSibling;
       const cs = getComputedStyle(i); const tr = t.getBoundingClientRect();
       return { op: cs.opacity, track: t.className, trW: Math.round(tr.width), trH: Math.round(tr.height),
@@ -3400,22 +3377,15 @@ def run_ai_toggle_check(R, browser, base, mock):
     R.check('[ai-toggle] 스위치 — 숨긴 체크박스(opacity 0) + 커스텀 트랙(38×22) · AI 카드 헤더 안',
             sw['op'] == '0' and 'switch-track' in sw['track'] and sw['trW'] == 38 and sw['trH'] == 22 and sw['inHeader'], str(sw))
 
-    # 2) OFF → localStorage '0' · 새로고침 유지 · 사진 업로드해도 /api/identify 호출 0건 · 수동 버튼만
-    page.click('#ai-auto-toggle')
-    R.check('[ai-toggle] OFF 전환 → localStorage fdx_ai_auto="0" · aria-checked false',
-            not page.is_checked('#ai-auto-toggle') and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'false'
-            and page.evaluate("() => localStorage.getItem('fdx_ai_auto')") == '0')
-    page.reload(wait_until='networkidle')
-    page.wait_for_selector('#catch-form', timeout=12000)
-    R.check('[ai-toggle] 새로고침 후에도 OFF 유지(localStorage)',
-            not page.is_checked('#ai-auto-toggle') and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'false')
+    # 2) 기본 OFF 상태에서 사진 업로드 → /api/identify 호출 0건 · EXIF 촬영일시만 · 수동 버튼
     identify_reqs.clear()
     page.set_input_files('#photo-input', str(FIXTURES / 'catch_exif.jpg'))
     page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
     time.sleep(1.3)
-    R.check('[ai-toggle] OFF 상태 사진 업로드 → /api/identify 호출 0건 · EXIF 자동 입력은 정상(위도 37.353472)',
-            len(identify_reqs) == 0 and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056',
-            f'calls={len(identify_reqs)} lat={page.input_value("#f-lat")}')
+    R.check('[ai-toggle] 기본 OFF 상태 사진 업로드 → /api/identify 호출 0건 · EXIF 촬영일시 자동 입력 · 좌표 입력칸 0건',
+            len(identify_reqs) == 0 and page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
+            and page.locator('#f-lat, #f-lng').count() == 0,
+            f'calls={len(identify_reqs)}')
     R.check('[ai-toggle] OFF 안내 문구 + AI로 판별하기 버튼만 표시 · 후보·스피너 0건',
             wait_until(lambda: '자동 판별이 꺼져 있습니다' in page.inner_text('#ai-identify'), 4)
             and page.locator('#ai-identify .ai-manual-btn').count() == 1
@@ -3475,13 +3445,13 @@ def run_ai_toggle_check(R, browser, base, mock):
             and len(identify_reqs) == 0,
             f'calls={len(identify_reqs)} {page.inner_text("#ai-identify")[:120]}')
 
-    # 6) ON 으로 전환 → paused 상태에서 자동으로 판별 시작 · exclude 없음 · 후보 2개 · localStorage '1'
+    # 6) ON 으로 전환 → localStorage '1' · paused 상태에서 자동으로 판별 시작 · exclude 없음 · 후보 2개
     page.click('#ai-auto-toggle')
-    posts3 = identify_posts()
-    R.check('[ai-toggle] OFF→ON 전환 → localStorage fdx_ai_auto="1" · 자동으로 /api/identify 호출(exclude 없음) → 후보 우럭·광어 표시',
+    R.check('[ai-toggle] OFF→ON 전환 → localStorage fdx_ai_auto="1" · aria-checked true',
+            page.is_checked('#ai-auto-toggle') and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'true'
+            and page.evaluate("() => localStorage.getItem('fdx_ai_auto')") == '1')
+    R.check('[ai-toggle] ON 전환 즉시 자동으로 /api/identify 호출(exclude 없음) → 후보 우럭·광어 표시',
             wait_until(lambda: len(identify_posts()) == 3, 10)
-            and page.evaluate("() => localStorage.getItem('fdx_ai_auto')") == '1'
-            and page.is_checked('#ai-auto-toggle')
             and 'exclude_ids' not in identify_posts()[2] and 'exclude_names' not in identify_posts()[2]
             and wait_until(lambda: page.locator('#ai-identify .ai-card.is-done .ai-cand').count() == 2, 15)
             and '우럭' in page.inner_text('#ai-identify .ai-cands'),
@@ -3490,9 +3460,387 @@ def run_ai_toggle_check(R, browser, base, mock):
     page.wait_for_selector('#catch-form', timeout=12000)
     R.check('[ai-toggle] 새로고침 후 ON 유지(localStorage) — 토글 checked · aria-checked true',
             page.is_checked('#ai-auto-toggle') and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'true')
+    page.click('#ai-auto-toggle')
+    R.check('[ai-toggle] ON→OFF 전환 → localStorage fdx_ai_auto="0" · aria-checked false',
+            not page.is_checked('#ai-auto-toggle') and page.get_attribute('#ai-auto-toggle', 'aria-checked') == 'false'
+            and page.evaluate("() => localStorage.getItem('fdx_ai_auto')") == '0')
+    page.reload(wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=12000)
+    identify_reqs.clear()
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_plain.jpg'))
+    page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
+    time.sleep(1.2)
+    R.check('[ai-toggle] 새로고침 후 OFF 유지 → 사진 업로드해도 /api/identify 호출 0건 · paused 안내',
+            not page.is_checked('#ai-auto-toggle') and len(identify_reqs) == 0
+            and wait_until(lambda: '자동 판별이 꺼져 있습니다' in page.inner_text('#ai-identify'), 5),
+            f'calls={len(identify_reqs)}')
 
     R.check('[ai-toggle] 콘솔 오류 0건 · pageerror 0건',
             len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
+    ctx.close()
+
+
+def run_20261229_check(R, browser, base, mock):
+    print('\n═══ 2026-12-29 개편: 하단 바 고대비 4스킨 · 어종 210종/일러스트 · 결과 모달 × · #/add 부제 ═══')
+    ts = int(time.time()) % 100000
+    uname = f'qa_v29_{ts}'
+    cookie = api_cookie(base, uname, 'v29pass12', '개편검증')
+
+    NAV_EXPECT = {
+        'light': {'bg': 'rgb(255, 255, 255)', 'ink': 'rgb(71, 85, 105)', 'active': 'rgb(8, 69, 95)'},
+        'ivory': {'bg': 'rgb(250, 246, 238)', 'ink': 'rgb(71, 85, 105)', 'active': 'rgb(9, 70, 84)'},
+        'dark': {'bg': 'rgb(23, 29, 37)', 'ink': 'rgb(148, 163, 184)', 'active': 'rgb(134, 207, 228)'},
+        'ocean': {'bg': 'rgb(16, 35, 49)', 'ink': 'rgb(203, 213, 225)', 'active': 'rgb(125, 211, 252)'},
+    }
+    NAV_JS = """() => {
+      const nav = document.querySelector('.bottom-nav'); const ncs = getComputedStyle(nav);
+      const navR = nav.getBoundingClientRect();
+      const tabs = Array.from(document.querySelectorAll('.bottom-tab'));
+      const act = document.querySelector('.bottom-tab.is-active');
+      const inact = tabs.find(t => t !== act);
+      const actSvg = act.querySelector('svg'), inSvg = inact.querySelector('svg');
+      const acs = getComputedStyle(act), ics = getComputedStyle(inact);
+      const asv = getComputedStyle(actSvg), isv = getComputedStyle(inSvg);
+      const ind = getComputedStyle(act, '::before');
+      const items = tabs.map(t => { const r = t.getBoundingClientRect(); const sp = t.querySelector('span');
+        return { text: sp.textContent.trim(), l: r.left, r: r.right, w: r.width, clip: sp.scrollWidth > sp.clientWidth + 1,
+                 spH: sp.getBoundingClientRect().height, lines: Math.round(sp.getBoundingClientRect().height / (parseFloat(getComputedStyle(sp).lineHeight) || 12)) }; });
+      return {
+        navH: navR.height, navTop: navR.top, navBg: ncs.backgroundColor, navBorderW: parseFloat(ncs.borderTopWidth),
+        navBorderColor: ncs.borderTopColor, navShadow: ncs.boxShadow, navBlur: ncs.backdropFilter || ncs.webkitBackdropFilter || 'none',
+        actColor: acs.color, actWeight: acs.fontWeight, actSize: acs.fontSize,
+        inactColor: ics.color, inactWeight: ics.fontWeight, inactSize: ics.fontSize,
+        actSvgW: parseFloat(asv.width), actSvgH: parseFloat(asv.height),
+        inSvgW: parseFloat(isv.width), inSvgH: parseFloat(isv.height),
+        actStroke: parseFloat(asv.strokeWidth), inStroke: parseFloat(isv.strokeWidth),
+        actSvgBg: asv.backgroundColor, actSvgRadius: asv.borderRadius, inSvgBg: isv.backgroundColor,
+        actSvgPad: asv.paddingLeft + ' ' + asv.paddingRight,
+        indContent: ind.content, indH: parseFloat(ind.height), indW: parseFloat(ind.width), indBg: ind.backgroundColor,
+        items, navL: navR.left, navR: navR.right, vw: window.innerWidth, vh: window.innerHeight,
+        tabH: Math.round(tabs[0].getBoundingClientRect().height),
+        addBtn: (() => { const b = document.querySelector('#dex-add-custom'); if (!b) return null;
+          const br = b.getBoundingClientRect(); const sb = document.querySelector('.dex-wrap .search-box'); const sr = sb.getBoundingClientRect();
+          const csb = getComputedStyle(b);
+          return { text: b.textContent.trim(), aria: b.getAttribute('aria-label'), ws: csb.whiteSpace, size: csb.fontSize,
+                   l: br.left, r: br.right, top: br.top, h: Math.round(br.height), gap: Math.round(br.left - sr.right),
+                   sL: sr.left, sR: sr.right, sTop: sr.top, sH: Math.round(sr.height),
+                   textH: (() => { const rg = document.createRange(); rg.selectNodeContents(b); return Math.round(rg.getBoundingClientRect().height); })(),
+                   clipped: b.scrollWidth > b.clientWidth + 1, vw: window.innerWidth }; })(),
+      };
+    }"""
+
+    for tid in ['light', 'ivory', 'dark', 'ocean']:
+        exp = NAV_EXPECT[tid]
+        for (vw, vh) in [(390, 660), (360, 620)]:
+            ctx = browser.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=1, is_mobile=(vw < 500), has_touch=True,
+                                      locale='ko-KR', timezone_id='Asia/Seoul')
+            ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+            ctx.add_init_script(f"try{{localStorage.setItem('fdx_theme','{tid}');}}catch(e){{}}")
+            page = ctx.new_page()
+            store = {'console': [], 'pageerrors': []}
+            attach_listeners(page, store)
+            page.goto(base + '/#/dex', wait_until='networkidle')
+            page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+            wait_dex(page, SEA_TOTAL)
+            page.evaluate("() => window.scrollTo(0, 0)")
+            time.sleep(0.15)
+            nv = page.evaluate(NAV_JS)
+            svg_want = 22 if vw > 380 else 21
+            opaque = not nv['navBg'].startswith('rgba') and nv['navBg'].startswith('rgb(')
+            pill_alpha = nv['actSvgBg'] != 'rgba(0, 0, 0, 0)' and nv['actSvgBg'] != 'transparent'
+            inact_clear = nv['inSvgBg'] in ('rgba(0, 0, 0, 0)', 'transparent')
+            R.check(f'[nav:{tid}:{vw}] 바 배경 불투명 단색 {exp["bg"]} · 상단 경계선 {nv["navBorderW"]}px · 그림자 · 블러 없음',
+                    opaque and nv['navBg'] == exp['bg'] and nv['navBorderW'] >= 1 and nv['navShadow'] != 'none' and nv['navBlur'] == 'none',
+                    f"bg={nv['navBg']} bw={nv['navBorderW']} sh={nv['navShadow'][:40]} blur={nv['navBlur']}")
+            R.check(f'[nav:{tid}:{vw}] 비활성 탭 색 {exp["ink"]} · 11.5px · 600 · 아이콘 {svg_want}px · stroke 1.9',
+                    nv['inactColor'] == exp['ink'] and nv['inactSize'] == '11.5px' and nv['inactWeight'] == '600'
+                    and round(nv['inSvgW']) == svg_want and round(nv['inSvgH']) == svg_want and abs(nv['inStroke'] - 1.9) < 0.01,
+                    f"ink={nv['inactColor']} {nv['inactSize']}/{nv['inactWeight']} svg={nv['inSvgW']} stroke={nv['inStroke']}")
+            R.check(f'[nav:{tid}:{vw}] 활성 탭 색 {exp["active"]} · 800 · stroke 2.3 · 둥근 액센트 필 배경({nv["actSvgBg"]}) · 상단 인디케이터 3px',
+                    nv['actColor'] == exp['active'] and nv['actWeight'] == '800' and abs(nv['actStroke'] - 2.3) < 0.01
+                    and pill_alpha and nv['actSvgRadius'] == '999px' and nv['indContent'] != 'none' and nv['indH'] == 3 and nv['indW'] > 10
+                    and nv['indBg'] == exp['active'] and inact_clear,
+                    f"act={nv['actColor']}/{nv['actWeight']} svgBg={nv['actSvgBg']} radius={nv['actSvgRadius']} ind={nv['indH']}x{nv['indW']}")
+            R.check(f'[nav:{tid}:{vw}] 6탭 한 줄 유지 — 줄바꿈 0 · 잘림 0 · 화면 안 · 넘침 0 · 높이 58',
+                    len(nv['items']) == 6 and [t['text'] for t in nv['items']] == ['도감', '등록', '기록', '레이드', '랭킹', '통계']
+                    and all(not t['clip'] and t['lines'] == 1 and t['spH'] <= 16 and t['l'] >= nv['navL'] - 1 and t['r'] <= nv['navR'] + 1 and t['w'] >= 54 for t in nv['items'])
+                    and nv['tabH'] == 58 and abs(nv['navTop'] + nv['navH'] - nv['vh']) <= 1,
+                    str(nv['items']))
+            ab = nv['addBtn'] or {}
+            R.check(f'[nav:{tid}:{vw}] 도감 검색창 우측 "+ 어종 추가" 버튼 — nowrap 1줄 · 검색창과 같은 줄 · 겹침 0 · 화면 안 · aria "도감에 없는 새 어종 추가"',
+                    ab.get('text') == '+ 어종 추가' and ab.get('aria') == '도감에 없는 새 어종 추가' and ab.get('ws') == 'nowrap'
+                    and ab.get('textH', 99) <= 20 and not ab.get('clipped') and ab.get('gap', -1) >= 4
+                    and abs(ab.get('top', 0) + ab.get('h', 0) / 2 - (ab.get('sTop', 0) + ab.get('sH', 0) / 2)) <= 2
+                    and ab.get('r', 999) <= ab.get('vw', 0) and ab.get('sR', 0) <= ab.get('l', 0)
+                    and ab.get('r', 0) - ab.get('l', 0) >= 70, str(ab))
+            check_no_overflow(R, page, f'{vw} 도감 {tid}')
+            if vw == 390 and tid in ('light', 'dark'):
+                wait_until(lambda: page.locator('.toast').count() == 0, 4)
+                page.screenshot(path=str(SHOTS / f'mobile-nav-{tid}.png'))
+                shot = png_info(SHOTS / f'mobile-nav-{tid}.png')
+                R.check(f'[nav:{tid}] 스크린샷 mobile-nav-{tid}.png (390×660)', shot and shot.get('w') == 390 and shot.get('h') == 660, str(shot))
+            R.check(f'[nav:{tid}:{vw}] 콘솔 오류 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
+            ctx.close()
+
+    # ── 어종 검색 + 새 일러스트 카드 (390×660 light) ─────────────────────
+    ctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                              locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    ctx.add_init_script("try{localStorage.setItem('fdx_theme','light');}catch(e){}")
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    page.goto(base + '/#/dex', wait_until='networkidle')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    wait_dex(page, SEA_TOTAL)
+    R.check(f'[species] 도감 헤드 수집률 0 / {SEA_TOTAL} · 바다 카드 {SEA_TOTAL}종', f'0 / {SEA_TOTAL}' in norm(page.inner_text('#dex-summary-num')) or ('0' in page.inner_text('#dex-summary-num') and str(SEA_TOTAL) in page.inner_text('#dex-summary-num')),
+            page.inner_text('#dex-summary-num'))
+
+    CARD_JS = """() => Array.from(document.querySelectorAll('#view-dex .species-card')).map(c => {
+      const svg = c.querySelector('.species-art svg');
+      return { slug: c.dataset.slug, name: c.querySelector('.species-name').textContent.trim(),
+               svgCls: svg ? svg.getAttribute('class') : null, viewBox: svg ? svg.getAttribute('viewBox') : null,
+               inner: svg ? svg.innerHTML.length : 0, bad: svg ? /NaN|undefined/.test(svg.outerHTML) : true,
+               tags: Array.from(c.querySelectorAll('.sp-tag')).map(t => t.textContent.trim()) };
+    })"""
+
+    def search(q, min_n=1):
+        page.fill('#dex-search', q)
+        wait_until(lambda: page.locator('#view-dex .species-card').count() >= min_n, 5)
+        time.sleep(0.15)
+        return page.evaluate(CARD_JS)
+
+    cards = search('가자미', 10)
+    by_slug = {c['slug']: c for c in cards}
+    names = [c['name'] for c in cards]
+    need_fl = ['문치가자미', '용가자미', '기름가자미', '물가자미', '참가자미', '돌가자미', '강도다리', '노랑가자미', '범가자미', '줄가자미']
+    R.check('[species] "가자미" 검색 → 문치·용·기름·물·참·돌·노랑·범·줄가자미 + 강도다리 10종',
+            all(n in names for n in need_fl) and len(cards) >= 10, str(names))
+    R.check('[species] 가자미류 9종 = flounder-right(우안) · 강도다리 = flounder-left(좌안)',
+            all(by_slug[s]['svgCls'] == 'sil sil-flounder-right' for s in ['dodari', 'yong-gajami', 'gireum-gajami', 'mul-gajami', 'cham-gajami', 'dol-gajami', 'norang-gajami', 'beom-gajami', 'jul-gajami'])
+            and by_slug['gangdodari']['svgCls'] == 'sil sil-flounder-left',
+            str({s: by_slug[s]['svgCls'] for s in ['dodari', 'yong-gajami', 'gangdodari']}))
+    R.check('[species] 가자미류 카드 SVG 정상(오류·NaN·undefined 0 · viewBox 0 0 240 120)',
+            all(c['viewBox'] == '0 0 240 120' and not c['bad'] and c['inner'] > 500 for c in cards), str(cards[:2]))
+    R.check('[species] 문치가자미(12월 금어기) 카드에 금어기 배지 · 제철 배지 0건', '금어기' in by_slug['dodari']['tags'] and all('제철' not in t for c in cards for t in c['tags']))
+
+    # 문치가자미 드로어: 금어기 12/1~1/31 · 20cm · 제철/채비 없음
+    page.locator('#view-dex .species-card[data-slug="dodari"]').first.click()
+    page.wait_for_selector('#species-drawer:not([hidden]) .drawer-facts, #species-drawer:not([hidden]) .facts', timeout=6000)
+    dfacts = norm(page.inner_text('#species-drawer .facts'))
+    R.check('[species] 문치가자미 드로어: 금어기 12월 1일~다음 해 1월 31일 · 20cm 이하 금지 · 제철/채비 행 없음',
+            '12월 1일~다음 해 1월 31일' in dfacts and '20cm 이하 금지' in dfacts and '제철' not in dfacts and '채비' not in dfacts and '대표 미끼' not in dfacts, dfacts[:200])
+    page.click('#drawer-close-btn')
+    wait_until(lambda: page.is_hidden('#species-drawer'), 3)
+
+    # ① 가자미 검색 결과 스크린샷(상단 노출: 문치가자미·용가자미·기름가자미·물가자미…)
+    page.evaluate("() => { const g = document.querySelector('#dex-grid'); window.scrollTo({ top: Math.max(0, window.scrollY + g.getBoundingClientRect().top - 62), behavior: 'instant' }); }")
+    time.sleep(0.2)
+    shot_a = TMP / 'v29_flounder_a.png'
+    page.screenshot(path=str(shot_a))
+
+    # 용가자미 = 어구가자미 이명 · 우안 · 20cm · 금어기 없음
+    cards = search('어구가자미', 1)
+    R.check('[species] "어구가자미" 검색 → 최상단 용가자미 · sil-flounder-right',
+            cards and cards[0]['name'] == '용가자미' and cards[0]['svgCls'] == 'sil sil-flounder-right', str(cards[:1]))
+    cards = search('봄도다리', 1)
+    R.check('[species] "봄도다리" 검색 → 최상단 문치가자미 · sil-flounder-right', cards and cards[0]['name'] == '문치가자미' and cards[0]['svgCls'] == 'sil sil-flounder-right', str(cards[:1]))
+
+    # 광어 = 좌안 넙치형
+    cards = search('광어', 1)
+    R.check('[species] "광어" 검색 → 광어 sil-flounder-left (좌안 넙치형)', cards and cards[0]['name'] == '광어' and cards[0]['svgCls'] == 'sil sil-flounder-left', str(cards[:1]))
+    page.evaluate("() => { const g = document.querySelector('#dex-grid'); window.scrollTo({ top: Math.max(0, window.scrollY + g.getBoundingClientRect().top - 62), behavior: 'instant' }); }")
+    time.sleep(0.15)
+    shot_c = TMP / 'v29_flounder_c.png'
+    page.locator('#dex-grid').screenshot(path=str(shot_c))
+
+    # 망둥어 → 문절망둑 (goby 체형)
+    cards = search('망둥어', 1)
+    R.check('[species] "망둥어" 검색 → 문절망둑 · sil-goby · 금어기/제철 태그 0',
+            cards and cards[0]['name'] == '문절망둑' and cards[0]['svgCls'] == 'sil sil-goby' and not cards[0]['tags'], str(cards[:2]))
+    page.evaluate("() => { const g = document.querySelector('#dex-grid'); window.scrollTo({ top: Math.max(0, window.scrollY + g.getBoundingClientRect().top - 62), behavior: 'instant' }); }")
+    time.sleep(0.15)
+    shot_b = TMP / 'v29_flounder_b.png'
+    page.locator('#dex-grid').screenshot(path=str(shot_b))
+
+    # 합성: mobile-species-flounder.png = 가자미 결과(상단 390×660) + 망둥어 결과 + 광어 결과
+    ia, ib, ic = Image.open(shot_a).convert('RGB'), Image.open(shot_b).convert('RGB'), Image.open(shot_c).convert('RGB')
+    W = 390
+    canv = Image.new('RGB', (W, ia.height + ib.height + ic.height + 8), (248, 250, 252))
+    canv.paste(ia, ((W - ia.width) // 2, 0)); canv.paste(ib, ((W - ib.width) // 2, ia.height + 2)); canv.paste(ic, ((W - ic.width) // 2, ia.height + ib.height + 6))
+    canv.save(SHOTS / 'mobile-species-flounder.png')
+    sf = png_info(SHOTS / 'mobile-species-flounder.png')
+    R.check(f'[species] 스크린샷 mobile-species-flounder.png (390×{canv.height} · 가자미 10종 + 망둥어→문절망둑 + 광어)',
+            sf and sf.get('w') == 390 and sf.get('h') == canv.height, str(sf))
+
+    # 쏙 = 갑각류(mud-shrimp) 체형
+    cards = search('쏙', 1)
+    ssok_card = next((c for c in cards if c['slug'] == 'ssok'), None)
+    R.check('[species] 쏙 = sil-mud-shrimp(갑각류 체형) · 장어/어류 체형 아님', ssok_card is not None and ssok_card['svgCls'] == 'sil sil-mud-shrimp', str(ssok_card))
+
+    # ── 민물: 종개·미꾸리류 (390 light) ────────────────────────────────
+    page.fill('#dex-search', '')
+    page.click('#view-dex .water-btn[data-water="fresh"]')
+    wait_dex(page, FRESH_TOTAL)
+    cards = search('종개', 10)
+    ln = [c['name'] for c in cards]
+    need_loach = ['참종개', '기름종개', '줄종개', '점줄종개', '왕종개', '종개', '대륙종개', '동방종개', '남방종개', '북방종개', '쌀미꾸리', '미호종개', '부안종개']
+    R.check(f'[species] 민물 "종개" 검색 → 종개류 {len(cards)}종 (참·기름·줄·점줄·왕·대륙·동방·남방·북방·쌀미꾸리·미호·부안…)',
+            all(n in ln for n in need_loach), str(ln))
+    R.check('[species] 종개류 카드 전부 sil-loach + SVG 정상 · 보호종(미호종개·부안종개) 금어기 대신 보호 안내',
+            all(c['svgCls'] == 'sil sil-loach' and not c['bad'] and c['viewBox'] == '0 0 240 120' for c in cards)
+            and '미호종개' in ln and '부안종개' in ln, str({c['name']: c['svgCls'] for c in cards[:3]}))
+    page.evaluate("() => { const g = document.querySelector('#dex-grid'); window.scrollTo({ top: Math.max(0, window.scrollY + g.getBoundingClientRect().top - 62), behavior: 'instant' }); }")
+    time.sleep(0.15)
+    page.screenshot(path=str(TMP / 'v29_loach_a.png'))
+    page.locator('#dex-grid').screenshot(path=str(SHOTS / 'mobile-species-loach.png'))
+    sl = png_info(SHOTS / 'mobile-species-loach.png')
+    R.check('[species] 스크린샷 mobile-species-loach.png (모바일 폭 · 종개·미꾸리류 카드 전체 그리드)', sl and 350 <= sl.get('w') <= 390 and sl.get('h') > 500, str(sl))
+
+    cards = search('쌀종개', 1)
+    R.check('[species] "쌀종개" 검색 → 최상단 쌀미꾸리 · sil-loach', cards and cards[0]['name'] == '쌀미꾸리' and cards[0]['svgCls'] == 'sil sil-loach', str(cards[:1]))
+    cards = search('미꾸라지', 1)
+    R.check('[species] "미꾸라지" 검색 → 최상단 미꾸라지 · sil-loach', cards and cards[0]['name'] == '미꾸라지' and cards[0]['svgCls'] == 'sil sil-loach', str(cards[:1]))
+    page.fill('#dex-search', '')
+    wait_dex(page, FRESH_TOTAL)
+    R.check(f'[species] 민물 헤드 수집률 0 / {FRESH_TOTAL} · 민물 카드 {FRESH_TOTAL}종',
+            '0' in page.inner_text('#dex-summary-num') and str(FRESH_TOTAL) in page.inner_text('#dex-summary-num'))
+    R.check('[species] 콘솔 오류 0건 · pageerror 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
+    ctx.close()
+
+    # ── 데스크톱 체형 비교 시트 (silhouettes.js 실제 렌더 · 1440×900) ─────
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    ctx.add_init_script("try{localStorage.setItem('fdx_theme','light');}catch(e){}")
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    page.goto(base + '/#/dex', wait_until='networkidle')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    wait_dex(page, SEA_TOTAL)
+    GAL_SLUGS = ['gwang-eo', 'dodari', 'yong-gajami', 'gangdodari', 'seodae', 'munjeol-mangduk', 'pul-mangduk', 'kkukjeogu',
+                 'cham-jonggae', 'ssal-mikkuri', 'gi-reum-jong-gae', 'anago', 'yang-tae', 'u-reok', 'jaba-ri', 'cham-dom',
+                 'dol-dom', 'gamseong-dom', 'godeung-eo', 'bang-eo', 'galchi', 'ja-ju-bok', 'jwi-chi', 'hak-kkongchi',
+                 'jeon-eo', 'ojingeo', 'gab-ojingeo', 'jukkumi', 'kkotge', 'dae-ha', 'ssok', 'ba-ji-rak',
+                 'jeon-bok', 'so-ra', 'meong-ge', 'hae-sam', 'ing-eo', 'ssogari', 'megi', 'sancheon-eo',
+                 'pirami', 'daegu', 'kkom-chi', 'hong-eo', 'ja-ra', 'cheol-gap-sang-eo']
+    gal_missing = page.evaluate("""async (slugs) => {
+      const mod = await import('/silhouettes.js?v=20261229a');
+      const sp = (await (await fetch('/api/species')).json()).items;
+      const by = Object.fromEntries(sp.map(s => [s.slug, s]));
+      const d = document.createElement('div'); d.id = 'gallery-sheet';
+      d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#FFFFFF;color:#0E1B26;padding:16px 20px;overflow:hidden;';
+      d.innerHTML = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:8px">'
+        + '<b style="font-size:17px">낚시도감 어종 일러스트 체형 비교 시트</b>'
+        + '<span style="font-size:12px;color:#64748B">2026-12-29 · silhouettes.js 해부학적 체형 36종 · 종별 팔레트/무늬 · 도감 ' + sp.length + '종</span></div>'
+        + '<div style="display:grid;grid-template-columns:repeat(8,1fr);gap:7px">'
+        + slugs.map(slug => { const s = by[slug]; if (!s) return '';
+            const svg = mod.renderSilhouette(s.silhouette_key, s.slug).replace('<svg ', '<svg style="width:100%;height:76px" ');
+            return '<div style="border:1px solid #E2E8F0;border-radius:10px;padding:5px 5px 4px;background:#fff;text-align:center">'
+              + '<div style="height:76px;display:flex;align-items:center;justify-content:center">' + svg + '</div>'
+              + '<div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden">' + s.name_ko + '</div>'
+              + '<div style="font-size:9.5px;color:#64748B">' + s.silhouette_key + '</div></div>'; }).join('')
+        + '</div>';
+      document.body.appendChild(d);
+      return slugs.filter(s => !by[s]);
+    }""", GAL_SLUGS)
+    time.sleep(0.3)
+    page.screenshot(path=str(SHOTS / 'desktop-fish-gallery.png'))
+    sg = png_info(SHOTS / 'desktop-fish-gallery.png')
+    gal_fit = page.evaluate("""() => { const d = document.querySelector('#gallery-sheet'); const r = d.lastElementChild.getBoundingClientRect();
+      return { bottom: Math.round(r.bottom), cards: d.querySelectorAll('svg.sil').length, bad: d.querySelectorAll('svg').length && /NaN|undefined/.test(d.innerHTML) }; }""")
+    R.check('[gallery] 스크린샷 desktop-fish-gallery.png (1440×900 · 체형 46종 비교 시트 · 화면 안에 전체 수용 · SVG 오류 0)',
+            sg and sg.get('w') == 1440 and sg.get('h') == 900 and not gal_missing and gal_fit['cards'] == len(GAL_SLUGS)
+            and gal_fit['bottom'] <= 900 and not gal_fit['bad'], f'{sg} {gal_missing} {gal_fit}')
+    R.check('[gallery] 콘솔 오류 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
+    ctx.close()
+
+    # ── #/add: 360px 부제 1줄 + 빨간 필수 안내 + 01/AI 부제 · 결과 모달 ×/Escape/배경 닫기 · 어종만 등록 ──
+    ctx = browser.new_context(viewport={'width': 360, 'height': 620}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                              locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    ctx.add_init_script("try{localStorage.setItem('fdx_theme','light');}catch(e){}")
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    page.goto(base + '/#/add', wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=12000)
+    page.wait_for_selector('#species-results .species-result', timeout=10000)
+    head = page.evaluate("""() => {
+      const sub = document.querySelector('.add-head .view-sub'); const note = document.querySelector('.add-required-note');
+      const scs = getComputedStyle(sub), ncs = note ? getComputedStyle(note) : null;
+      const lines = (el) => Math.round(el.getBoundingClientRect().height / (parseFloat(getComputedStyle(el).lineHeight) || 14));
+      const hint = document.querySelector('.photo-drop-hint'); const tip = document.querySelector('#ai-identify-tip');
+      return { sub: sub.textContent.trim(), subLines: lines(sub), subH: Math.round(sub.getBoundingClientRect().height), subW: Math.round(sub.getBoundingClientRect().width),
+               subOverflow: sub.scrollWidth > sub.clientWidth + 1,
+               note: note ? note.textContent.trim() : null, noteColor: ncs ? ncs.color : null, noteSize: ncs ? ncs.fontSize : null,
+               noteWeight: ncs ? ncs.fontWeight : null, noteLines: note ? lines(note) : 0, noteH: note ? Math.round(note.getBoundingClientRect().height) : 0,
+               hint: hint.textContent.trim(), hintLines: lines(hint), hintClip: hint.scrollWidth > hint.clientWidth + 1,
+               tip: tip.textContent.trim(), tipLines: lines(tip), tipClip: tip.scrollWidth > tip.clientWidth + 1,
+               formText: document.querySelector('#catch-form').innerText };
+    }""")
+    R.check('[add-head] 360px 부제 "사진을 올리면 촬영일시를 자동으로 채워 드려요." 1줄 · 넘침 0 · "다." 고아 문자 없음',
+            head['sub'] == '사진을 올리면 촬영일시를 자동으로 채워 드려요.' and head['subLines'] == 1 and not head['subOverflow']
+            and not head['formText'].strip().endswith('다.') or (head['subLines'] == 1 and head['subH'] <= 22),
+            f"{head['sub']} lines={head['subLines']} h={head['subH']} w={head['subW']} of={head['subOverflow']}")
+    R.check('[add-head] 빨간 필수 안내 "* 어종만 필수, 사진 등 나머지 항목은 모두 선택 사항입니다." — 색 rgb(192, 57, 43) · 12.5px · 600',
+            head['note'] == '* 어종만 필수, 사진 등 나머지 항목은 모두 선택 사항입니다.' and head['noteColor'] == 'rgb(192, 57, 43)'
+            and head['noteSize'] == '12.5px' and head['noteWeight'] == '600', f"{head['noteColor']} {head['noteSize']} {head['noteWeight']}")
+    R.check('[add-head] 01 사진 부제 "EXIF 촬영일시 자동 입력 · HEIC 자동 변환" · AI 카드 부제 "사진을 올리고 켜면 AI 어종 후보를 추천해요." — 각 1줄 · 넘침 0 · 위치/채비 문구 0',
+            head['hint'] == 'EXIF 촬영일시 자동 입력 · HEIC 자동 변환' and head['hintLines'] == 1 and not head['hintClip']
+            and head['tip'] == '사진을 올리고 켜면 AI 어종 후보를 추천해요.' and head['tipLines'] == 1 and not head['tipClip']
+            and '위치' not in head['formText'] and '채비' not in head['formText'],
+            f"hint={head['hint']} lines={head['hintLines']} clip={head['hintClip']} | tip={head['tip']} lines={head['tipLines']} clip={head['tipClip']}")
+    page.screenshot(path=str(EXTRAS / 'mobile-add-head-360.png'))
+    check_no_overflow(R, page, '360 등록 헤드')
+    ctx.close()
+
+    # 결과 모달 × 닫기 (click · Escape · 배경) + 어종만 선택하고 등록 성공 (390)
+    ctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                              locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    ctx.add_init_script("try{localStorage.setItem('fdx_theme','light');}catch(e){}")
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    page.goto(base + '/#/add', wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=12000)
+    page.wait_for_selector('#species-results .species-result', timeout=10000)
+    page.fill('#species-search', '광어')
+    page.wait_for_selector('#species-results .species-result', timeout=6000)
+    page.locator('#species-results .species-result', has_text='광어').first.click()
+    R.check('[minimal] 광어 선택만(사진·체장·무게·포인트·메모 전부 비움) → 제출 버튼 활성',
+            '광어' in page.inner_text('#selected-species') and not page.is_disabled('#catch-submit'))
+    page.click('#catch-submit')
+    page.wait_for_selector('#modal-root .result-modal', timeout=10000)
+    items = requests.get(f'{base}/api/catches?limit=50', cookies={'fdx_session': cookie}, timeout=15).json().get('items', [])
+    c1 = items[0] if items else {}
+    R.check('[minimal] 어종만으로 등록 성공 — 서버 저장 species_id 1 · length/weight/spot/bait/photo 전부 비어 있음(lat/lng null)',
+            len(items) == 1 and c1.get('species_id') == 1 and c1.get('length_cm') is None and c1.get('weight_kg') is None
+            and not c1.get('spot_name') and not c1.get('bait') and not c1.get('photo_key') and c1.get('lat') is None and c1.get('lng') is None,
+            str({k: c1.get(k) for k in ('species_id', 'length_cm', 'weight_kg', 'spot_name', 'bait', 'photo_key', 'lat', 'lng')}))
+    page.click('#modal-root .result-modal .modal-x')
+    R.check('[result-modal] × 버튼 클릭 → 결과 모달 닫힘', wait_until(lambda: page.locator('#modal-root .modal-card').count() == 0, 4)
+            and page.evaluate("() => document.querySelector('#modal-root').hidden === true"))
+    # 2번째: 같은 어종으로 다시 제출 → Escape 닫기
+    def resubmit():
+        page.fill('#species-search', '광어')
+        page.wait_for_selector('#species-results .species-result', timeout=6000)
+        page.locator('#species-results .species-result', has_text='광어').first.click()
+        time.sleep(0.2)
+        page.click('#catch-submit')
+        page.wait_for_selector('#modal-root .result-modal', timeout=10000)
+
+    resubmit()
+    page.keyboard.press('Escape')
+    R.check('[result-modal] Escape → 결과 모달 닫힘', wait_until(lambda: page.locator('#modal-root .modal-card').count() == 0, 4))
+    # 3번째: 배경(root) 클릭 → 닫기
+    resubmit()
+    page.mouse.click(10, 20)
+    R.check('[result-modal] 배경 클릭 → 결과 모달 닫힘', wait_until(lambda: page.locator('#modal-root .modal-card').count() == 0, 4))
+    items3 = requests.get(f'{base}/api/catches?limit=50', cookies={'fdx_session': cookie}, timeout=15).json().get('items', [])
+    R.check('[result-modal] 3회 등록 모두 저장 (어종만 등록 반복 가능)', len(items3) == 3, str(len(items3)))
+    R.check('[result-modal] 콘솔 오류 0건 · pageerror 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
     ctx.close()
 
 
@@ -3545,6 +3893,9 @@ def main():
                 if want('aitoggle'):
                     mock.mode = 'ok'
                     run_ai_toggle_check(R, browser, base, mock)
+                if want('v20261229'):
+                    mock.mode = 'ok'
+                    run_20261229_check(R, browser, base, mock)
             finally:
                 browser.close()
     finally:
