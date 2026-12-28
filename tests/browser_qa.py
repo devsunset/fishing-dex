@@ -143,6 +143,12 @@ def run_flow(R, browser, base, *, label, viewport, mobile, species_query, specie
     R.check(f'[{label}] 첫 진입 로그인 화면', page.is_visible('#login-view') and not page.is_visible('#app-shell'))
     R.check(f'[{label}] 로그인 화면 콘솔오류 0', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store))
     check_no_overflow(R, page, f'{label} 로그인')
+    R.check(f'[{label}] 로그인 화면 에디토리얼 타이틀(FISHING DEX · 낚시도감)',
+            'FISHING DEX' in page.inner_text('#login-view') and '낚시도감' in page.inner_text('#login-view'))
+    if shots and not mobile:
+        page.screenshot(path=str(SHOTS / 'desktop-login.png'))
+    if shots and mobile:
+        page.screenshot(path=str(EXTRAS / 'mobile-login.png'))
 
     # 2) 로그인 실패
     page.fill('#login-password', '9999')
@@ -239,6 +245,12 @@ def run_flow(R, browser, base, *, label, viewport, mobile, species_query, specie
             and species_name in page.inner_text('#selected-species'), get_current_hash(page))
     R.check(f'[{label}] 선택 어종은 검색창 숨김', not page.is_visible('#species-search'))
     R.check(f'[{label}] 금어기/금지체장 배너 표시', page.is_visible('#legal-banner') and '금지체장' in page.inner_text('#legal-banner'))
+    banner_init = page.inner_text('#legal-banner')
+    R.check(f'[{label}] 경고 배너 한국어 받침 조사({species_name}는 · 은(는) 없음)',
+            f'{species_name}는' in banner_init and '은(는)' not in banner_init, banner_init[:160])
+    form_text = page.inner_text('#catch-form')
+    R.check(f'[{label}] 수역 라벨 "바다 / 민물" 표시 · "물때 구분" 없음',
+            '바다 / 민물' in form_text and '물때' not in form_text, form_text[:120].replace('\n', ' | '))
 
     # 8) 사진 첨부 → EXIF 자동 입력 + 리사이즈
     page.set_input_files('#photo-input', str(FIXTURES / 'catch_exif.jpg'))
@@ -429,7 +441,7 @@ def run_flow(R, browser, base, *, label, viewport, mobile, species_query, specie
     check_no_overflow(R, page, f'{label} 기록 목록')
     if shots:
         wait_until(lambda: page.locator('.toast').count() == 0, 6)
-        page.screenshot(path=str(EXTRAS / f'{label}-records.png'), full_page=True)
+        page.screenshot(path=str(EXTRAS / ('mobile-records.png' if mobile else 'desktop-records.png')), full_page=True)
 
     # 15) 기록 수정: 가장 최근(세 번째) 기록의 메모/체장 수정
     edit_card = page.locator('#view-records .record-card', has_text=memo_c).first
@@ -484,7 +496,7 @@ def run_flow(R, browser, base, *, label, viewport, mobile, species_query, specie
     check_no_overflow(R, page, f'{label} 통계')
     if shots:
         wait_until(lambda: page.locator('.toast').count() == 0, 6)
-        page.screenshot(path=str(EXTRAS / f'{label}-stats.png'), full_page=True)
+        page.screenshot(path=str(EXTRAS / ('mobile-stats.png' if mobile else 'desktop-stats.png')), full_page=True)
 
     # 18) 도감 탭 최종 상태 스크린샷 (도감 바다 탭)
     click_nav(page, 'dex', mobile)
@@ -559,6 +571,14 @@ def run_narrow_check(R, browser, base):
     click_nav(page, 'add', True)
     page.wait_for_selector('#catch-form', timeout=8000)
     check_no_overflow(R, page, '360 조과 등록')
+    R.check('[360] 수역 라벨 "바다 / 민물"', '바다 / 민물' in page.inner_text('#catch-form'))
+    page.fill('#species-search', '우럭')
+    page.wait_for_selector('#species-results .species-result', timeout=6000)
+    page.locator('#species-results .species-result', has_text='우럭').first.click()
+    ok_ureok = wait_until(lambda: '우럭은' in page.inner_text('#legal-banner'), 5)
+    nb = page.inner_text('#legal-banner')
+    R.check('[360] 받침 어종 조사 "우럭은 23cm 이하" 표시', ok_ureok and '우럭은 23cm 이하' in nb and '우럭은(는)' not in nb, nb[:160])
+    check_no_overflow(R, page, '360 조과 등록(우럭 선택)')
     click_nav(page, 'records', True)
     page.wait_for_selector('#view-records .records-filters', timeout=8000)
     time.sleep(0.4)

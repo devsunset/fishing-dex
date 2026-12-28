@@ -13,6 +13,25 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
 
 const WATER_LABEL = { sea: '바다', fresh: '민물' };
 
+/* 한국어 받침 판별 조사 (은/는, 이/가, 을/를, 과/와) */
+function hasBatchim(word) {
+  const s = String(word ?? '').trim();
+  if (!s) return false;
+  const ch = s.charAt(s.length - 1);
+  const code = ch.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
+  if (ch >= '0' && ch <= '9') return '013678'.includes(ch);
+  if (/[a-zA-Z]/.test(ch)) return /[bcdklmnprstxz]/i.test(ch);
+  return false;
+}
+function josa(word, forms) {
+  const [withBatchim, withoutBatchim] = String(forms).split('/');
+  return hasBatchim(word) ? withBatchim : withoutBatchim;
+}
+function withJosa(word, forms) {
+  return `${word}${josa(word, forms)}`;
+}
+
 const ICONS = {
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>',
   x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -99,7 +118,7 @@ function evaluateLegal(species, caughtAtValue, lengthValue) {
     if (mmddInRange(mmdd, species.ban_start_mmdd, species.ban_end_mmdd)) {
       out.warnings.push({
         type: 'ban', title: '금어기',
-        text: `${name}은(는) 선택한 날짜 ${dateStr} 기준 금어기(${species.banned_period || `${species.ban_start_mmdd}~${species.ban_end_mmdd}`})에 해당합니다.`,
+        text: `${withJosa(name, '은/는')} 선택한 날짜 ${dateStr} 기준 금어기(${species.banned_period || `${species.ban_start_mmdd}~${species.ban_end_mmdd}`})에 해당합니다.`,
       });
     }
   } else if (species.banned_period) {
@@ -111,7 +130,7 @@ function evaluateLegal(species, caughtAtValue, lengthValue) {
     if (len != null && Number.isFinite(len) && len > 0 && len <= species.min_size_cm) {
       out.warnings.push({
         type: 'size', title: '금지체장 미만',
-        text: `${name}은(는) ${species.min_size_cm}cm 이하${basis} 포획이 금지됩니다. 입력한 체장은 ${fmtCm(len)}cm입니다.`,
+        text: `${withJosa(name, '은/는')} ${species.min_size_cm}cm 이하${basis} 포획이 금지됩니다. 입력한 체장은 ${fmtCm(len)}cm입니다.`,
       });
     }
   }
@@ -380,36 +399,41 @@ function mountDex() {
   const view = $('#view-dex');
   view.innerHTML = `
     <div class="dex-head">
-      <div class="water-switch" role="tablist" aria-label="바다/민물 전환">
-        <button type="button" class="water-btn" data-water="sea" role="tab">바다 <span class="w-count num" id="wc-sea"></span></button>
-        <button type="button" class="water-btn" data-water="fresh" role="tab">민물 <span class="w-count num" id="wc-fresh"></span></button>
-      </div>
-      <section class="summary-card" aria-label="수집 현황">
-        <div class="summary-main">
-          <span class="summary-label">수집률</span>
-          <span class="summary-big num" id="dex-summary-num"></span>
-        </div>
-        <div class="summary-side">
-          <span class="summary-pct num" id="dex-summary-pct"></span>
-          <span class="summary-sub" id="dex-summary-sub"></span>
+      <div class="dex-strip">
+        <div class="strip-row">
+          <div class="water-switch" role="tablist" aria-label="바다/민물 전환">
+            <button type="button" class="water-btn" data-water="sea" role="tab">바다 <span class="w-count num" id="wc-sea"></span></button>
+            <button type="button" class="water-btn" data-water="fresh" role="tab">민물 <span class="w-count num" id="wc-fresh"></span></button>
+          </div>
+          <div class="dex-tally" aria-label="수집 현황">
+            <span class="summary-label">수집률</span>
+            <span class="summary-big num" id="dex-summary-num"></span>
+            <span class="summary-pct num" id="dex-summary-pct"></span>
+            <span class="summary-sub" id="dex-summary-sub"></span>
+          </div>
         </div>
         <div class="progress" id="dex-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="progress-fill" id="dex-progress-fill"></span></div>
-      </section>
+      </div>
     </div>
 
     <div class="dex-controls">
-      <div class="search-box">
-        <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
-        <input id="dex-search" class="input search-input" type="search" placeholder="어종명 검색 (예: 광어, ㄱㅇ)" autocomplete="off" enterkeyhint="search" aria-label="어종명 검색">
-        <button id="dex-search-clear" class="search-clear" type="button" aria-label="검색어 지우기" hidden>${ICONS.x}</button>
-      </div>
-      <div class="status-filter" id="dex-status" role="group" aria-label="등록 상태 필터">
-        <button type="button" class="chip" data-status="all">전체</button>
-        <button type="button" class="chip" data-status="caught">잡은 어종</button>
-        <button type="button" class="chip" data-status="uncaught">미등록</button>
+      <div class="controls-row">
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
+          <input id="dex-search" class="input search-input" type="search" placeholder="어종명 검색 (예: 광어, ㄱㅇ)" autocomplete="off" enterkeyhint="search" aria-label="어종명 검색">
+          <button id="dex-search-clear" class="search-clear" type="button" aria-label="검색어 지우기" hidden>${ICONS.x}</button>
+        </div>
+        <div class="status-filter" id="dex-status" role="group" aria-label="등록 상태 필터">
+          <button type="button" class="chip" data-status="all">전체</button>
+          <button type="button" class="chip" data-status="caught">잡은 어종</button>
+          <button type="button" class="chip" data-status="uncaught">미등록</button>
+        </div>
       </div>
       <div class="category-row" id="dex-categories" role="group" aria-label="카테고리 필터"></div>
-      <p class="result-count" id="dex-count"></p>
+      <div class="dex-count-row">
+        <p class="result-count" id="dex-count"></p>
+        <span class="dex-legend" aria-hidden="true"><i class="sw is-caught"></i>등록<i class="sw is-uncaught"></i>미등록</span>
+      </div>
     </div>
 
     <div id="dex-grid" class="species-grid"></div>
@@ -523,17 +547,23 @@ function updateDexView() {
     return;
   }
   empty.hidden = true;
+  const numberBySlug = new Map(
+    state.species.filter((s) => s.water_type === water).map((s, i) => [s.slug, i + 1])
+  );
   grid.innerHTML = items.map((sp) => {
     const cls = `species-card ${sp.water_type} ${sp.caught ? 'is-caught' : 'is-uncaught'}`;
     const meta = sp.caught
       ? `${sp.pb_cm != null ? `PB ${fmtCm(sp.pb_cm)}cm · ` : ''}${sp.catch_count}마리`
       : '미등록';
+    const no = String(numberBySlug.get(sp.slug) || '').padStart(2, '0');
+    const sub = [sp.category, sp.name_en].filter(Boolean).join(' · ');
     return `
       <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기">
         <div class="species-art">${speciesArtHtml(sp)}</div>
         <div class="species-info">
+          <span class="species-no num">No. ${no}</span>
           <span class="species-name">${esc(sp.name_ko)}</span>
-          <span class="species-cat">${esc(sp.category)}</span>
+          <span class="species-cat">${esc(sub)}</span>
           <span class="species-meta num">${esc(meta)}</span>
         </div>
       </button>`;
@@ -587,6 +617,9 @@ function renderDrawer(sp) {
 
   const pbText = sp.pb_cm != null ? `${fmtCm(sp.pb_cm)}<small>cm</small>` : '—';
   const countText = `${sp.catch_count}<small>마리</small>`;
+  const waterList = state.species.filter((s) => s.water_type === sp.water_type);
+  const noIdx = waterList.findIndex((s) => s.slug === sp.slug);
+  const noText = noIdx >= 0 ? ` · No. ${String(noIdx + 1).padStart(2, '0')}` : '';
 
   let historyHtml = '';
   if (sp.history && sp.history.length) {
@@ -617,8 +650,8 @@ function renderDrawer(sp) {
       <button type="button" class="icon-btn drawer-close" id="drawer-close-btn" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
     </div>
     <div class="drawer-body">
-      <div>
-        <p class="eyebrow">${WATER_LABEL[sp.water_type]} · ${esc(sp.category)}</p>
+      <div class="drawer-titleblock">
+        <p class="eyebrow">${WATER_LABEL[sp.water_type]} · ${esc(sp.category)}${noText}</p>
         <h2 class="drawer-title">${esc(sp.name_ko)}<span class="drawer-en">${esc(sp.name_en || '')}</span></h2>
       </div>
       <p class="drawer-desc">${esc(sp.description || '')}</p>
@@ -640,7 +673,7 @@ function renderDrawer(sp) {
       </div>
 
       <div class="drawer-actions">
-        <button type="button" class="btn btn-primary btn-block btn-lg" id="drawer-add-btn">+ 이 어종으로 등록</button>
+        <button type="button" class="btn btn-primary btn-block btn-lg" id="drawer-add-btn">이 어종으로 등록</button>
       </div>
     </div>
   `;
@@ -848,7 +881,7 @@ function updateLegalBanner() {
     items.push(`<div class="lb-item">${ICONS.info}<span><b>${esc(inf.title)}</b> · ${esc(inf.text)}</span></div>`);
   });
   if (sp.min_size_cm != null && !ev.warnings.some((w) => w.type === 'size')) {
-    items.push(`<div class="lb-item">${ICONS.info}<span><b>금지체장</b> · ${esc(sp.name_ko)}은(는) ${sp.min_size_cm}cm 이하${sp.min_size_note ? ` (${esc(sp.min_size_note)})` : ''} 포획 금지</span></div>`);
+    items.push(`<div class="lb-item">${ICONS.info}<span><b>금지체장</b> · ${esc(withJosa(sp.name_ko, '은/는'))} ${sp.min_size_cm}cm 이하${sp.min_size_note ? ` (${esc(sp.min_size_note)})` : ''} 포획 금지</span></div>`);
   }
   if (!sp.banned_period) {
     items.push(`<div class="lb-item">${ICONS.info}<span><b>금어기</b> · ${sp.water_type === 'sea' ? '전국 공통 금어기 없음' : '전국 공통 금어기 없음 · 지자체 고시 확인'}</span></div>`);
@@ -868,6 +901,7 @@ function addViewSkeleton() {
   return `
   <form id="catch-form" class="form-card accent-${form.water}" novalidate>
     <div class="view-head">
+      <p class="view-eyebrow">CATCH LOG · ${isEdit ? 'EDIT ENTRY' : 'NEW ENTRY'}</p>
       <h1 class="view-title">${isEdit ? '기록 수정' : '조과 등록'}</h1>
       <p class="view-sub">${isEdit ? '내용을 고친 뒤 저장해 주세요.' : '사진을 고르면 촬영일시·위치를 자동으로 채워 드립니다.'}</p>
     </div>
@@ -877,8 +911,9 @@ function addViewSkeleton() {
         <span class="section-label">사진 <span class="optional">선택</span></span>
         <input id="photo-input" class="visually-hidden" type="file" accept="image/*">
         <label for="photo-input" id="photo-drop" class="photo-drop">
+          <span class="vf" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <span class="photo-drop-icon">${ICONS.camera}</span>
-          <span class="photo-drop-title">사진 촬영 / 선택</span>
+          <span class="photo-drop-title">사진 선택</span>
           <span class="photo-drop-hint">EXIF 촬영일시·GPS 자동 입력 · 긴 변 1200px로 자동 축소</span>
         </label>
         <div id="photo-preview-box" class="photo-preview" hidden>
@@ -894,7 +929,7 @@ function addViewSkeleton() {
 
     <section class="form-section">
       <div>
-        <span class="section-label">물때 구분</span>
+        <span class="section-label">바다 / 민물</span>
         <div class="water-switch compact" role="group" aria-label="바다/민물 선택">
           <button type="button" class="water-btn ${form.water === 'sea' ? 'is-active' : ''}" data-water="sea">바다</button>
           <button type="button" class="water-btn ${form.water === 'fresh' ? 'is-active' : ''}" data-water="fresh">민물</button>
@@ -929,7 +964,7 @@ function addViewSkeleton() {
         </div>
       </div>
       <div class="field">
-        <span class="section-label">처리</span>
+        <span class="section-label">처리 <span class="optional">포획 · 방생</span></span>
         <div class="seg-switch" role="group" aria-label="포획/방생">
           <button type="button" class="seg-btn ${form.disposition === 'kept' ? 'is-active' : ''}" data-disp="kept">포획</button>
           <button type="button" class="seg-btn ${form.disposition === 'released' ? 'is-active' : ''}" data-disp="released">방생</button>
@@ -1468,6 +1503,7 @@ async function mountRecords() {
   const view = $('#view-records');
   view.innerHTML = `
     <div class="view-head">
+      <p class="view-eyebrow">CATCH LOG · ARCHIVE</p>
       <h1 class="view-title">기록</h1>
       <p class="view-sub" id="records-summary">불러오는 중…</p>
     </div>
@@ -1580,13 +1616,13 @@ async function onRecordAction(e) {
 
 async function mountStats() {
   const view = $('#view-stats');
-  view.innerHTML = '<div class="view-head"><h1 class="view-title">통계</h1><p class="view-sub">불러오는 중…</p></div>';
+  view.innerHTML = '<div class="view-head"><p class="view-eyebrow">FIELD NOTES · STATISTICS</p><h1 class="view-title">통계</h1><p class="view-sub">불러오는 중…</p></div>';
   let data;
   try {
     data = await api('/api/stats');
     state.statsDirty = false;
   } catch (err) {
-    view.innerHTML = `<div class="view-head"><h1 class="view-title">통계</h1></div>
+    view.innerHTML = `<div class="view-head"><p class="view-eyebrow">FIELD NOTES · STATISTICS</p><h1 class="view-title">통계</h1></div>
       <div class="empty-state"><strong>통계를 불러오지 못했습니다</strong>${esc(err.message)}</div>`;
     return;
   }
@@ -1638,6 +1674,7 @@ function renderStats(data) {
 
   view.innerHTML = `
     <div class="view-head">
+      <p class="view-eyebrow">FIELD NOTES · STATISTICS</p>
       <h1 class="view-title">통계</h1>
       <p class="view-sub">지금까지의 기록 요약</p>
     </div>
