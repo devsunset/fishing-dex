@@ -1,7 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261228g';
-import { readExifFromFile } from './exif.js?v=20261228g';
-import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228g';
+import { renderSilhouette } from './silhouettes.js?v=20261228h';
+import { readExifFromFile } from './exif.js?v=20261228h';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228h';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -817,7 +817,7 @@ function parseRoute() {
   else if (path.startsWith('/rankings')) tab = 'rankings';
   else if (path.startsWith('/stats')) tab = 'stats';
   else if (path === '/raids' || path.startsWith('/raids/')) {
-    tab = 'rankings';
+    tab = 'raids';
     const segs = path.split('/').filter(Boolean);
     if (segs.length <= 1) raidRoute = { kind: 'list' };
     else if (segs[1] === 'join') raidRoute = { kind: 'join', code: String(segs[2] || '').toUpperCase() };
@@ -830,7 +830,7 @@ function route() {
   if (!state.authed) return;
   const { tab, params, raidRoute } = parseRoute();
   setActiveTab(tab);
-  const views = { dex: '#view-dex', add: '#view-add', records: '#view-records', rankings: '#view-rankings', stats: '#view-stats' };
+  const views = { dex: '#view-dex', add: '#view-add', records: '#view-records', raids: '#view-raids', rankings: '#view-rankings', stats: '#view-stats' };
   Object.entries(views).forEach(([k, sel]) => { $(sel).hidden = k !== tab; });
   closeDrawer();
   window.scrollTo(0, 0);
@@ -838,9 +838,9 @@ function route() {
   else if (tab === 'add') mountAdd(params);
   else if (tab === 'records') mountRecords();
   else if (tab === 'stats') mountStats();
-  else if (tab === 'rankings') {
-    if (!raidRoute) mountRankings();
-    else if (raidRoute.kind === 'list') mountRaids();
+  else if (tab === 'rankings') mountRankings();
+  else if (tab === 'raids') {
+    if (!raidRoute || raidRoute.kind === 'list') mountRaids();
     else if (raidRoute.kind === 'detail') mountRaidDetail(raidRoute.id);
     else if (raidRoute.kind === 'join') mountRaidJoin(raidRoute.code);
   }
@@ -1919,6 +1919,8 @@ function renderAiIdentifyCard() {
   const box = $('#ai-identify');
   if (!box) return;
   const tip = $('#ai-identify-tip');
+  const aiWrap = box.closest('.ai-card-wrap');
+  if (aiWrap) aiWrap.classList.toggle('is-tip-only', !(form && form.photoBlob));
   if (!form || !form.photoBlob) {
     box.hidden = true;
     box.innerHTML = '';
@@ -2233,144 +2235,137 @@ function addViewSkeleton() {
     </div>
 
     <div class="add-layout">
-      <aside class="add-col add-col-media">
-        <section class="add-card photo-card" aria-label="사진">
-          <div class="add-card-head">
-            <span class="section-label">사진</span>
-            <span class="add-step">01</span>
+      <section class="add-card photo-card" aria-label="사진">
+        <div class="add-card-head">
+          <span class="section-label">사진</span>
+          <span class="add-step">01</span>
+        </div>
+        <input id="photo-input" class="visually-hidden" type="file" accept="image/*,.heic,.heif">
+        <label for="photo-input" id="photo-drop" class="photo-drop">
+          <span class="photo-drop-icon">${ICONS.camera}</span>
+          <span class="photo-drop-title">사진 선택</span>
+          <span class="photo-drop-hint">EXIF 촬영일시·위치 자동 입력 · 고효율(HEIC) 자동 변환</span>
+        </label>
+        <div id="photo-preview-box" class="photo-preview" hidden>
+          <img id="photo-preview-img" alt="선택한 사진 미리보기">
+          <div class="photo-preview-actions">
+            <label for="photo-input" class="btn btn-outline btn-sm">사진 바꾸기</label>
+            <button type="button" id="photo-remove" class="btn btn-quiet btn-sm">사진 빼기</button>
           </div>
-          <input id="photo-input" class="visually-hidden" type="file" accept="image/*,.heic,.heif">
-          <label for="photo-input" id="photo-drop" class="photo-drop">
-            <span class="photo-drop-icon">${ICONS.camera}</span>
-            <span class="photo-drop-title">사진 선택</span>
-            <span class="photo-drop-hint">EXIF 촬영일시·위치 자동 입력 · 고효율(HEIC) 자동 변환</span>
-          </label>
-          <div id="photo-preview-box" class="photo-preview" hidden>
-            <img id="photo-preview-img" alt="선택한 사진 미리보기">
-            <div class="photo-preview-actions">
-              <label for="photo-input" class="btn btn-outline btn-sm">사진 바꾸기</label>
-              <button type="button" id="photo-remove" class="btn btn-quiet btn-sm">사진 빼기</button>
-            </div>
+        </div>
+        <p id="photo-status" class="photo-status" hidden></p>
+      </section>
+      <section class="add-card ai-card-wrap${form.photoBlob ? '' : ' is-tip-only'}" aria-label="AI 어종 판별">
+        <div class="add-card-head">
+          <span class="section-label">AI 어종 판별</span>
+          <span class="add-step">AI</span>
+        </div>
+        <div id="ai-identify" class="ai-identify" hidden></div>
+        <p id="ai-identify-tip" class="ai-tip">사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.</p>
+      </section>
+      <section class="add-card" aria-label="수역과 어종">
+        <div class="add-card-head">
+          <span class="section-label">수역 · 어종</span>
+          <span class="add-step">02</span>
+        </div>
+        <div class="add-field-block">
+          <span class="section-label sub-label">바다 / 민물</span>
+          <div class="water-switch compact" role="group" aria-label="바다/민물 선택">
+            <button type="button" class="water-btn ${form.water === 'sea' ? 'is-active' : ''}" data-water="sea">바다</button>
+            <button type="button" class="water-btn ${form.water === 'fresh' ? 'is-active' : ''}" data-water="fresh">민물</button>
           </div>
-          <p id="photo-status" class="photo-status" hidden></p>
-        </section>
+        </div>
+        <div class="add-field-block">
+          <label class="section-label sub-label" for="species-search">어종</label>
+          <div id="selected-species" class="selected-species" hidden></div>
+          <div id="species-search-box" class="search-box">
+            <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
+            <input id="species-search" class="input search-input" type="search" placeholder="어종명 검색 (초성 가능 · 예: ㄱㅇ)" autocomplete="off" enterkeyhint="search">
+          </div>
+          <p id="species-results-hint" class="species-results-hint" hidden></p>
+          <ul id="species-results" class="species-results" role="listbox" aria-label="어종 검색 결과"></ul>
+          <button type="button" id="species-add-custom" class="species-add-custom" hidden>찾는 어종이 없나요? <b>새 어종 직접 추가</b></button>
+        </div>
+      </section>
 
-        <section class="add-card ai-card-wrap" aria-label="AI 어종 판별">
-          <div class="add-card-head">
-            <span class="section-label">AI 어종 판별</span>
-            <span class="add-step">AI</span>
-          </div>
-          <div id="ai-identify" class="ai-identify" hidden></div>
-          <p id="ai-identify-tip" class="ai-tip">사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.</p>
-        </section>
+      <div id="legal-banner" class="legal-banner" hidden></div>
 
-        <section class="add-card add-summary-card" aria-label="등록 요약">
-          <div class="add-card-head">
-            <span class="section-label">등록 요약</span>
-            <span class="add-step">${isEdit ? 'EDIT' : 'SUMMARY'}</span>
+      <section class="add-card" aria-label="촬영 일시와 크기">
+        <div class="add-card-head">
+          <span class="section-label">촬영 일시 · 크기</span>
+          <span class="add-step">03</span>
+        </div>
+        <div class="add-field-block">
+          <label class="section-label sub-label" for="f-caught-at">날짜 · 시간</label>
+          <button type="button" id="f-caught-at" class="input cdrop-trigger datetime-trigger num" aria-haspopup="dialog" aria-label="날짜 · 시간 선택">
+            <span class="cdrop-label" id="f-caught-at-label-text"></span>
+            <svg class="cdrop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+        </div>
+        <div class="field-grid two">
+          <div class="field">
+            <label class="section-label sub-label" for="f-length">체장 (cm)</label>
+            <input id="f-length" class="input num" type="number" inputmode="decimal" step="0.1" min="0" max="300" placeholder="예: 32.5" value="${esc(form.lengthCm)}">
           </div>
-          <div id="raid-link-banner" class="raid-link-banner" hidden></div>
-          <dl class="add-summary" id="add-summary"></dl>
-          <p id="form-error" class="form-error" role="alert" hidden></p>
-          <div class="form-actions add-actions">
-            <button type="submit" id="catch-submit" class="btn btn-primary btn-block btn-lg">${isEdit ? '수정 저장하기' : '도감에 등록하기'}</button>
-            ${isEdit ? '<button type="button" id="catch-cancel" class="btn btn-quiet btn-block">수정 취소</button>' : ''}
+          <div class="field">
+            <label class="section-label sub-label" for="f-weight">무게 (kg) <span class="optional">선택</span></label>
+            <input id="f-weight" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="500" placeholder="예: 0.8" value="${esc(form.weightKg)}">
           </div>
-        </section>
-      </aside>
+        </div>
+      </section>
 
-      <div class="add-col add-col-fields">
-        <section class="add-card" aria-label="수역과 어종">
-          <div class="add-card-head">
-            <span class="section-label">수역 · 어종</span>
-            <span class="add-step">02</span>
+      <section class="add-card" aria-label="채비와 장소">
+        <div class="add-card-head">
+          <span class="section-label">채비 · 포인트 · 메모</span>
+          <span class="add-step">04</span>
+        </div>
+        <div class="add-field-block">
+          <label class="section-label sub-label" for="f-bait">채비 · 미끼</label>
+          <div class="suggest-field">
+            <input id="f-bait" class="input" type="text" maxlength="100" placeholder="예: 생새우, 지그헤드" autocomplete="off" value="${esc(form.bait)}">
+            <div id="f-bait-suggest" class="inline-suggest" role="listbox" aria-label="미끼·채비 추천" hidden></div>
           </div>
-          <div class="add-field-block">
-            <span class="section-label sub-label">바다 / 민물</span>
-            <div class="water-switch compact" role="group" aria-label="바다/민물 선택">
-              <button type="button" class="water-btn ${form.water === 'sea' ? 'is-active' : ''}" data-water="sea">바다</button>
-              <button type="button" class="water-btn ${form.water === 'fresh' ? 'is-active' : ''}" data-water="fresh">민물</button>
+        </div>
+        <div class="add-field-block">
+          <label class="section-label sub-label" for="f-spot">포인트명</label>
+          <div class="suggest-field">
+            <input id="f-spot" class="input" type="text" maxlength="80" placeholder="예: 시화방조제, 영흥도 진두항" autocomplete="off" value="${esc(form.spotName)}">
+            <div id="f-spot-suggest" class="inline-suggest" role="listbox" aria-label="포인트 추천" hidden></div>
+          </div>
+        </div>
+        <div class="add-field-block">
+          <span class="section-label sub-label">좌표 <span class="optional">선택 · EXIF 또는 현재 위치</span></span>
+          <div class="coords-block">
+            <div class="coords-inputs">
+              <input id="f-lat" class="input num" type="number" step="0.000001" min="-90" max="90" inputmode="decimal" placeholder="위도 (lat)" aria-label="위도" value="${form.lat != null ? esc(form.lat) : ''}">
+              <input id="f-lng" class="input num" type="number" step="0.000001" min="-180" max="180" inputmode="decimal" placeholder="경도 (lng)" aria-label="경도" value="${form.lng != null ? esc(form.lng) : ''}">
+            </div>
+            <div class="coords-row">
+              <button type="button" id="geo-btn" class="btn btn-outline btn-geo">현재 위치 가져오기</button>
+              <button type="button" id="geo-clear" class="btn btn-quiet" ${form.lat != null && form.lng != null ? '' : 'hidden'}>좌표 지우기</button>
             </div>
           </div>
-          <div class="add-field-block">
-            <label class="section-label sub-label" for="species-search">어종</label>
-            <div id="selected-species" class="selected-species" hidden></div>
-            <div id="species-search-box" class="search-box">
-              <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
-              <input id="species-search" class="input search-input" type="search" placeholder="어종명 검색 (초성 가능 · 예: ㄱㅇ)" autocomplete="off" enterkeyhint="search">
-            </div>
-            <p id="species-results-hint" class="species-results-hint" hidden></p>
-            <ul id="species-results" class="species-results" role="listbox" aria-label="어종 검색 결과"></ul>
-            <button type="button" id="species-add-custom" class="species-add-custom" hidden>찾는 어종이 없나요? <b>새 어종 직접 추가</b></button>
-          </div>
-        </section>
+          <p id="geo-status" class="field-hint" hidden></p>
+        </div>
+        <div class="add-field-block">
+          <label class="section-label sub-label" for="f-memo">메모 <span class="optional">선택</span></label>
+          <textarea id="f-memo" class="input textarea" rows="3" maxlength="1000" placeholder="날씨, 조황, 채비 팁 등">${esc(form.memo)}</textarea>
+        </div>
+      </section>
 
-        <div id="legal-banner" class="legal-banner" hidden></div>
-
-        <section class="add-card" aria-label="촬영 일시와 크기">
-          <div class="add-card-head">
-            <span class="section-label">촬영 일시 · 크기</span>
-            <span class="add-step">03</span>
-          </div>
-          <div class="add-field-block">
-            <label class="section-label sub-label" for="f-caught-at">날짜 · 시간</label>
-            <button type="button" id="f-caught-at" class="input cdrop-trigger datetime-trigger num" aria-haspopup="dialog" aria-label="날짜 · 시간 선택">
-              <span class="cdrop-label" id="f-caught-at-label-text"></span>
-              <svg class="cdrop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-            </button>
-          </div>
-          <div class="field-grid two">
-            <div class="field">
-              <label class="section-label sub-label" for="f-length">체장 (cm)</label>
-              <input id="f-length" class="input num" type="number" inputmode="decimal" step="0.1" min="0" max="300" placeholder="예: 32.5" value="${esc(form.lengthCm)}">
-            </div>
-            <div class="field">
-              <label class="section-label sub-label" for="f-weight">무게 (kg) <span class="optional">선택</span></label>
-              <input id="f-weight" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="500" placeholder="예: 0.8" value="${esc(form.weightKg)}">
-            </div>
-          </div>
-        </section>
-
-        <section class="add-card" aria-label="채비와 장소">
-          <div class="add-card-head">
-            <span class="section-label">채비 · 포인트 · 메모</span>
-            <span class="add-step">04</span>
-          </div>
-          <div class="add-field-block">
-            <label class="section-label sub-label" for="f-bait">채비 · 미끼</label>
-            <div class="suggest-field">
-              <input id="f-bait" class="input" type="text" maxlength="100" placeholder="예: 생새우, 지그헤드" autocomplete="off" value="${esc(form.bait)}">
-              <div id="f-bait-suggest" class="inline-suggest" role="listbox" aria-label="미끼·채비 추천" hidden></div>
-            </div>
-          </div>
-          <div class="add-field-block">
-            <label class="section-label sub-label" for="f-spot">포인트명</label>
-            <div class="suggest-field">
-              <input id="f-spot" class="input" type="text" maxlength="80" placeholder="예: 시화방조제, 영흥도 진두항" autocomplete="off" value="${esc(form.spotName)}">
-              <div id="f-spot-suggest" class="inline-suggest" role="listbox" aria-label="포인트 추천" hidden></div>
-            </div>
-          </div>
-          <div class="add-field-block">
-            <span class="section-label sub-label">좌표 <span class="optional">선택 · EXIF 또는 현재 위치</span></span>
-            <div class="coords-block">
-              <div class="coords-inputs">
-                <input id="f-lat" class="input num" type="number" step="0.000001" min="-90" max="90" inputmode="decimal" placeholder="위도 (lat)" aria-label="위도" value="${form.lat != null ? esc(form.lat) : ''}">
-                <input id="f-lng" class="input num" type="number" step="0.000001" min="-180" max="180" inputmode="decimal" placeholder="경도 (lng)" aria-label="경도" value="${form.lng != null ? esc(form.lng) : ''}">
-              </div>
-              <div class="coords-row">
-                <button type="button" id="geo-btn" class="btn btn-outline btn-geo">현재 위치 가져오기</button>
-                <button type="button" id="geo-clear" class="btn btn-quiet" ${form.lat != null && form.lng != null ? '' : 'hidden'}>좌표 지우기</button>
-              </div>
-            </div>
-            <p id="geo-status" class="field-hint" hidden></p>
-          </div>
-          <div class="add-field-block">
-            <label class="section-label sub-label" for="f-memo">메모 <span class="optional">선택</span></label>
-            <textarea id="f-memo" class="input textarea" rows="3" maxlength="1000" placeholder="날씨, 조황, 채비 팁 등">${esc(form.memo)}</textarea>
-          </div>
-        </section>
-
-      </div>
+      <section class="add-card add-summary-card" aria-label="등록 요약">
+        <div class="add-card-head">
+          <span class="section-label">등록 요약</span>
+          <span class="add-step">${isEdit ? 'EDIT' : 'SUMMARY'}</span>
+        </div>
+        <div id="raid-link-banner" class="raid-link-banner" hidden></div>
+        <dl class="add-summary" id="add-summary"></dl>
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+        <div class="form-actions add-actions">
+          <button type="submit" id="catch-submit" class="btn btn-primary btn-block btn-lg">${isEdit ? '수정 저장하기' : '도감에 등록하기'}</button>
+          ${isEdit ? '<button type="button" id="catch-cancel" class="btn btn-quiet btn-block">수정 취소</button>' : ''}
+        </div>
+      </section>
     </div>
   </form>`;
 }
@@ -2733,7 +2728,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228g';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228h';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
@@ -4182,7 +4177,6 @@ async function mountRankings() {
         <h1 class="view-title">랭킹</h1>
         <p class="view-sub">공개를 켠 낚시꾼들의 기록으로 겨루는 수집왕 · 대물왕 · 조과왕</p>
       </div>
-      ${rankSubnav('all')}
       <div class="rank-tabs" role="tablist" aria-label="랭킹 종류">
         <button type="button" role="tab" class="rank-tab" data-rank-type="collection">수집왕</button>
         <button type="button" role="tab" class="rank-tab" data-rank-type="bigfish">대물왕</button>
@@ -4417,11 +4411,6 @@ function renderRankings(data) {
 
 /* ───────────────────────── 레이드 (프라이빗 낚시 내기방) ───────────────────────── */
 
-function rankSubnav(active) {
-  const item = (id, href, label) => `<a class="rank-subnav-item ${active === id ? 'is-active' : ''}" href="${href}" role="tab" aria-selected="${active === id ? 'true' : 'false'}" data-subnav="${id}">${label}</a>`;
-  return `<nav class="rank-subnav" role="tablist" aria-label="전체 랭킹과 레이드">${item('all', '#/rankings', '전체 랭킹')}${item('raids', '#/raids', '레이드')}</nav>`;
-}
-
 function raidDateObj(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(s || ''));
   if (!m) return null;
@@ -4485,19 +4474,18 @@ function raidValueHtml(e) {
 }
 
 async function mountRaids() {
-  const view = $('#view-rankings');
+  const view = $('#view-raids');
   if (!view) return;
   view.innerHTML = `
     <div class="wrap raids-wrap">
-      <div class="view-head rank-head">
-        <h1 class="view-title">랭킹</h1>
-        <p class="view-sub">공개 랭킹과 프라이빗 레이드</p>
+      <div class="view-head raid-head">
+        <h1 class="view-title">레이드</h1>
+        <p class="view-sub">친구끼리 초대 코드로 모여 겨루는 프라이빗 낚시 내기방</p>
       </div>
-      ${rankSubnav('raids')}
       <div class="raids-top">
         <div class="raids-intro">
-          <h2 class="raids-title">레이드</h2>
-          <p class="raids-sub">친구끼리 초대 코드로 모여 겨루는 프라이빗 낚시 내기방</p>
+          <h2 class="raids-title">내 레이드</h2>
+          <p class="raids-sub">진행 중인 방과 초대 링크를 여기서 바로 관리하세요</p>
         </div>
         <div class="raids-actions">
           <button type="button" class="btn btn-primary" id="raid-create-btn">+ 레이드 만들기</button>
@@ -4525,7 +4513,8 @@ async function loadRaids() {
 
 function raidCardHtml(r) {
   const meta = raidMetricMeta(r.metric);
-  return `<a class="raid-card ${r.ended ? 'is-ended' : ''}" href="#/raids/${r.id}" data-raid-card="${r.id}">
+  return `<article class="raid-card ${r.ended ? 'is-ended' : ''}" data-raid-card="${r.id}">
+    <a class="raid-card-hit" href="#/raids/${r.id}" aria-label="${esc(r.title)} 레이드 방 열기"></a>
     <div class="raid-card-top">
       <span class="raid-metric-badge metric-${r.metric}">${esc(meta.label)}</span>
       <span class="raid-dday ${r.ended ? 'is-ended' : ''}">${esc(raidDday(r))}</span>
@@ -4544,7 +4533,10 @@ function raidCardHtml(r) {
       <span class="raid-card-code num">#${esc(r.code)}</span>
       ${r.is_host ? '<span class="raid-host-chip">방장</span>' : ''}
     </div>
-  </a>`;
+    ${r.ended ? '' : `<div class="raid-card-actions">
+      <button type="button" class="btn btn-outline btn-sm raid-card-invite" data-raid-invite="${esc(r.code)}" aria-label="${esc(r.title)} 초대 링크 복사">초대 링크</button>
+    </div>`}
+  </article>`;
 }
 
 function renderRaidsList(res) {
@@ -4574,6 +4566,83 @@ function renderRaidsList(res) {
     </section>`;
   }
   body.innerHTML = html;
+  $$('[data-raid-invite]', body).forEach((btn) => btn.addEventListener('click', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const code = btn.dataset.raidInvite || '';
+    const ok = await copyToClipboard(raidInviteUrl(code));
+    toast(ok ? '초대 링크를 복사했습니다.' : '복사하지 못했습니다. 주소를 길게 눌러 복사해 주세요.');
+  }));
+}
+
+function shareInviteSupported() {
+  return typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+}
+
+// 레이드 생성 직후 / 초대 링크 안내 모달 — 6자리 코드 · 전체 링크 · 복사 · 공유(지원 시)
+function openRaidInviteModal(raid, { justCreated = false } = {}) {
+  const root = $('#modal-root');
+  if (!root) return;
+  const url = raidInviteUrl(raid.code);
+  const shareBtn = shareInviteSupported()
+    ? `<button type="button" class="btn btn-outline" id="raid-invite-share">공유하기</button>`
+    : '';
+  root.innerHTML = `
+    <div class="modal-card raid-share-modal" id="raid-share-modal" role="dialog" aria-modal="true" aria-label="${justCreated ? '레이드 생성 완료 · 초대' : '레이드 초대'}">
+      <span class="add-kicker">${justCreated ? 'RAID CREATED' : 'RAID INVITE'}</span>
+      <h2 class="raid-modal-title">${justCreated ? '레이드를 만들었습니다' : '레이드 초대'}</h2>
+      <p class="raid-modal-sub">${justCreated
+        ? `‘${esc(raid.title)}’ 방이 열렸습니다. 아래 초대 링크를 친구에게 보내면 이 레이드에 함께 참가합니다.`
+        : `‘${esc(raid.title)}’ 레이드 초대 링크입니다.`}</p>
+      <div class="raid-invite-code raid-share-code"><span>초대 코드</span><b class="num" id="raid-share-code">${esc(raid.code)}</b></div>
+      <div class="field raid-share-link-field">
+        <label class="field-label" for="raid-share-link">초대 링크</label>
+        <input id="raid-share-link" class="input num raid-share-link" type="text" readonly value="${esc(url)}" aria-label="초대 링크">
+      </div>
+      <p class="field-hint">링크를 받은 친구는 로그인·회원가입 후 바로 참가 확인 화면으로 이동합니다.</p>
+      <p id="raid-share-toast-note" class="raid-share-note" role="status" hidden></p>
+      <div class="raid-share-actions">
+        <button type="button" class="btn btn-primary btn-block btn-lg" id="raid-invite-copy-link">초대 링크 복사</button>
+        <div class="raid-share-row">
+          <button type="button" class="btn btn-outline" id="raid-invite-copy-code">코드만 복사</button>
+          ${shareBtn}
+        </div>
+        <button type="button" class="btn btn-quiet btn-block" id="raid-invite-open">${justCreated ? '레이드 방으로 들어가기' : '레이드 방으로 이동'}</button>
+      </div>
+    </div>`;
+  root.hidden = false;
+  document.body.classList.add('no-scroll');
+  state.closeModalFn = closeModal;
+  root.onclick = (e) => { if (e.target === root) closeModal(); };
+  const linkInput = $('#raid-share-link', root);
+  linkInput.addEventListener('focus', () => linkInput.select());
+  $('#raid-invite-copy-link', root).addEventListener('click', async () => {
+    const ok = await copyToClipboard(url);
+    if (ok) linkInput.select();
+    toast(ok ? '초대 링크를 복사했습니다.' : '복사하지 못했습니다. 링크를 길게 눌러 복사해 주세요.');
+  });
+  $('#raid-invite-copy-code', root).addEventListener('click', async () => {
+    const ok = await copyToClipboard(raid.code);
+    toast(ok ? `초대 코드 ${raid.code}를 복사했습니다.` : '복사하지 못했습니다.');
+  });
+  $('#raid-invite-share', root)?.addEventListener('click', async () => {
+    try {
+      await navigator.share({
+        title: `낚시도감 레이드 · ${raid.title}`,
+        text: `낚시도감 레이드 초대 · ${raid.title} (초대 코드 ${raid.code})`,
+        url,
+      });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      toast('공유 시트를 열지 못했습니다. 초대 링크를 복사해 주세요.');
+    }
+  });
+  $('#raid-invite-open', root).addEventListener('click', () => {
+    closeModal();
+    const target = `#/raids/${raid.id}`;
+    if (location.hash === target) route(); else location.hash = target;
+  });
+  setTimeout(() => $('#raid-invite-copy-link', root)?.focus(), 30);
 }
 
 function openRaidJoinModal(prefill = '') {
@@ -4727,9 +4796,7 @@ function openRaidCreateModal(draft = null) {
       closeModal();
       state.raidDraft = null;
       state.raids.list = null;
-      toast(`레이드를 만들었습니다 · 초대 코드 ${res.raid.code}`);
-      const target = `#/raids/${res.raid.id}`;
-      if (location.hash === target) route(); else location.hash = target;
+      openRaidInviteModal(res.raid, { justCreated: true });
     } catch (err) {
       showErr(err.message || '레이드를 만들지 못했습니다.');
       submitBtn.disabled = false; submitBtn.textContent = '레이드 만들기';
@@ -4739,15 +4806,14 @@ function openRaidCreateModal(draft = null) {
 }
 
 async function mountRaidJoin(code) {
-  const view = $('#view-rankings');
+  const view = $('#view-raids');
   if (!view) return;
   view.innerHTML = `
     <div class="wrap raids-wrap">
-      <div class="view-head rank-head">
-        <h1 class="view-title">랭킹</h1>
-        <p class="view-sub">공개 랭킹과 프라이빗 레이드</p>
+      <div class="view-head raid-head">
+        <h1 class="view-title">레이드 초대</h1>
+        <p class="view-sub">초대 정보를 확인하고 레이드에 참가하세요</p>
       </div>
-      ${rankSubnav('raids')}
       <div id="raid-join-body"><div class="rank-loading">초대 정보를 확인하는 중…</div></div>
     </div>`;
   const body = $('#raid-join-body', view);
@@ -4806,16 +4872,15 @@ async function mountRaidJoin(code) {
 }
 
 async function mountRaidDetail(id) {
-  const view = $('#view-rankings');
+  const view = $('#view-raids');
   if (!view) return;
   const rid = Number(id);
   view.innerHTML = `
     <div class="wrap raids-wrap">
-      <div class="view-head rank-head">
-        <h1 class="view-title">랭킹</h1>
-        <p class="view-sub">공개 랭킹과 프라이빗 레이드</p>
+      <div class="view-head raid-head">
+        <h1 class="view-title">레이드</h1>
+        <p class="view-sub">친구끼리 초대 코드로 모여 겨루는 프라이빗 낚시 내기방</p>
       </div>
-      ${rankSubnav('raids')}
       <div id="raid-detail-body"><div class="rank-loading">레이드를 불러오는 중…</div></div>
     </div>`;
   if (!Number.isInteger(rid) || rid <= 0) { renderRaidDetailError('잘못된 레이드 주소입니다.'); return; }

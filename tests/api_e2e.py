@@ -145,13 +145,13 @@ def run_all(R, B):
     r = anon.get(f'{B}/app.js')
     R.check('app.js 200 (rankings + share card)', r.status_code == 200 and 'renderSilhouette' in r.text
             and 'mountRankings' in r.text and 'buildShareCardCanvas' in r.text)
-    app_js_e = anon.get(f'{B}/app.js?v=20261228g')
+    app_js_e = anon.get(f'{B}/app.js?v=20261228h')
     app_js = app_js_e.text
-    R.check('app.js?v=20261228g 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
+    R.check('app.js?v=20261228h 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
     html_root = anon.get(f'{B}/').text
-    R.check('index.html ?v=20261228g 통일 (styles/app/아이콘/manifest)',
-            all(q in html_root for q in ['/styles.css?v=20261228g', '/app.js?v=20261228g', '/favicon.ico?v=20261228g',
-                                         '/apple-touch-icon.png?v=20261228g', '/manifest.webmanifest?v=20261228g']),
+    R.check('index.html ?v=20261228h 통일 (styles/app/아이콘/manifest)',
+            all(q in html_root for q in ['/styles.css?v=20261228h', '/app.js?v=20261228h', '/favicon.ico?v=20261228h',
+                                         '/apple-touch-icon.png?v=20261228h', '/manifest.webmanifest?v=20261228h']),
             html_root[:120])
     R.check('app.js 회귀: 단일 메모리 읽기(file.arrayBuffer 1회) → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in app_js
@@ -1547,18 +1547,21 @@ def run_raid_checks(R, B):
             and H.get(f'{B}/api/catches/{HC1}').status_code == 200)
 
     # (14) 소스/정적 검증 — 레이드 UI · 커스텀 컨트롤 0건
-    js = requests.get(f'{B}/app.js?v=20261228g').text
-    css = requests.get(f'{B}/styles.css?v=20261228g').text
+    js = requests.get(f'{B}/app.js?v=20261228h').text
+    css = requests.get(f'{B}/styles.css?v=20261228h').text
     html = requests.get(f'{B}/').text
-    R.check('raid: 프런트 소스에 레이드 라우트·화면·결과 카드·API 연계 포함',
+    R.check('raid: 프런트 소스에 레이드 라우트·화면·결과 카드·API 연계 · 상/하단 레이드 단독 메뉴 포함',
             all(k in js for k in ['mountRaids', 'mountRaidDetail', 'mountRaidJoin', 'openRaidCreateModal', 'openRaidJoinModal',
-                                  'buildRaidShareCardCanvas', 'downloadRaidShareCard', 'rankSubnav', "api('/api/raids'", '/api/raids/join', '#/raids/join/',
+                                  'buildRaidShareCardCanvas', 'downloadRaidShareCard', 'openRaidInviteModal', 'data-raid-invite',
+                                  "api('/api/raids'", '/api/raids/join', '#/raids/join/',
                                   '#/add?raid=', 'updateAddSummary', 'raid-link-banner'])
-            and all(k in css for k in ['.rank-subnav', '.raid-card', '.raid-hero', '.raid-feed', '.add-summary', '.raid-invite-card', '.raid-create-modal']))
+            and all(k in css for k in ['.raid-card', '.raid-card-hit', '.raid-card-invite', '.raid-hero', '.raid-feed', '.add-summary',
+                                       '.raid-share-modal', '.raid-invite-card', '.raid-create-modal'])
+            and html.count('data-tab="raids"') == 2 and 'rankSubnav' not in js and '.rank-subnav' not in css)
     R.check('raid: 네이티브 컨트롤 0건 규칙 유지 (<select·datetime-local·date·time·datalist·alert/confirm/prompt)',
             all(p not in (html + '\n' + js) for p in ['<select', 'type="datetime-local"', 'type="date"', 'type="time"', '<datalist', 'alert(', 'confirm(', 'prompt(']))
-    R.check('raid: index.html 캐시 버스팅 ?v=20261228g · 이전 f 잔존 0건',
-            '/app.js?v=20261228g' in html and '/styles.css?v=20261228g' in html and '20261228f' not in html)
+    R.check('raid: index.html 캐시 버스팅 ?v=20261228h · 이전 g 잔존 0건',
+            '/app.js?v=20261228h' in html and '/styles.css?v=20261228h' in html and '20261228g' not in html)
 
 
 def run_identify_checks(R, port_a=8792, port_b=8793):
@@ -1597,13 +1600,13 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
 
         # 정적: 스킨 · AI 카드 · 2열 등록 · CSP 해시
         html = requests.get(f'{B}/').text
-        css = requests.get(f'{B}/styles.css?v=20261228g').text
-        js = requests.get(f'{B}/app.js?v=20261228g').text
-        exif_js = requests.get(f'{B}/exif.js?v=20261228g').text
+        css = requests.get(f'{B}/styles.css?v=20261228h').text
+        js = requests.get(f'{B}/app.js?v=20261228h').text
+        exif_js = requests.get(f'{B}/exif.js?v=20261228h').text
         csp = requests.get(f'{B}/').headers.get('content-security-policy', '')
-        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261228g',
+        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261228h',
                 "localStorage.getItem('fdx_theme')" in html and 'id="login-theme-btn"' in html
-                and '/styles.css?v=20261228g' in html and '/app.js?v=20261228g' in html and '20261228e' not in html)
+                and '/styles.css?v=20261228h' in html and '/app.js?v=20261228h' in html and '20261228g' not in html)
         R.check('theme: CSP script-src 에 인라인 테마 스크립트 sha256 해시 포함',
                 "script-src 'self' 'sha256-" in csp, csp[:160])
         R.check('theme: CSS 스킨 4종 토큰(light·ivory·dark·ocean 배경/포인트)',
@@ -1613,8 +1616,10 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
                                        '--sea: #0D5C6E', '--fresh: #235D43']))
         R.check('theme: CSS 스킨 선택 UI(.theme-grid/.theme-swatch/.login-theme-btn) + 다크 대비 시맨틱 토큰',
                 all(k in css for k in ['.theme-grid', '.theme-swatch', '.login-theme-btn', '--on-ink', '--primary-bg', '--podium-silver-bg']))
-        R.check('add: CSS 2열 등록(.add-layout/.add-card) + AI 카드(.ai-card/.ai-cand/.ai-skeleton)',
-                all(k in css for k in ['.add-layout', '.add-card', '.ai-card', '.ai-cand', '.ai-skeleton', 'grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr)']))
+        R.check('add: CSS 단일 중앙 컬럼(.add-form max-width 680px · .add-layout/.add-card/.add-summary-card) + AI 카드(.ai-card/.ai-cand/.ai-skeleton) · 2열/sticky 잔존 0건',
+                all(k in css for k in ['.add-layout', '.add-card', '.ai-card', '.ai-cand', '.ai-skeleton', '.add-summary-card',
+                                       '.add-form { width: 100%; max-width: 680px; margin: 0 auto;', '.ai-card-wrap.is-tip-only'])
+                and '0.94fr' not in css and 'add-col-media' not in css and 'add-col-fields' not in css)
         R.check('app: 스킨 적용/순환 · AI 판별 호출/후보 탭/새 어종 · HEIC EXIF 는 항상 exifBlob 에서',
                 all(k in js for k in ['fdx_theme', 'applyTheme', 'cycleTheme', 'data-theme-opt', 'startAiIdentify',
                                       'renderAiIdentifyCard', 'data-ai-cand', "api('/api/identify'", 'defaultName',
