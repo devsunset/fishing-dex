@@ -76,7 +76,8 @@ export function parseCatchPayload(body) {
   const memo = cleanText(body.memo, 1000);
   if (memo === null) return { ok: false, error: '메모는 1000자 이내로 입력해 주세요.', field: 'memo' };
 
-  const disposition = body.disposition === 'released' ? 'released' : body.disposition === 'kept' || body.disposition == null || body.disposition === '' ? 'kept' : null;
+  // 하위호환: UI 에서는 처리(포획/방생)를 더 이상 받지 않는다. 보내지 않으면 기본 'kept'.
+  const disposition = body.disposition === 'released' ? 'released' : body.disposition === 'kept' || body.disposition === 'keep' || body.disposition == null || body.disposition === '' ? 'kept' : null;
   if (!disposition) return { ok: false, error: '포획/방생 값이 올바르지 않습니다.', field: 'disposition' };
 
   const hasLat = !(body.lat === undefined || body.lat === null || body.lat === '');

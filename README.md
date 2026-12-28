@@ -1,7 +1,7 @@
 # 낚시도감 (fishing-dex)
 
 실제 낚시로 잡은 고기를 **바다 / 민물**로 나눠 모으는 **멀티유저 낚시도감** 웹앱.
-아이디 + 비밀번호로 가입해 각자 도감을 관리하고, **수집왕 · 대물왕 · 조과왕** 랭킹으로 겨루며, 조과를 **인증 카드 PNG(1080×1350)** 로 저장할 수 있습니다.
+아이디 + 비밀번호로 가입해 각자 도감을 관리하고, **수집왕 · 대물왕 · 조과왕** 랭킹으로 겨루며, **업적 뱃지 18종**(GitHub Achievements 스타일 전용 SVG 엠블럼)을 모으고, 조과를 **인증 카드 PNG(1080×1350)** 로 저장할 수 있습니다.
 Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, 사진은 **D1(BLOB)** 에 저장합니다(`photo_storage: "d1"`, R2 미사용).
 
 - 화이트 + 쿨그레이 + 단일 포인트 컬러의 절제된 프로덕트 UI — 순백 바탕(`#FFFFFF`)·연회색 면(`#F5F6F8`)·헤어라인(`#E8EAEE`), 텍스트 `#111318`/`#6B7280`, 포인트는 바다 활성 `#0B5A7A` · 민물 활성 `#1B6148` · 경고 `#C0392B`만 사용. 그라데이션 히어로·장식 영문 아이브로우·박스 테두리 없음 (Pretendard 자체 호스팅, 이모지 없음)
@@ -17,12 +17,13 @@ Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, �
 | 탭 | 내용 |
 | --- | --- |
 | **도감** | 화이트 슬림 헤드 — **`바다 90` / `민물 45` 언더라인 탭**(바다 활성 `#0B5A7A` · 민물 활성 `#1B6148`) + 우측 `0 / 90` · `%` · 2px 진행 바 · **수집왕 랭킹 요약 링크**(`수집왕 4위 · 2종 →`). 검색창(연회색 면 입력) + **`+ 추가`**, 시즌 한 줄 요약(`12월 제철 33종 · 금어기 3종`), 상태·카테고리 칩(모바일은 `전체 · 지금 제철 · 잡은 어종 · 미등록` + 카테고리를 한 줄로 통합, 카테고리 칩 재탭으로 해제), 29CM/무신사식 **테두리 없는 4:3 연회색 썸네일 + 어종명·분류(+기록 시 `PB 28.5cm · 1마리`)** 카드 — 미등록은 저채도 일러스트, `제철`은 포인트 컬러 텍스트, `금어기`는 레드 텍스트만, 어종 상세 드로어(제철·희귀도 3점·금어기 `지금 금어기`·금지체장·내 PB·히스토리·`이 어종으로 등록`) |
-| **등록** | 사진 선택/촬영 → **HEIC(삼성 고효율 사진) 자동 감지·JPG 변환**(MIME·확장자·매직바이트 3중 감지 → HEIC일 때만 `heic-to` CSP 빌드 지연 로드, 실패 시 구체 안내) → 클라이언트 EXIF 촬영일시·GPS 자동 입력 → **4단계 디코드 폴백**(축소 `createImageBitmap` → 일반 `createImageBitmap` → `Image` objectURL → `FileReader` dataURL, 빈 MIME·대형 고화소 대응) → Canvas 리사이즈(긴 변 1200px·품질 0.82 WebP/JPEG·700KB 가드) → 바다/민물 → 어종 초성 검색/선택(+`새 어종 직접 추가`) → **금어기·금지체장 자동 경고 배너 + PB 힌트**(한국어 받침 조사: `쥐노래미는`·`우럭은`) → 체장·무게·미끼·포인트·좌표·포획/방생·메모 → 저장 시 서버가 첫 포획/신기록(+X.Xcm) 판정 → 결과 모달(**`인증 카드 저장`** 포함) |
-| **기록** | 최신순 타임라인, 바다/민물·포획/방생·포인트 필터, 사진·체장·PB·방생 배지·미끼·무게·메모, 외부 지도 링크(카카오맵/네이버지도/어항 지도), **`인증 카드 저장`**, 수정·삭제 |
-| **랭킹** | 3보드 — **수집왕**(등록 어종 수, `전체/바다/민물`), **대물왕**(최고 체장 — 전체 또는 **어종별 PB 랭킹 드롭다운** `광어·감성돔·우럭·참돔·배스…`), **조과왕**(누적 마릿수, `전체/올해/이번 달` + 수역). **1~3위 오션(`#0B5A7A`)/실버/차콜 미니멀 포디엄 카드**(영문 메달 라벨 없이 `1위`~`3위` 타이포, 내 카드는 `내 기록` 표시), 4위~ 헤어라인 리스트 로우(내 계정은 연회색 `is-me` 하이라이트), **내 순위 카드**(순위·수치·상위 %·참가 인원, 30위 밖이나 기록 0이어도 표시), 공개 OFF 시 `랭킹 비공개 중` 안내, 빈 상태 CTA `첫 조과 등록하고 랭킹 도전하기` |
-| **통계** | 바다/민물 수집률, 총 조과·비율, 최근 12개월 월별 막대, 체장 TOP 5, 자주 잡은 포인트/미끼 TOP 5 (본인 기준) |
+| **등록** | 사진 선택/촬영 → **HEIC(삼성 고효율 사진) 자동 감지·JPG 변환**(MIME·확장자·매직바이트 3중 감지 → HEIC일 때만 `heic-to` CSP 빌드 지연 로드, 실패 시 구체 안내) → 클라이언트 EXIF 촬영일시·GPS 자동 입력 → **4단계 디코드 폴백**(축소 `createImageBitmap` → 일반 `createImageBitmap` → `Image` objectURL → `FileReader` dataURL, 빈 MIME·대형 고화소 대응) → Canvas 리사이즈(긴 변 1200px·품질 0.82 WebP/JPEG·700KB 가드) → 바다/민물 → 어종 초성 검색/선택(+`새 어종 직접 추가`) → **금어기·금지체장 자동 경고 배너 + PB 힌트**(한국어 받침 조사: `쥐노래미는`·`우럭은`) → 체장·무게·미끼·포인트·좌표·메모 → 저장 시 서버가 첫 포획/신기록(+X.Xcm) 판정 → 결과 모달(**새 뱃지 획득 쇼케이스 · `인증 카드 저장` · `기록 수정` · `방금 기록 삭제`** 포함). *(처리(포획·방생) 선택 UI 는 2026-12-28c 제거 — 서버는 `disposition` 미전송 시 `kept` 로 하위호환 저장)* |
+| **기록** | 29CM 주문내역식 **헤어라인 인덱스 리스트**(4:3 썸네일, 체장 우측 `tabular-nums`, 바다/민물 필터 한 줄 + 포인트 필터), 사진·체장·PB·미끼·무게·메모, 외부 지도 링크(카카오맵/네이버지도/어항 지도), **모바일에서도 또렷한 `수정` / `삭제`(레드 #C0392B) 텍스트 버튼 · `인증 카드 저장`**, 삭제 확인 모달(어종명·체장·날짜) |
+| **랭킹** | 3보드 — **수집왕**(등록 어종 수, `전체/바다/민물`), **대물왕**(최고 체장 — 전체 또는 **어종별 PB 랭킹 드롭다운** `광어·감성돔·우럭·참돔·배스…`), **조과왕**(누적 마릿수, `전체/올해/이번 달` + 수역). **1~3위 오션(`#0B5A7A`)/실버/차콜 미니멀 포디엄 카드**(1~3위 타이포, 이름 옆 **보유 뱃지 수 `뱃지 N`**, 내 카드는 `내 기록` 표시), 4위~ 헤어라인 리스트 로우(`뱃지 N`, 내 계정 `is-me` 하이라이트), **내 순위 카드**(순위·수치·상위 %·참가 인원·뱃지 수), 공개 OFF 시 `랭킹 비공개 중` 안내, 빈 상태 CTA |
+| **통계** | 상단 **핵심 KPI 4칸(수집 종 · 총 마릿수 · 최고 체장 · 획득 뱃지)** → **내 뱃지 진열장(`획득 N / 18`, 전체/획득/미획득 필터, 엠블럼 탭 상세 모달)** → 총 조과(바다/민물 비율) → 최근 12개월 월별 막대 → 최고 기록 TOP 5 → 자주 잡은 포인트/미끼 TOP 5 (본인 기준) |
 
-- **헤더 우측 프로필 버튼**(아바타 + 닉네임) → **프로필 모달**: 닉네임 변경, **랭킹 공개 ON/OFF 토글**, 비밀번호 변경(현재 비밀번호 검증), 내 아이디·가입일·총 기록·등록 어종·수집왕 순위 요약, 로그아웃
+- **업적 뱃지 18종** (`migrations/0005_badges.sql` + `functions/_lib/badges.js` + `functions/api/badges.js` + `public/badges.js`) — `first_catch·dex_5·dex_10·dex_25·dex_50·dex_75·dex_100·dex_135·sea_10·sea_30·sea_50·fresh_5·fresh_15·fresh_30·big_50·big_100·catch_20·photo_5` (티어 `bronze/silver/gold/legend`). 별도 관리자 부여 없이 **기존 `catches`·`species` 기록에서 자동 계산**하고 조건을 처음 달성한 순간 `user_badges` 에 최초 획득 시각을 **1회만 기록**(`INSERT OR IGNORE` — 이미 달성한 기존 사용자도 조회·등록·랭킹 조회 시 자동 소급). **한 번 획득한 뱃지는 영구 보존**되고(기록을 지워도 이력 유지) `progress` 는 항상 현재 DB 기준으로 정확히 계산됩니다. 엠블럼은 이모지 없이 **티어별 프레임(원형 메달리온·육각형·방패·8각 광선) + 딥오션(바다)/포레스트(민물) 컬러의 전용 벡터 SVG** — 미획득은 그레이스케일 + 얇은 라인 + 진행률 바(`3 / 10`), 획득은 컬러 + 획득일 + 티어 라벨.
+- **헤더 우측 프로필 버튼**(아바타 + 닉네임) → **프로필 모달**: **대표 획득 뱃지 최대 6개 미리보기 + `전체 뱃지 보기 →`(통계 뱃지 진열장으로 이동)**, 닉네임 변경, **랭킹 공개 ON/OFF 토글**, 비밀번호 변경, 내 아이디·가입일·총 기록·등록 어종·수집왕 순위 요약, 로그아웃
 - **로그인 / 회원가입 화면**: 좌측 연회색 브랜드 패널(`낚시도감` + 9종 일러스트 콜라주), 우측 **`로그인` / `회원가입` 언더라인 탭 전환**, 아이디·비밀번호·닉네임(선택) 폼, **비밀번호 보기 눈 아이콘**, 인라인 유효성 오류
 - **조과 인증 카드 PNG (Canvas 1080×1350)** — 결과 모달과 기록 카드의 `인증 카드 저장` 버튼으로 다운로드: 사용자 사진(없으면 컬러 일러스트) + 어종명 + 체장(cm) 크게 + 날짜·무게·포인트·미끼 + 흰 바탕 카드 + `첫 포획`/`개인 최고 기록` 배지 + `낚시도감` 워터마크 + `by 닉네임`
 - **5탭 내비게이션** — `도감 · 등록 · 기록 · 랭킹 · 통계` (데스크톱 상단 탭 / 모바일 하단 5탭, 390×844·360×740 넘침·글자 잘림 0건)
@@ -37,13 +38,15 @@ fishing-dex/
 │   ├── 0001_init.sql              # species / catches / catch_photos / login_attempts
 │   ├── 0002_seed_species.sql      # 기존 65종 시드
 │   ├── 0003_expand_species.sql    # is_custom 컬럼 + 135종 전체 시드
-│   └── 0004_users_and_ranking.sql # users · catches.user_id · species.created_by · catch_photos.uploaded_by
-│                                  # (+ 기존 데이터가 있을 때만 legacy owner 로 안전 귀속)
+│   ├── 0004_users_and_ranking.sql # users · catches.user_id · species.created_by · catch_photos.uploaded_by
+│   │                              # (+ 기존 데이터가 있을 때만 legacy owner 로 안전 귀속)
+│   └── 0005_badges.sql            # user_badges(user_id, badge_key, earned_at, PK) — 업적 뱃지 18종 자동 기록
 ├── functions/
-│   ├── _lib/                      # http · auth(PBKDF2+HMAC 세션) · users · species(초성·tier) · validate · catches
+│   ├── _lib/                      # http · auth(PBKDF2+HMAC 세션) · users · species(초성·tier) · validate · catches · badges(18종 메트릭·동기화)
 │   └── api/
 │       ├── _middleware.js         # 동일 출처(CSRF) 검사 + 세션 인증 → context.data.user
 │       ├── health.js              # GET
+│       ├── badges.js              # GET (뱃지 18종 상태 · 자동 소급 기록)
 │       ├── stats.js               # GET (본인 기준)
 │       ├── rankings.js            # GET (수집왕·대물왕·조과왕 · top 30 + me)
 │       ├── auth/register.js       # POST 가입(즉시 세션 발급)
@@ -59,12 +62,12 @@ fishing-dex/
 │       └── photos/[key].js        # GET(본인 · 공개 대표 PB 사진) · DELETE(본인·미연결만)
 ├── public/                        # 정적 프런트 (빌드 없음)
 │   ├── index.html · styles.css · app.js  # 해시 라우팅 (#/dex, #/add, #/records, #/rankings, #/stats)
-│   ├── exif.js · silhouettes.js · favicon.svg · _headers
+│   ├── exif.js · silhouettes.js · badges.js · favicon.svg · _headers
 │   ├── vendor/heic-to.csp.js      # heic-to 1.6.7 CSP 빌드(LGPL-3.0, libheif asm.js) — HEIC 선택 시에만 지연 import
 │   └── fonts/PretendardVariable.woff2
 ├── scripts/build_seed.py · dev.sh
 ├── tests/
-│   ├── _server.py · api_e2e.py (321 checks) · browser_qa.py (252 checks) · make_fixtures.py · fixtures/
+│   ├── _server.py · api_e2e.py (348 checks) · browser_qa.py (299 checks) · make_fixtures.py · fixtures/
 ├── wrangler.toml · .dev.vars.example · .gitignore
 ```
 
@@ -75,7 +78,7 @@ fishing-dex/
 ```bash
 cd fishing-dex
 cp .dev.vars.example .dev.vars        # 없으면 scripts/dev.sh 가 복사
-bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0004) 후 http://127.0.0.1:8788
+bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0005) 후 http://127.0.0.1:8788
 ```
 
 - `.dev.vars` — `SESSION_SECRET`(32자 이상 임의 문자열)만 필수. (`ADMIN_PASSWORD` 는 더 이상 로그인에 쓰지 않습니다)
@@ -123,13 +126,14 @@ bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0004) 
 | GET | `/api/species/:slug` | 상세 + (본인) `history` + PB (+ `is_custom`). 타인 커스텀 404 |
 | POST | `/api/species` | 새 어종 직접 추가. `{ name_ko, water_type, category?, name_en?, description?, silhouette_key? }` → 201 / 내 도감 내 중복 409 / 검증 400 |
 | DELETE | `/api/species/:slug` | 내 커스텀이고 내 조과 0건일 때만 200. 기본 어종 403, 조과 있음 409, 타인 커스텀 404 |
-| GET | `/api/catches` | 내 조과만. `water`, `disposition`, `spot`, `species`, `species_id`, `limit`, `offset` → `items`, `total`, `spots` |
-| POST | `/api/catches` | 조과 등록 → `item`, `result{ first_catch, new_pb, pb_delta, previous_pb_cm, pb_cm, catch_count }` (모두 본인 기준) |
-| GET/PUT/PATCH/DELETE | `/api/catches/:id` | 내 기록만(타인 ID 404). 삭제·사진 교체 시 고아 사진도 삭제 |
+| GET | `/api/catches` | 내 조과만. `water`, `disposition`(하위호환), `spot`, `species`, `species_id`, `limit`, `offset` → `items`, `total`, `spots` |
+| POST | `/api/catches` | 조과 등록 → `item`, **`newly_earned_badges`**(이번 등록으로 새로 획득한 뱃지 배열), `result{ first_catch, new_pb, pb_delta, previous_pb_cm, pb_cm, catch_count }` (모두 본인 기준). `disposition` 을 보내지 않으면 `kept` 로 저장 |
+| GET/PUT/PATCH/DELETE | `/api/catches/:id` | 내 기록만(타인 ID 404). 삭제·사진 교체 시 고아 사진도 삭제. 수정(PUT/PATCH)도 `disposition` 미전송 시 `kept` 기본값 |
 | POST | `/api/photos` | multipart `file` · JSON `{ dataUrl }` · raw `image/*` (WebP/JPEG/PNG, ≤1.5MB) → `{ key, url }`, `uploaded_by=me` |
 | GET | `/api/photos/:key` | 본인 업로드·내 조과 사진 또는 공개 PB 대표 사진(ETag/304, `nosniff`, `Cache-Control: private, immutable`). 그 외 403 |
 | DELETE | `/api/photos/:key` | 본인 업로드 + 조과 미연결 사진만 200 (연결 409, 타인 403) |
 | GET | `/api/stats` | 본인 기준 `summary`, `collection`, `by_water`, `pb_top`, `monthly`(최근 12개월 KST), `top_spots`, `top_baits` |
+| GET | `/api/badges` | **인증 필수**(미인증 401). 본인 기록 기준 업적 뱃지 18종 → `{ ok, earned_count, total_count, badges: [{ key, title, description, group, group_label, tier, target, progress, earned, earned_at, reached }] }`. 조건 달성분은 `user_badges` 에 자동 소급 기록(최초 획득 시각 1회 보존) |
 
 ### 랭킹
 
@@ -139,13 +143,15 @@ bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0004) 
 - **`bigfish` (대물왕)** — 전체 최고 체장(`species_id` 없음) 또는 **어종별 개인 PB**(`species_id` 지정). 사용자별 최고 체장 한 마리(동점이면 먼저 잡은 기록). `detail: { species_id, species_slug, species_name, water_type, silhouette_key, caught_at(날짜), photo_url? }` — `photo_url` 은 랭킹 공개 사용자의 대표 PB 사진만
 - **`count` (조과왕)** — 누적 마릿수. `period=all|year|month`(KST 현재 연/월), `water` 필터
 - `show_in_ranking = 1` 인 사용자의 공개 집계만 반환(동점은 공동 순위). **비밀번호·아이디(`username`)·좌표·포인트명 등 민감 정보 절대 미포함** — 표시 이름(`display_name`)만 노출
-- 응답: `top`(상위 30명, `{ rank, user_id, display_name, value, unit, is_me, detail }`), `me`(`{ in_ranking, show_in_ranking, rank, value, unit, top_percent, total_participants, in_top, display_name, detail }`), `total_participants`, `top_limit: 30`
+- 응답: `top`(상위 30명, `{ rank, user_id, display_name, value, unit, is_me, badge_count, detail }`), `me`(`{ in_ranking, show_in_ranking, rank, value, unit, badge_count, top_percent, total_participants, in_top, display_name, detail }`), `total_participants`, `top_limit: 30`
+- **`badge_count`** — 사용자별 보유 뱃지 수(`user_badges`). 랭킹 조회 시 아직 `/api/badges` 를 호출하지 않은 사용자도 자동 소급 기록해 정확히 표시한다
 - `me` 는 30위 밖·기록 0·비공개 상태도 항상 포함: 비공개면 `in_ranking:false, rank:null` / 기록 없으면 `rank:null, value:0` / 순위권이면 `top_percent = ceil(rank / total × 100)`
 
 ---
 
-## 6. 데이터 마이그레이션 (`0004_users_and_ranking.sql`)
+## 6. 데이터 마이그레이션 (`0004_users_and_ranking.sql` · `0005_badges.sql`)
 
+- **`0005_badges.sql`**: `user_badges(user_id, badge_key, earned_at, PRIMARY KEY(user_id, badge_key))` + 인덱스. 기존 0001~0004 파일은 수정하지 않았습니다.
 - `users` 새 테이블 / `catches.user_id` 추가 / `species.created_by` 추가(기본 135종 NULL = 공용) / `catch_photos.uploaded_by` 추가 + 인덱스
 - **기존 데이터 안전 귀속**: 기존 `catches` 가 1건이라도 있으면 로그인 불가 placeholder(`password_hash='legacy:disabled'`, `show_in_ranking=0`, `role='admin'`)인 `owner` 계정을 만들어 기존 조과·커스텀 어종·사진을 유실 없이 귀속합니다. 기존 조과가 0건이면 `owner` 계정도 만들지 않습니다.
 - 적용 순서(원격): ① `SELECT COUNT(*) FROM catches` 로 기존 행 확인 → ② `wrangler d1 migrations apply fishing-dex-db --remote` → ③ `species` 135종 유지 확인
@@ -173,14 +179,14 @@ wrangler pages deploy public --project-name fishing-dex --branch main
 
 ```bash
 # 1) 백엔드 API 실제 호출 E2E (로컬 D1 초기화 → wrangler pages dev → 전 엔드포인트 호출 → 종료)
-python3 tests/api_e2e.py        # 321 PASS / 0 FAIL
+python3 tests/api_e2e.py        # 348 PASS / 0 FAIL
 
-# 2) 실브라우저 QA (Playwright Chromium, 1440×900 · 390×844 · 360×740)
-python3 tests/browser_qa.py     # 252 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
+# 2) 실브라우저 QA (Playwright Chromium, 1440×900 · 390×660 · 360×620)
+python3 tests/browser_qa.py     # 299 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
 ```
 
-- API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 400일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, **세션 슬라이딩 갱신(신규 400일 쿠키는 재발급 안 함 · 기존 30일 토큰은 `me` 호출 시 400일로 즉시 승격 · 남은 351일/349일 경계 · 없는 사용자/만료/위조 토큰은 갱신 안 함 · 승격 후 로그아웃 `Max-Age=0`)**, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, 로그아웃, 브루트포스 8회→429(IP 기준)
-- 브라우저 QA가 검증하는 것: 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, 기록 필터·수정·삭제, **랭킹(포디엄 3장·골드/실버/브론즈·4위 내 계정 하이라이트·내 순위 카드·수역/어종별 대물/기간 필터·내가 3위 포디엄인 경우·기록 없음/비공개 상태)**, 통계, 프로필 모달(닉네임 변경·랭킹 공개 OFF→비공개 카드→ON 복원·비밀번호 오류/변경·모달 로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, **모바일 사진 디코드(JPEG·PNG·WebP·빈 MIME JPEG·4000×3000 대형 JPEG·실제 HEIC 변환)·가짜 HEIC 매직바이트 감지·손상 JPEG 진단 메시지·사진 없이 등록·캐시 버스팅(`?v=`)·`_headers` Cache-Control·새 파비콘/헤더 엠블럼**, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
+- API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 400일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, **세션 슬라이딩 갱신(신규 400일 쿠키는 재발급 안 함 · 기존 30일 토큰은 `me` 호출 시 400일로 즉시 승격 · 남은 351일/349일 경계 · 없는 사용자/만료/위조 토큰은 갱신 안 함 · 승격 후 로그아웃 `Max-Age=0`)**, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, **업적 뱃지 18종(키·목표·티어·필드, 신규 사용자 0/18, 미인증 401, `newly_earned_badges` — 첫 조과 60cm+사진으로 2종 동시 획득, disposition 미전송 기본 kept, 135종 완주 → 18종 전부 획득·중복 없음, 반복 조회 earned_at 불변, 타인 격리, 랭킹 `badge_count`, 삭제 후 이력 보존·진행률 재계산)**, 로그아웃, 브루트포스 8회→429(IP 기준)
+- 브라우저 QA가 검증하는 것: 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글·**모바일 390×660 로그인 폼 전체+버튼 스크롤 없이 노출**, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달 새 뱃지 획득 쇼케이스·`기록 수정`/`방금 기록 삭제` 링크**, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, **기록 헤어라인 리스트(포획/방생 UI·배지 없음, 모바일 수정/삭제 레드 버튼 ≥44px 노출)**, **통계 KPI 4칸 · 뱃지 진열장 18종(필터 전체/획득/미획득 · 상세 모달 · 전용 SVG 엠블럼)**, **삭제 재계산(기록 카드·드로어 히스토리·결과 모달 삭제 → PB·수집률·통계·랭킹 즉시 반영 + 뱃지 이력 영구 보존·진행률만 현재 DB 기준)**, **랭킹(포디엄·리스트 뱃지 수·골드/실버/브론즈·is-me·내 순위 카드·수역/어종별 대물/기간 필터·비공개 상태)**, 통계, 프로필 모달(대표 뱃지 미리보기·전체 뱃지 보기·닉네임 변경·랭킹 공개 OFF/ON·비밀번호 오류/변경·로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, **모바일 사진 디코드(JPEG·PNG·WebP·빈 MIME JPEG·4000×3000 대형 JPEG·실제 HEIC 변환)·가짜 HEIC 매직바이트 감지·손상 JPEG 진단 메시지·사진 없이 등록·캐시 버스팅(`?v=20261228c`)·`_headers` Cache-Control·새 파비콘/헤더 엠블럼**, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
 - 의도한 네트워크 오류(틀린 로그인 401, 비밀번호 변경 401, 중복 어종 409)만 분리 집계하고, 그 외 콘솔 오류·`pageerror`는 0건이어야 통과합니다.
 - 헤드리스 환경에서 Chromium 라이브러리가 필요하면 `LD_LIBRARY_PATH` 를 지정하세요. (예: `/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu`)
 
@@ -188,15 +194,16 @@ python3 tests/browser_qa.py     # 252 PASS / 0 FAIL, 스크린샷 → /workspace
 
 | 파일 | 내용 |
 | --- | --- |
-| `desktop-login.png` | 로그인/회원가입 커버 (9종 콜라주 + 탭 폼) |
-| `desktop-dex-sea.png` | 고도화된 바다 도감 — 시즌 요약·랭킹 요약 링크·지금 제철·제철/금어기 배지·난이도 점 |
-| `desktop-rankings.png` | 랭킹 탭(대물왕) — 1~3위 포디엄 + 어종별 대물 드롭다운 + 4위 내 계정 하이라이트 |
-| `mobile-dex-sea.png` | 모바일 390 도감 + 하단 5탭 |
-| `mobile-rankings.png` | 모바일 390 랭킹 — 포디엄·내 순위·is-me 로우 |
-| `mobile-add-fixed.png` | 390×660 조과 등록 — HEIC 실제 변환 미리보기·상태 안내·새 헤더 엠블럼 |
-| `mobile-dex-sea-above-fold-live.png` | 라이브(https://fishing-dex.pages.dev) 390×660 첫 화면 |
+| `desktop-badges.png` | 1440×900 통계 — KPI 4칸 + 내 뱃지 진열장 18종(획득 1 / 18, 그레이스케일 잠금 + 진행률) |
+| `mobile-badges.png` | 390×660 통계 + 뱃지 진열장 |
+| `mobile-dex-sea.png` | 390×660 도감 (하단 5탭) |
+| `mobile-records.png` | 390×660 기록 — 헤어라인 인덱스 리스트 · 또렷한 `수정` / `삭제`(레드) 버튼 |
+| `mobile-rankings.png` | 390×660 랭킹 — 포디엄 + 보유 뱃지 수(`뱃지 N`) + 내 순위 카드 |
+| `mobile-profile.png` | 390×660 프로필 모달 — 대표 뱃지 미리보기 + `전체 뱃지 보기 →` |
+| `desktop-login.png` · `desktop-dex-sea.png` · `desktop-rankings.png` | 데스크톱 로그인 · 바다 도감 · 랭킹 |
+| `desktop-badges-all-earned.png` | (참고) 18종 전부 획득 색상 엠블럼 미리보기 |
 | `catch-share-card.png` | Canvas 로 생성된 실제 1080×1350 인증 카드 샘플 |
-| `extras/` | 프로필 모달·어종 드로어·등록 폼·결과 모달·통계 등 추가 캡처 |
+| `extras/` | 프로필 모달·어종 드로어(히스토리 수정/삭제)·등록 폼·결과 모달(새 뱃지 쇼케이스)·통계 등 추가 캡처 |
 
 ---
 

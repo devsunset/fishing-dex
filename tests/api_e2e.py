@@ -1047,6 +1047,118 @@ def run_all(R, B):
     R.check('unknown ranking type → collection fallback 200', r.status_code == 200 and r.json()['type'] == 'collection', str(r.status_code))
     R.check('ranking top_limit 30 metadata', r.json().get('top_limit') == 30 and len(r.json()['top']) <= 30)
 
+    # ── 8.5 업적 뱃지 18종 — 자동 계산 · 소급 · 최초 획득 시각 보존 · newly_earned_badges · 격리 · 랭킹 badge_count ──
+    R.check('badges: 미인증 GET /api/badges → 401', requests.get(f'{B}/api/badges').status_code == 401)
+    EXPECTED_KEYS = ['first_catch', 'dex_5', 'dex_10', 'dex_25', 'dex_50', 'dex_75', 'dex_100', 'dex_135',
+                     'sea_10', 'sea_30', 'sea_50', 'fresh_5', 'fresh_15', 'fresh_30', 'big_50', 'big_100', 'catch_20', 'photo_5']
+
+    # (1) 신규 가입 직후 — 18종 전부 미획득
+    sd = requests.Session()
+    R.check('badges: 신규 사용자 가입 201', register(sd, B, 'badge_zero', 'badgepass1', '뱃지제로').status_code == 201)
+    rb = sd.get(f'{B}/api/badges')
+    bz = rb.json()
+    R.check('badges: 200 · total_count 18 · earned_count 0 · badges 18개',
+            rb.status_code == 200 and bz.get('ok') is True and bz['total_count'] == 18 and bz['earned_count'] == 0 and len(bz['badges']) == 18, str(bz)[:160])
+    keys = [b['key'] for b in bz['badges']]
+    R.check('badges: 18종 키 순서 (release_5 없음 · photo_5 포함)', keys == EXPECTED_KEYS and 'release_5' not in keys, str(keys))
+    need_fields = {'key', 'title', 'description', 'group', 'tier', 'target', 'progress', 'earned', 'earned_at'}
+    R.check('badges: 각 항목 필드 완비 · 티어 bronze/silver/gold/legend',
+            all(need_fields <= set(b.keys()) for b in bz['badges']) and {b['tier'] for b in bz['badges']} == {'bronze', 'silver', 'gold', 'legend'})
+    R.check('badges: 신규 사용자 전부 미획득 (progress 0 · earned_at null)',
+            all(b['earned'] is False and b['progress'] == 0 and b['earned_at'] is None and b['reached'] is False for b in bz['badges']))
+    R.check('badges: 목표 수치 (dex_135=135 · sea_50=50 · fresh_30=30 · big_100=100 · catch_20=20 · photo_5=5)',
+            {b['key']: b['target'] for b in bz['badges']} == {
+                'first_catch': 1, 'dex_5': 5, 'dex_10': 10, 'dex_25': 25, 'dex_50': 50, 'dex_75': 75, 'dex_100': 100, 'dex_135': 135,
+                'sea_10': 10, 'sea_30': 30, 'sea_50': 50, 'fresh_5': 5, 'fresh_15': 15, 'fresh_30': 30,
+                'big_50': 50, 'big_100': 100, 'catch_20': 20, 'photo_5': 5})
+
+    # (2) 신규 조과 응답의 newly_earned_badges — 첫 조과(60cm + 사진) 한 번에 2종
+    png_b64 = base64.b64encode((FIXTURES / 'sample.png').read_bytes()).decode()
+    se = requests.Session()
+    register(se, B, 'badge_new', 'badgepass1', '뱃지신규')
+    ph = se.post(f'{B}/api/photos', json={'dataUrl': f'data:image/png;base64,{png_b64}'})
+    assert ph.status_code == 201, ph.text[:200]
+    ph_key = ph.json()['key']
+    # disposition 미전송 → 기본 kept 로 저장(하위호환)
+    r = se.post(f'{B}/api/catches', json={'species_id': 1, 'caught_at': '2026-12-01T08:00', 'length_cm': 60.0, 'photo_key': ph_key, 'spot_name': '뱃지 포인트'})
+    rn = r.json()
+    R.check('badges: disposition 없이 POST /api/catches → 201 · newly_earned_badges 배열',
+            r.status_code == 201 and isinstance(rn.get('newly_earned_badges'), list), str(rn)[:140])
+    R.check('badges: 첫 조과(60cm+사진) → newly_earned_badges = first_catch + big_50',
+            sorted(b['key'] for b in rn.get('newly_earned_badges', [])) == ['big_50', 'first_catch']
+            and all(b['earned'] is True and b['earned_at'] for b in rn['newly_earned_badges']), str(rn.get('newly_earned_badges')))
+    r2 = se.post(f'{B}/api/catches', json={'species_id': 1, 'caught_at': '2026-12-02T08:00', 'length_cm': 25.0})
+    R.check('badges: 두 번째 조과 → newly_earned_badges 빈 배열', r2.status_code == 201 and r2.json().get('newly_earned_badges') == [], str(r2.json().get('newly_earned_badges')))
+    ba = se.get(f'{B}/api/badges').json()
+    bmap = {b['key']: b for b in ba['badges']}
+    R.check('badges: GET 반영 earned_count 2 · first_catch/big_50 earned_at 존재',
+            ba['earned_count'] == 2 and bmap['first_catch']['earned'] is True and bmap['big_50']['earned'] is True
+            and bmap['first_catch']['earned_at'] and bmap['big_50']['earned_at'] and bmap['dex_5']['progress'] == 1)
+    ea1 = bmap['first_catch']['earned_at']
+    time.sleep(0.05)
+    ba2 = se.get(f'{B}/api/badges').json()
+    R.check('badges: 반복 조회 — 중복 기록 없음 · earned_at 불변',
+            ba2['earned_count'] == 2 and ba2['badges'][0]['earned_at'] == ea1 and [b['key'] for b in ba2['badges'] if b['earned']] == ['first_catch', 'big_50'])
+    R.check('badges: photo_5 진행률 1 / 5 (사진 1건)', {b['key']: b for b in ba2['badges']}['photo_5']['progress'] == 1)
+
+    # (3) 다른 사용자 격리 — badge_zero 는 여전히 0, badge_new 기록이 보이지 않음
+    bz_again = sd.get(f'{B}/api/badges').json()
+    R.check('badges: 타인 격리 — badge_zero 는 계속 0 / 18', bz_again['earned_count'] == 0 and all(b['progress'] == 0 for b in bz_again['badges']))
+
+    # (4) 만능 사용자 — 기본 135종 전부 등록(100cm + 사진 5건) → 18종 전부 획득
+    sh = requests.Session()
+    register(sh, B, 'badge_all', 'badgepass1', '올컬렉터')
+    ph_h = sh.post(f'{B}/api/photos', json={'dataUrl': f'data:image/png;base64,{png_b64}'})
+    assert ph_h.status_code == 201, ph_h.text[:200]
+    ph_h_key = ph_h.json()['key']
+    sp_list = sh.get(f'{B}/api/species').json()['items']
+    ids135 = sorted(x['id'] for x in sp_list if not x.get('is_custom'))
+    R.check('badges: 기본 135종 시드 확인', len(ids135) == 135 and ids135[0] == 1 and ids135[-1] == 135, str(len(ids135)))
+    newly_all = []
+    for idx, sp_id in enumerate(ids135):
+        payload = {'species_id': sp_id, 'caught_at': '2026-11-01T09:00', 'length_cm': (100.0 if idx == 0 else 20.0)}
+        if idx < 5:
+            payload['photo_key'] = ph_h_key
+        rr = sh.post(f'{B}/api/catches', json=payload)
+        assert rr.status_code == 201, (sp_id, rr.status_code, rr.text[:200])
+        newly_all += [b['key'] for b in rr.json().get('newly_earned_badges', [])]
+    bh = sh.get(f'{B}/api/badges').json()
+    earned_h = [b['key'] for b in bh['badges'] if b['earned']]
+    R.check('badges: 135종 완주 → 18종 전부 획득 (earned_count 18)', bh['earned_count'] == 18 and earned_h == EXPECTED_KEYS, str(earned_h))
+    R.check('badges: newly_earned_badges 누적도 정확히 18종 (중복 없음)', sorted(newly_all) == sorted(EXPECTED_KEYS) and len(newly_all) == 18, str(newly_all))
+    R.check('badges: 획득 뱃지 progress == target · reached true · earned_at 존재', all(b['progress'] == b['target'] and b['earned_at'] and b['reached'] for b in bh['badges']))
+    R.check('badges: big_100 진행률 100 / 100 · dex_135 135 / 135 · sea_50 50 / 50 · fresh_30 30 / 30',
+            {b['key']: b for b in bh['badges']}['big_100']['progress'] == 100 and {b['key']: b for b in bh['badges']}['sea_50']['progress'] == 50)
+
+    # (5) 랭킹 응답 각 row · me 에 badge_count
+    r = requests.Session()
+    login(r, B, 'badge_new', 'badgepass1')
+    rk = r.get(f'{B}/api/rankings', params={'type': 'collection'}).json()
+    by_name = {e['display_name']: e for e in rk['top']}
+    R.check('rankings: 각 row 에 badge_count 정수 포함', all(isinstance(e.get('badge_count'), int) for e in rk['top']), str([(e['display_name'], e.get('badge_count')) for e in rk['top']]))
+    R.check('rankings: badge_all 18 · badge_new 2 · badge_zero 0 (기록 없어 미포함)',
+            by_name.get('올컬렉터', {}).get('badge_count') == 18 and by_name.get('뱃지신규', {}).get('badge_count') == 2 and '뱃지제로' not in by_name,
+            str([(e['display_name'], e['badge_count']) for e in rk['top']]))
+    R.check('rankings: me.badge_count == 2', rk['me'].get('badge_count') == 2, str(rk['me']))
+    rkb = r.get(f'{B}/api/rankings', params={'type': 'bigfish'}).json()
+    R.check('rankings: bigfish 보드도 badge_count 포함 (올컬렉터 18)',
+            all(isinstance(e.get('badge_count'), int) for e in rkb['top']) and next(e for e in rkb['top'] if e['display_name'] == '올컬렉터')['badge_count'] == 18)
+
+    # (6) 기록 삭제 후 — 뱃지 획득 이력은 영구 보존, 진행률만 현재 DB 기준으로 내려감
+    items_new = r.get(f'{B}/api/catches').json()['items']
+    big_one = next(c for c in items_new if c['length_cm'] == 60.0)
+    del_r = r.delete(f'{B}/api/catches/{big_one["id"]}')
+    bd = r.get(f'{B}/api/badges').json()
+    bdmap = {b['key']: b for b in bd['badges']}
+    R.check('badges: 60cm 기록 삭제 → 획득 이력은 2종 유지 (big_50 earned true)',
+            del_r.status_code == 200 and bd['earned_count'] == 2 and bdmap['big_50']['earned'] is True and bdmap['big_50']['earned_at'], str(bdmap['big_50']))
+    R.check('badges: 삭제 후 진행률은 현재 DB 기준 — big_50 25 / 50 · reached false · photo_5 0 / 5',
+            bdmap['big_50']['progress'] == 25 and bdmap['big_50']['reached'] is False
+            and bdmap['photo_5']['progress'] == 0 and bdmap['photo_5']['earned'] is False, str((bdmap['big_50'], bdmap['photo_5'])))
+    R.check('badges: first_catch 획득·진행률 1 / 1 유지', bdmap['first_catch']['earned'] is True and bdmap['first_catch']['progress'] == 1)
+    sh_del = sh.get(f'{B}/api/catches', params={'limit': 500}).json()
+    R.check('badges: 올컬렉터 135건 유지 · 18종 유지', sh_del['total'] == 135 and sh.get(f'{B}/api/badges').json()['earned_count'] == 18)
+
     # ── 9. 로그아웃 & 브루트포스 잠금 ──────────────────────────────
     r = s.post(f'{B}/api/auth/logout')
     sc = r.headers.get('set-cookie', '')

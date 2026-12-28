@@ -1,6 +1,7 @@
 import { readJson, json, fail, round1 } from '../../_lib/http.js';
 import { parseCatchPayload } from '../../_lib/validate.js';
 import { catchRowToClient, CATCH_SELECT_BASE } from '../../_lib/catches.js';
+import { syncBadges } from '../../_lib/badges.js';
 
 // 조과는 항상 user_id = 로그인 사용자 로 완전 격리한다.
 export async function onRequestGet(context) {
@@ -79,6 +80,8 @@ export async function onRequestPost(context) {
     const prevPb = prev && prev.pb != null ? Number(prev.pb) : null;
 
     const nowIso = new Date().toISOString();
+    // 기존 기록에 대해 아직 기록되지 않은 뱃지를 먼저 소급 기록해 둔다 — 이번 조과로 새로 딴 뱃지만 newly_earned_badges 로 돌려주기 위해.
+    await syncBadges(env, me.id, { nowIso });
     const ins = await env.DB.prepare(`
       INSERT INTO catches (user_id, species_id, caught_at, length_cm, weight_kg, bait, spot_name, lat, lng, disposition, memo, photo_key, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -97,9 +100,17 @@ export async function onRequestPost(context) {
     const pbNow = prevPb == null ? (v.length_cm ?? null) : Math.max(prevPb, v.length_cm ?? prevPb);
     const catchCount = prevCount + 1;
 
+    // 이번 등록으로 새로 달성한 뱃지 (user_badges 에 이번 호출에서 기록된 것만)
+    let newlyEarnedBadges = [];
+    try {
+      const badgeState = await syncBadges(env, me.id);
+      newlyEarnedBadges = badgeState.newly_earned_badges || [];
+    } catch { /* 뱃지 계산 실패가 조과 저장을 막지 않는다 */ }
+
     return json({
       ok: true,
       item: catchRowToClient(row),
+      newly_earned_badges: newlyEarnedBadges,
       result: {
         first_catch: firstCatch,
         new_pb: newPb,
