@@ -1,4 +1,5 @@
 import { json, fail } from '../_lib/http.js';
+import { syncAllBadgeCounts } from '../_lib/badges.js';
 
 /*
  * GET /api/rankings?type=collection|bigfish|count&water=all|sea|fresh&period=all|year|month&species_id=<id>
@@ -184,6 +185,10 @@ export async function onRequestGet(context) {
       return { last_caught_at: dateOnly(row.last_caught_at) };
     };
 
+    // 공개 랭킹에 포함된 사용자들의 뱃지 수도 함께 돌려준다 (아직 /api/badges 를 호출하지 않은 사용자도 자동 소급 기록).
+    let badgeCounts = new Map();
+    try { badgeCounts = await syncAllBadgeCounts(env); } catch { /* 뱃지 수 실패가 랭킹을 막지 않는다 */ }
+
     const allEntries = ranked.map(({ rank, row }) => {
       const u = users.get(row.user_id);
       return {
@@ -193,6 +198,7 @@ export async function onRequestGet(context) {
         value: valueOf(row),
         unit,
         is_me: row.user_id === me.id,
+        badge_count: badgeCounts.get(row.user_id) || 0,
         detail: buildDetail(row),
       };
     });
@@ -211,6 +217,7 @@ export async function onRequestGet(context) {
       rank: myEntry ? myEntry.rank : null,
       value: myValue,
       unit,
+      badge_count: badgeCounts.get(me.id) || 0,
       top_percent: myEntry && total > 0 ? Math.max(1, Math.ceil((myEntry.rank / total) * 100)) : null,
       total_participants: total,
       in_top: top.some((e) => e.is_me),

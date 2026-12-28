@@ -1,6 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261228b';
-import { readExifFromFile } from './exif.js?v=20261228b';
+import { renderSilhouette } from './silhouettes.js?v=20261228c';
+import { readExifFromFile } from './exif.js?v=20261228c';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228c';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -226,6 +227,9 @@ const state = {
   catches: [],
   catchSpots: [],
   statsDirty: true,
+  badges: null,
+  badgeFilter: 'all',
+  statsFocusBadges: false,
   form: null,
   lastWater: 'sea',
   closeModalFn: null,
@@ -281,12 +285,13 @@ function closeModal() {
   if (!$('#drawer-backdrop') || $('#drawer-backdrop').hidden) document.body.classList.remove('no-scroll');
 }
 
-function openConfirm({ title, message, confirmLabel = '확인', cancelLabel = '취소', danger = false }) {
+function openConfirm({ title, message, targetName = '', targetMeta = '', confirmLabel = '확인', cancelLabel = '취소', danger = false }) {
   return new Promise((resolve) => {
     const root = $('#modal-root');
     root.innerHTML = `
       <div class="modal-card confirm-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
         <h2 class="result-title">${esc(title)}</h2>
+        ${(targetName || targetMeta) ? `<div class="confirm-target"><strong class="ct-name">${esc(targetName)}</strong>${targetMeta ? `<span class="ct-meta num">${esc(targetMeta)}</span>` : ''}</div>` : ''}
         <p class="confirm-msg">${esc(message)}</p>
         <div class="confirm-actions">
           <button type="button" class="btn btn-quiet" data-cf="cancel">${esc(cancelLabel)}</button>
@@ -302,6 +307,73 @@ function openConfirm({ title, message, confirmLabel = '확인', cancelLabel = '�
     root.onclick = (e) => { if (e.target === root) finish(false); };
     root.querySelector('[data-cf="ok"]').focus();
   });
+}
+
+/* 잘못 등록한 기록 삭제 확인 — 어종명 · 체장 · 날짜를 함께 보여 주는 통일된 커스텀 확인 모달 */
+function openDeleteConfirm(c) {
+  const d = dateParts(c && c.caught_at);
+  const meta = [
+    c && c.length_cm != null ? `${fmtCm(c.length_cm)}cm` : '',
+    d.date ? `${d.date}${d.time ? ` ${d.time}` : ''}` : '',
+    c && c.spot_name ? c.spot_name : '',
+  ].filter(Boolean).join(' · ');
+  return openConfirm({
+    title: '기록을 삭제할까요?',
+    targetName: (c && (c.species_name || '')) || '',
+    targetMeta: meta,
+    message: '삭제하면 되돌릴 수 없습니다. 도감 수집률 · PB · 통계 · 랭킹이 즉시 다시 계산됩니다.',
+    confirmLabel: '삭제', cancelLabel: '취소', danger: true,
+  });
+}
+
+/* ───────────────────────── 업적 뱃지 ───────────────────────── */
+
+async function fetchBadges() {
+  const res = await api('/api/badges');
+  state.badges = res;
+  return res;
+}
+
+function badgeProgressPct(b) {
+  if (!b || !b.target) return 0;
+  return Math.max(0, Math.min(100, Math.round((b.progress / b.target) * 100)));
+}
+
+function fmtEarnedDate(s) {
+  const d = dateParts(s);
+  return d.date || '';
+}
+
+function openBadgeModal(badge) {
+  if (!badge) return;
+  const root = $('#modal-root');
+  if (!root) return;
+  const pct = badgeProgressPct(badge);
+  const d = fmtEarnedDate(badge.earned_at);
+  const statusHtml = badge.earned
+    ? `<p class="bm-status is-earned">획득 완료${d ? ` · <span class="num">${esc(d)}</span>` : ''}</p>`
+    : `<p class="bm-status">미획득 · 목표까지 <b class="num">${Math.max(0, badge.target - badge.progress)}</b> 남음</p>`;
+  root.innerHTML = `
+    <div class="modal-card badge-modal ${badge.earned ? 'is-earned' : 'is-locked'}" role="dialog" aria-modal="true" aria-label="${esc(badge.title)} 뱃지 상세">
+      <button type="button" class="icon-btn bm-close" id="badge-modal-close" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
+      <div class="bm-emblem">${renderBadgeEmblem(badge.key, { earned: !!badge.earned, tier: badge.tier, group: badge.group, size: 128 })}</div>
+      <p class="bm-meta">${esc(`${TIER_LABEL[badge.tier] || badge.tier}${badge.group_label ? ` · ${badge.group_label}` : ''}`)}</p>
+      <h2 class="bm-title">${esc(badge.title)}</h2>
+      <p class="bm-desc">${esc(badge.description)}</p>
+      <div class="bm-progress">
+        <div class="bm-progress-row"><span>진행률</span><span class="num"><b>${badge.progress}</b> / ${badge.target}</span></div>
+        <div class="progress bm-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span class="progress-fill" style="width:${pct}%"></span></div>
+      </div>
+      ${statusHtml}
+      <button type="button" class="btn btn-primary btn-block" id="badge-modal-ok">닫기</button>
+    </div>`;
+  root.hidden = false;
+  document.body.classList.add('no-scroll');
+  state.closeModalFn = closeModal;
+  root.onclick = (e) => { if (e.target === root) closeModal(); };
+  $('#badge-modal-close', root).addEventListener('click', closeModal);
+  $('#badge-modal-ok', root).addEventListener('click', closeModal);
+  $('#badge-modal-ok', root).focus();
 }
 
 function openResultModal(res, species, photoUrl) {
@@ -329,27 +401,53 @@ function openResultModal(res, species, photoUrl) {
     detail = `체장 ${fmtCm(len)}cm로 기록했습니다.`;
   }
 
+  const newBadges = Array.isArray(res.newly_earned_badges) ? res.newly_earned_badges : [];
+  const badgeShowcase = newBadges.length
+    ? `<div class="new-badges" id="new-badges" aria-label="새 뱃지 획득">
+        <p class="nb-title">새 뱃지 획득 <span class="nb-count num">${newBadges.length}</span></p>
+        <div class="nb-list">
+          ${newBadges.map((b) => `<button type="button" class="nb-item tier-${esc(b.tier)}" data-new-badge="${esc(b.key)}">
+            <span class="nb-emblem">${renderBadgeEmblem(b.key, { earned: true, tier: b.tier, group: b.group, size: 58 })}</span>
+            <span class="nb-name">${esc(b.title)}</span>
+            <span class="nb-tier">${esc(TIER_LABEL[b.tier] || b.tier)}</span>
+          </button>`).join('')}
+        </div>
+      </div>`
+    : '';
+
   const root = $('#modal-root');
   const art = photoUrl
     ? `<img src="${esc(photoUrl)}" alt="">`
     : renderSilhouette(species.silhouette_key, species.slug);
   root.innerHTML = `
-    <div class="modal-card accent-${species.water_type}" role="dialog" aria-modal="true" aria-label="등록 결과">
+    <div class="modal-card result-modal accent-${species.water_type}" role="dialog" aria-modal="true" aria-label="등록 결과">
       <span class="result-kicker ${kickerCls}">${esc(kicker)}</span>
       <div class="result-art">${art}</div>
       <h2 class="result-title">${esc(title)}</h2>
       <p class="result-detail">${detail}</p>
+      ${badgeShowcase}
       <div class="result-actions">
         <button type="button" class="btn btn-primary btn-block" data-result="records">기록 보기</button>
         <button type="button" class="btn btn-outline btn-block" data-result="share" id="result-share-btn">인증 카드 저장</button>
         <button type="button" class="btn btn-outline btn-block" data-result="dex">도감에서 보기</button>
         <button type="button" class="btn btn-quiet btn-block" data-result="again">계속 등록</button>
       </div>
+      <div class="result-quick">
+        <button type="button" class="link-btn" data-result="edit">기록 수정</button>
+        <span class="rq-sep" aria-hidden="true">·</span>
+        <button type="button" class="link-btn is-danger" data-result="delete">방금 기록 삭제</button>
+      </div>
     </div>`;
   root.hidden = false;
   document.body.classList.add('no-scroll');
   state.closeModalFn = closeModal;
   root.onclick = (e) => { if (e.target === root) closeModal(); };
+  root.querySelectorAll('[data-new-badge]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const b = newBadges.find((x) => x.key === el.dataset.newBadge);
+      if (b) openBadgeModal(b);
+    });
+  });
   root.querySelectorAll('[data-result]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const action = btn.dataset.result;
@@ -372,6 +470,29 @@ function openResultModal(res, species, photoUrl) {
           shareBtn.disabled = false;
           shareBtn.textContent = original;
         }
+        return;
+      }
+      if (action === 'delete') {
+        const ok = await openDeleteConfirm(item);
+        if (!ok) { openResultModal(res, species, photoUrl); return; }
+        try {
+          await api(`/api/catches/${item.id}`, { method: 'DELETE' });
+          state.statsDirty = true;
+          state.badges = null;
+          state.catchSpots = [];
+          await loadSpecies();
+          refreshRankSummary();
+          closeModal();
+          toast('방금 등록한 기록을 삭제했습니다.');
+        } catch (err) {
+          toast(err.message || '삭제하지 못했습니다.');
+          openResultModal(res, species, photoUrl);
+        }
+        return;
+      }
+      if (action === 'edit') {
+        closeModal();
+        location.hash = `#/add?edit=${item.id}`;
         return;
       }
       closeModal();
@@ -586,6 +707,8 @@ async function onLogout() {
   state.rankSummary = null;
   state.statsDirty = true;
   state.me = null;
+  state.badges = null;
+  state.badgeFilter = 'all';
   history.replaceState(null, '', location.pathname);
   showLogin();
   toast('로그아웃했습니다.');
@@ -996,15 +1119,18 @@ function renderDrawer(sp) {
       const thumb = h.photo_url
         ? `<img src="${esc(h.photo_url)}" alt="" loading="lazy">`
         : renderSilhouette(sp.silhouette_key, sp.slug);
-      return `<li class="history-item">
+      return `<li class="history-item" data-catch-id="${h.id}">
         <div class="h-thumb">${thumb}</div>
         <div class="h-main">
           <div class="h-line">
-            ${h.length_cm != null ? `<span class="h-len num">${fmtCm(h.length_cm)}cm</span>` : ''}
+            ${h.length_cm != null ? `<span class="h-len num">${fmtCm(h.length_cm)}cm</span>` : '<span class="h-len is-empty">체장 미기록</span>'}
             ${h.is_pb ? '<span class="pb-tag">PB</span>' : ''}
-            <span class="disp-tag ${h.disposition === 'released' ? 'released' : 'kept'}">${h.disposition === 'released' ? '방생' : '포획'}</span>
           </div>
           <span class="h-date num">${esc(d.date)}${d.time ? ` ${esc(d.time)}` : ''}${h.spot_name ? ` · ${esc(h.spot_name)}` : ''}</span>
+        </div>
+        <div class="h-actions">
+          <button type="button" class="h-btn" data-h-action="edit" data-id="${h.id}" aria-label="${esc(sp.name_ko)} 기록 수정">수정</button>
+          <button type="button" class="h-btn is-danger" data-h-action="delete" data-id="${h.id}" aria-label="${esc(sp.name_ko)} 기록 삭제">삭제</button>
         </div>
       </li>`;
     }).join('')}</ul>`;
@@ -1036,7 +1162,7 @@ function renderDrawer(sp) {
         <h3>내 기록</h3>
         <div class="mr-stats">
           <div class="mr-item"><span class="mr-label">최고 기록 (PB)</span><span class="mr-big num">${pbText}</span></div>
-          <div class="mr-item"><span class="mr-label">포획 마릿수</span><span class="mr-big num">${countText}</span></div>
+          <div class="mr-item"><span class="mr-label">총 마릿수</span><span class="mr-big num">${countText}</span></div>
         </div>
         ${historyHtml}
       </div>
@@ -1048,6 +1174,38 @@ function renderDrawer(sp) {
   `;
 
   $('#drawer-close-btn', drawer).addEventListener('click', closeDrawer);
+  const histEl = $('.history-list', drawer);
+  if (histEl) {
+    histEl.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-h-action]');
+      if (!btn) return;
+      const id = Number(btn.dataset.id);
+      const h = (sp.history || []).find((x) => x.id === id);
+      if (!h) return;
+      if (btn.dataset.hAction === 'edit') {
+        closeDrawer();
+        location.hash = `#/add?edit=${id}`;
+        return;
+      }
+      if (btn.dataset.hAction === 'delete') {
+        const ok = await openDeleteConfirm({ species_name: sp.name_ko, length_cm: h.length_cm, caught_at: h.caught_at, spot_name: h.spot_name });
+        if (!ok) return;
+        try {
+          await api(`/api/catches/${id}`, { method: 'DELETE' });
+          toast('기록을 삭제했습니다.');
+          state.statsDirty = true;
+          state.badges = null;
+          state.catchSpots = [];
+          await loadSpecies();
+          refreshRankSummary();
+          if (!$('#view-dex').hidden) updateDexView();
+          await openDrawer(sp.slug);
+        } catch (err) {
+          toast(err.message || '삭제하지 못했습니다.');
+        }
+      }
+    });
+  }
   $('#drawer-add-btn', drawer).addEventListener('click', () => {
     closeDrawer();
     location.hash = `#/add?species=${encodeURIComponent(sp.slug)}`;
@@ -1331,17 +1489,10 @@ function addViewSkeleton() {
           <label class="section-label" for="f-length">체장 (cm)</label>
           <input id="f-length" class="input num" type="number" inputmode="decimal" step="0.1" min="0" max="300" placeholder="예: 32.5" value="${esc(form.lengthCm)}">
         </div>
-        <div class="field">
-          <label class="section-label" for="f-weight">무게 (kg) <span class="optional">선택</span></label>
-          <input id="f-weight" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="500" placeholder="예: 0.8" value="${esc(form.weightKg)}">
-        </div>
-      </div>
       <div class="field">
-        <span class="section-label">처리 <span class="optional">포획 · 방생</span></span>
-        <div class="seg-switch" role="group" aria-label="포획/방생">
-          <button type="button" class="seg-btn ${form.disposition === 'kept' ? 'is-active' : ''}" data-disp="kept">포획</button>
-          <button type="button" class="seg-btn ${form.disposition === 'released' ? 'is-active' : ''}" data-disp="released">방생</button>
-        </div>
+        <label class="section-label" for="f-weight">무게 (kg) <span class="optional">선택</span></label>
+        <input id="f-weight" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="500" placeholder="예: 0.8" value="${esc(form.weightKg)}">
+      </div>
       </div>
     </section>
 
@@ -1494,13 +1645,7 @@ function bindAddEvents() {
   $('#f-spot', view).addEventListener('input', (e) => { form.spotName = e.target.value; });
   $('#f-memo', view).addEventListener('input', (e) => { form.memo = e.target.value; });
 
-  // disposition
-  $$('.seg-btn', view).forEach((btn) => {
-    btn.addEventListener('click', () => {
-      form.disposition = btn.dataset.disp;
-      $$('.seg-btn', view).forEach((b) => b.classList.toggle('is-active', b === btn));
-    });
-  });
+  // 처분(포획/방생) 선택 UI 는 제거됨 — 저장 시 서버 기본값('kept')으로 저장된다.
 
   // coords
   $('#f-lat', view).addEventListener('input', (e) => { form.lat = e.target.value === '' ? null : e.target.value; updateGeoButtons(); });
@@ -1611,7 +1756,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228b';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228c';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
@@ -1911,7 +2056,6 @@ async function onSubmitCatch(e) {
       spot_name: ($('#f-spot') ? $('#f-spot').value : form.spotName || '').trim(),
       lat: latNum,
       lng: lngNum,
-      disposition: form.disposition,
       memo: ($('#f-memo') ? $('#f-memo').value : form.memo || '').trim(),
       photo_key: photoKey || null,
     };
@@ -1921,6 +2065,7 @@ async function onSubmitCatch(e) {
       : await api('/api/catches', { method: 'POST', body: payload });
 
     state.statsDirty = true;
+    state.badges = null;
     state.catchSpots = [];
     await loadSpecies();
     refreshRankSummary();
@@ -1974,16 +2119,16 @@ function renderRecordsList() {
   if (!list) return;
   const items = state.catches;
   if (sum) {
-    const kept = items.filter((c) => c.disposition === 'kept').length;
-    const rel = items.filter((c) => c.disposition === 'released').length;
+    const seaN = items.filter((c) => c.water_type === 'sea').length;
+    const freshN = items.filter((c) => c.water_type === 'fresh').length;
     sum.textContent = items.length
-      ? `총 ${items.length}건 · 포획 ${kept} · 방생 ${rel}`
+      ? `총 ${items.length}건 · 바다 ${seaN} · 민물 ${freshN}`
       : '아직 기록이 없습니다';
   }
   if (!items.length) {
     list.innerHTML = '';
     empty.hidden = false;
-    const filtered = state.records.water || state.records.disposition || state.records.spot;
+    const filtered = state.records.water || state.records.spot;
     empty.innerHTML = filtered
       ? '<strong>조건에 맞는 기록이 없습니다</strong>필터를 바꿔 보세요.'
       : '<strong>아직 기록이 없습니다</strong>첫 조과를 등록하면 이곳에 시간순으로 쌓입니다.<div style="margin-top:14px"><a class="btn btn-primary" href="#/add">조과 등록하기</a></div>';
@@ -1994,29 +2139,32 @@ function renderRecordsList() {
     const d = dateParts(c.caught_at);
     const thumb = c.photo_url ? `<img src="${esc(c.photo_url)}" alt="" loading="lazy">` : renderSilhouette(c.silhouette_key, c.species_slug);
     const subs = [];
-    if (c.bait) subs.push(`미끼 ${esc(c.bait)}`);
     if (c.weight_kg != null) subs.push(`무게 ${fmtKg(c.weight_kg)}kg`);
+    if (c.bait) subs.push(`미끼 ${esc(c.bait)}`);
+    const lenHtml = c.length_cm != null
+      ? `<span class="record-len num">${fmtCm(c.length_cm)}<small>cm</small></span>`
+      : '<span class="record-len is-empty">체장 미기록</span>';
     return `
       <article class="record-card accent-${c.water_type}" data-id="${c.id}">
-        <div class="record-thumb ${c.water_type} ${c.photo_url ? '' : 'is-caught'}">${thumb}</div>
+        <div class="record-thumb ${c.water_type} ${c.photo_url ? '' : 'is-illus'}">${thumb}</div>
         <div class="record-body">
           <div class="record-top">
-            <h3 class="record-name">${esc(c.species_name)}<span class="record-water">${WATER_LABEL[c.water_type]}</span></h3>
-            <span class="record-date num">${esc(d.date)}${d.time ? ` ${esc(d.time)}` : ''}</span>
+            <div class="record-title">
+              <h3 class="record-name">${esc(c.species_name)}<span class="record-water">${WATER_LABEL[c.water_type]}</span>${c.is_pb ? '<span class="pb-tag">PB</span>' : ''}</h3>
+              <span class="record-date num">${esc(d.date)}${d.time ? ` ${esc(d.time)}` : ''}</span>
+            </div>
+            <div class="record-figure">${lenHtml}</div>
           </div>
           <div class="record-meta">
-            ${c.length_cm != null ? `<span class="record-len num">${fmtCm(c.length_cm)}cm</span>` : '<span class="record-len is-empty">체장 미기록</span>'}
-            ${c.is_pb ? '<span class="pb-tag">PB</span>' : ''}
-            <span class="disp-tag ${c.disposition === 'released' ? 'released' : 'kept'}">${c.disposition === 'released' ? '방생' : '포획'}</span>
             ${c.spot_name ? `<span class="record-spot">${esc(c.spot_name)}</span>` : ''}
+            ${subs.map((s) => `<span class="record-sub-item">${s}</span>`).join('')}
           </div>
-          ${subs.length ? `<p class="record-sub">${subs.join(' · ')}</p>` : ''}
           ${c.memo ? `<p class="record-memo">${esc(c.memo)}</p>` : ''}
           <div class="record-actions">
-            ${mapLinksHtml(c)}
+            <button type="button" class="btn btn-sm record-edit-btn" data-action="edit">수정</button>
+            <button type="button" class="btn btn-sm btn-danger-soft record-delete-btn" data-action="delete">삭제</button>
             <button type="button" class="btn btn-sm btn-outline record-share-btn" data-action="share">인증 카드 저장</button>
-            <button type="button" class="btn btn-sm btn-outline" data-action="edit">수정</button>
-            <button type="button" class="btn btn-sm btn-danger-quiet" data-action="delete">삭제</button>
+            <span class="record-maps">${mapLinksHtml(c)}</span>
           </div>
           ${c.lat != null && c.lng != null ? `<p class="record-coords num">좌표 ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}</p>` : ''}
         </div>
@@ -2039,11 +2187,6 @@ async function mountRecords() {
           <button type="button" class="chip" data-water="sea">바다</button>
           <button type="button" class="chip" data-water="fresh">민물</button>
         </div>
-        <div class="status-filter" id="rec-disp" role="group" aria-label="포획/방생 필터">
-          <button type="button" class="chip" data-disp="">전체</button>
-          <button type="button" class="chip" data-disp="kept">포획</button>
-          <button type="button" class="chip" data-disp="released">방생</button>
-        </div>
         <label class="spot-filter">
           <span class="visually-hidden">포인트 필터</span>
           <select id="rec-spot" class="input select" aria-label="포인트 필터"></select>
@@ -2062,13 +2205,6 @@ async function mountRecords() {
     syncRecordFilterChips();
     reloadRecords();
   });
-  $('#rec-disp', view).addEventListener('click', (e) => {
-    const btn = e.target.closest('.chip');
-    if (!btn) return;
-    state.records.disposition = btn.dataset.disp;
-    syncRecordFilterChips();
-    reloadRecords();
-  });
   $('#rec-spot', view).addEventListener('change', (e) => {
     state.records.spot = e.target.value;
     reloadRecords();
@@ -2082,7 +2218,6 @@ async function mountRecords() {
 function syncRecordFilterChips() {
   const view = $('#view-records');
   $$('#rec-water .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.water === state.records.water));
-  $$('#rec-disp .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.disp === state.records.disposition));
 }
 
 async function reloadRecords() {
@@ -2142,18 +2277,14 @@ async function onRecordAction(e) {
     return;
   }
   if (btn.dataset.action === 'delete') {
-    const label = c ? `${c.species_name} · ${dateParts(c.caught_at).date}${c.spot_name ? ` · ${c.spot_name}` : ''}` : '';
-    const ok = await openConfirm({
-      title: '기록을 삭제할까요?',
-      message: `${label} 기록을 삭제하면 되돌릴 수 없습니다.`,
-      confirmLabel: '삭제',
-      danger: true,
-    });
+    if (!c) return;
+    const ok = await openDeleteConfirm(c);
     if (!ok) return;
     try {
       await api(`/api/catches/${id}`, { method: 'DELETE' });
       toast('기록을 삭제했습니다.');
       state.statsDirty = true;
+      state.badges = null;
       state.catchSpots = [];
       await loadSpecies();
       refreshRankSummary();
@@ -2178,7 +2309,48 @@ async function mountStats() {
       <div class="empty-state"><strong>통계를 불러오지 못했습니다</strong>${esc(err.message)}</div></div>`;
     return;
   }
+  try { await fetchBadges(); } catch { /* 뱃지 로드 실패해도 통계는 표시 */ }
   renderStats(data);
+  if (state.statsFocusBadges) {
+    state.statsFocusBadges = false;
+    const el = $('#stats-badges');
+    if (el && el.scrollIntoView) {
+      setTimeout(() => { try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch { /* ignore */ } }, 60);
+    }
+  }
+}
+
+function badgeTileHtml(b) {
+  const pct = badgeProgressPct(b);
+  const d = fmtEarnedDate(b.earned_at);
+  return `<button type="button" class="badge-tile ${b.earned ? 'is-earned' : 'is-locked'} tier-${esc(b.tier)}" data-badge-key="${esc(b.key)}" data-earned="${b.earned ? '1' : '0'}" aria-label="${esc(b.title)} · ${b.earned ? '획득' : `미획득 ${b.progress}/${b.target}`}">
+    <span class="bt-emblem">${renderBadgeEmblem(b.key, { earned: !!b.earned, tier: b.tier, group: b.group, size: 60 })}</span>
+    <span class="bt-title">${esc(b.title)}</span>
+    <span class="bt-tier">${esc(TIER_LABEL[b.tier] || b.tier)}</span>
+    ${b.earned
+      ? `<span class="bt-date num">${esc(d)} 획득</span>`
+      : `<span class="bt-progress"><span class="bt-bar"><i style="width:${pct}%"></i></span><span class="bt-count num">${b.progress} / ${b.target}</span></span>`}
+  </button>`;
+}
+
+function renderBadgeGrid() {
+  const grid = $('#badge-grid');
+  if (!grid) return;
+  const view = $('#view-stats');
+  $$('.badge-filters .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.badgeFilter === state.badgeFilter));
+  const badges = (state.badges && state.badges.badges) || [];
+  if (!badges.length) {
+    grid.innerHTML = '<div class="empty-state badge-empty"><strong>뱃지를 불러오지 못했습니다</strong>잠시 후 다시 열어 주세요.</div>';
+    return;
+  }
+  const list = badges.filter((b) => (state.badgeFilter === 'earned' ? b.earned : state.badgeFilter === 'locked' ? !b.earned : true));
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty-state badge-empty">${state.badgeFilter === 'earned'
+      ? '<strong>아직 획득한 뱃지가 없습니다</strong>조과를 등록하면 첫 뱃지가 열립니다.'
+      : '<strong>미획득 뱃지가 없습니다</strong>18종 뱃지를 모두 획득했습니다!'}</div>`;
+    return;
+  }
+  grid.innerHTML = list.map(badgeTileHtml).join('');
 }
 
 function renderStats(data) {
@@ -2188,6 +2360,11 @@ function renderStats(data) {
   const bw = data.by_water;
   const seaPct = col.sea.total ? Math.round((col.sea.caught / col.sea.total) * 100) : 0;
   const freshPct = col.fresh.total ? Math.round((col.fresh.caught / col.fresh.total) * 100) : 0;
+
+  const badgeRes = state.badges || { badges: [], earned_count: 0, total_count: 18 };
+  const badges = badgeRes.badges || [];
+  const earnedCount = badgeRes.earned_count || 0;
+  const totalCount = badgeRes.total_count || 18;
 
   const seaShare = s.total_catches ? Math.round((bw.sea.total / s.total_catches) * 100) : 0;
   const freshShare = s.total_catches ? 100 - seaShare : 0;
@@ -2224,6 +2401,8 @@ function renderStats(data) {
       </div>`).join('')}</div>`;
   };
 
+  const maxLenText = s.max_length_cm != null ? fmtCm(s.max_length_cm) : null;
+
   view.innerHTML = `
     <div class="wrap">
     <div class="view-head">
@@ -2231,19 +2410,43 @@ function renderStats(data) {
       <p class="view-sub">지금까지의 기록 요약</p>
     </div>
 
-    <section class="stat-cards" aria-label="어종 수집률">
-      <div class="stat-card sea">
-        <span class="stat-label">바다 수집</span>
-        <span class="stat-big num">${col.sea.caught}<small> / ${col.sea.total}</small></span>
-        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${seaPct}"><span class="progress-fill" style="width:${seaPct}%"></span></div>
-        <span class="stat-sub">${seaPct}% · 포획 ${bw.sea.kept} · 방생 ${bw.sea.released}</span>
+    <section class="stat-cards" aria-label="핵심 지표">
+      <div class="stat-card">
+        <span class="stat-label">수집 종</span>
+        <span class="stat-big num">${col.overall.caught}<small> / ${col.overall.total}</small></span>
+        <span class="stat-sub">바다 ${col.sea.caught} · 민물 ${col.fresh.caught}</span>
       </div>
-      <div class="stat-card fresh">
-        <span class="stat-label">민물 수집</span>
-        <span class="stat-big num">${col.fresh.caught}<small> / ${col.fresh.total}</small></span>
-        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${freshPct}"><span class="progress-fill" style="width:${freshPct}%"></span></div>
-        <span class="stat-sub">${freshPct}% · 포획 ${bw.fresh.kept} · 방생 ${bw.fresh.released}</span>
+      <div class="stat-card">
+        <span class="stat-label">총 마릿수</span>
+        <span class="stat-big num">${s.total_catches}<small>마리</small></span>
+        <span class="stat-sub">바다 ${bw.sea.total} · 민물 ${bw.fresh.total}</span>
       </div>
+      <div class="stat-card">
+        <span class="stat-label">최고 체장</span>
+        <span class="stat-big num">${maxLenText != null ? maxLenText : '—'}${maxLenText != null ? '<small>cm</small>' : ''}</span>
+        <span class="stat-sub">${maxLenText != null ? '개인 최고 기록' : '체장을 넣어 등록해 보세요'}</span>
+      </div>
+      <div class="stat-card is-badge">
+        <span class="stat-label">획득 뱃지</span>
+        <span class="stat-big num">${earnedCount}<small> / ${totalCount}</small></span>
+        <span class="stat-sub">업적 ${totalCount}종 중</span>
+      </div>
+    </section>
+
+    <section class="panel badge-panel" id="stats-badges" aria-label="내 뱃지 진열장">
+      <div class="badge-panel-head">
+        <div class="badge-panel-title">
+          <h2 class="panel-title">내 뱃지 진열장</h2>
+          <p class="badge-panel-count">획득 <b class="num" id="badge-earned-count">${earnedCount}</b> <span class="num">/ ${totalCount}</span></p>
+        </div>
+        <div class="badge-filters" role="group" aria-label="뱃지 필터">
+          <button type="button" class="chip chip-sm ${state.badgeFilter === 'all' ? 'is-active' : ''}" data-badge-filter="all">전체</button>
+          <button type="button" class="chip chip-sm ${state.badgeFilter === 'earned' ? 'is-active' : ''}" data-badge-filter="earned">획득</button>
+          <button type="button" class="chip chip-sm ${state.badgeFilter === 'locked' ? 'is-active' : ''}" data-badge-filter="locked">미획득</button>
+        </div>
+      </div>
+      <div class="progress badge-panel-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${totalCount}" aria-valuenow="${earnedCount}" aria-label="뱃지 획득 진행"><span class="progress-fill" style="width:${totalCount ? Math.round((earnedCount / totalCount) * 100) : 0}%"></span></div>
+      <div id="badge-grid" class="badge-grid" aria-live="polite"></div>
     </section>
 
     <section class="panel">
@@ -2252,7 +2455,7 @@ function renderStats(data) {
         <div class="stat-block"><span class="sb-num num">${s.total_catches}</span><span class="sb-label">총 마릿수</span></div>
         <div class="stat-block"><span class="sb-num num">${bw.sea.total}</span><span class="sb-label">바다</span></div>
         <div class="stat-block"><span class="sb-num num">${bw.fresh.total}</span><span class="sb-label">민물</span></div>
-        <div class="stat-block"><span class="sb-num num">${s.released}</span><span class="sb-label">방생</span></div>
+        <div class="stat-block"><span class="sb-num num">${s.species_caught}</span><span class="sb-label">수집 어종</span></div>
       </div>
       <div class="split-bar" aria-hidden="true">
         <span class="split-sea" style="width:${seaShare}%"></span>
@@ -2286,6 +2489,28 @@ function renderStats(data) {
     </section>
     </div>
   `;
+
+  const filterEl = $('.badge-filters', view);
+  if (filterEl) {
+    filterEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip');
+      if (!btn) return;
+      state.badgeFilter = btn.dataset.badgeFilter || 'all';
+      renderBadgeGrid();
+    });
+  }
+  const gridEl = $('#badge-grid', view);
+  if (gridEl) {
+    gridEl.addEventListener('click', (e) => {
+      const tile = e.target.closest('.badge-tile');
+      if (!tile) return;
+      const b = (state.badges && state.badges.badges || []).find((x) => x.key === tile.dataset.badgeKey);
+      if (b) openBadgeModal(b);
+    });
+  }
+  renderBadgeGrid();
+  // badges 변수는 렌더 이후 사용하지 않지만 디버그/테스트 편의를 위해 남겨 둔다
+  void badges;
 }
 
 /* ───────────────────────── 새 어종 직접 추가 모달 ───────────────────────── */
@@ -2903,7 +3128,7 @@ function renderRankings(data) {
         <div class="rm-main">
           <span class="rm-label">내 순위 · ${esc(me.display_name || '')}</span>
           <strong class="rm-title"><span class="num">${esc(formatRankValue(me.value, unit))}</span> <span class="rm-detail">${esc(me.detail ? rankDetailText({ value: me.value, detail: me.detail }, type, water) : '')}</span></strong>
-          <span class="rm-sub">${esc(topPct)}${topPct ? ' · ' : ''}참가 ${data.total_participants}명 중${me.in_top ? ' · 상위 30명 공개' : ''}</span>
+          <span class="rm-sub">${esc(topPct)}${topPct ? ' · ' : ''}참가 ${data.total_participants}명 중${me.in_top ? ' · 상위 30명 공개' : ''} · 뱃지 <span class="num">${Number(me.badge_count) || 0}</span></span>
         </div>
         ${me.rank <= 3 ? '<span class="rm-badge">TOP 3</span>' : ''}
       </div>`;
@@ -2932,7 +3157,10 @@ function renderRankings(data) {
           ${e.is_me ? '<span class="podium-me">내 기록</span>' : ''}
         </div>
         ${type === 'bigfish' ? `<div class="podium-art">${e.detail && e.detail.photo_url ? `<img src="${esc(e.detail.photo_url)}" alt="" loading="lazy">` : renderSilhouette((e.detail && e.detail.silhouette_key) || 'fusiform', (e.detail && e.detail.species_slug) || '')}</div>` : ''}
-        <span class="podium-name">${esc(e.display_name)}</span>
+        <div class="podium-nameline">
+          <span class="podium-name">${esc(e.display_name)}</span>
+          <span class="rank-badges num" title="보유 뱃지 ${Number(e.badge_count) || 0}개">뱃지 ${Number(e.badge_count) || 0}</span>
+        </div>
         <span class="podium-value">${rankValueHtml(e, unit)}</span>
         <span class="podium-detail">${esc(rankDetailText(e, type, water))}</span>
       </article>`).join('')}
@@ -2943,7 +3171,7 @@ function renderRankings(data) {
       <li class="rank-row ${e.is_me ? 'is-me' : ''}" data-rank="${e.rank}">
         <span class="rank-row-no num">${e.rank}</span>
         <span class="rank-row-main">
-          <b class="rank-row-name">${esc(e.display_name)}${e.is_me ? '<span class="rank-row-me">나</span>' : ''}</b>
+          <span class="rank-row-top"><b class="rank-row-name">${esc(e.display_name)}${e.is_me ? '<span class="rank-row-me">나</span>' : ''}</b><span class="rank-badges num" title="보유 뱃지 ${Number(e.badge_count) || 0}개">뱃지 ${Number(e.badge_count) || 0}</span></span>
           <span class="rank-row-detail">${esc(rankDetailText(e, type, water))}</span>
         </span>
         <span class="rank-row-val num">${esc(formatRankValue(e.value, unit))}</span>
@@ -2981,6 +3209,15 @@ function bindPwToggles(root = document) {
 async function openProfileModal() {
   try { await refreshMe(); } catch { /* ignore */ }
   if (!state.me) return;
+  let badgeRes = null;
+  try { badgeRes = await fetchBadges(); } catch { badgeRes = state.badges; }
+  const allBadges = (badgeRes && badgeRes.badges) || [];
+  const earnedBadges = allBadges
+    .filter((b) => b.earned)
+    .sort((a, b) => (TIER_ORDER[a.tier] ?? 9) - (TIER_ORDER[b.tier] ?? 9) || String(a.earned_at || '').localeCompare(String(b.earned_at || '')));
+  const repBadges = earnedBadges.slice(0, 6);
+  const earnedCount = (badgeRes && badgeRes.earned_count) || earnedBadges.length;
+  const totalCount = (badgeRes && badgeRes.total_count) || 18;
   const me = state.me;
   const sum = state.meSummary || { total_catches: 0, species_caught: 0 };
   const rankNow = state.rankSummary;
@@ -3000,6 +3237,20 @@ async function openProfileModal() {
         <div class="pf-stat"><span class="pf-stat-num num" id="pf-stat-catches">${sum.total_catches}</span><span class="pf-stat-label">총 기록</span></div>
         <div class="pf-stat"><span class="pf-stat-num num" id="pf-stat-species">${sum.species_caught}</span><span class="pf-stat-label">등록 어종</span></div>
         <div class="pf-stat"><span class="pf-stat-num num" id="pf-stat-rank">${esc(rankLabel)}</span><span class="pf-stat-label">수집왕</span></div>
+      </div>
+
+      <div class="pf-section pf-badges" aria-label="대표 뱃지">
+        <div class="pf-badges-head">
+          <span class="section-label">대표 뱃지</span>
+          <span class="pf-badge-count num">획득 <b id="pf-badge-earned">${earnedCount}</b> / ${totalCount}</span>
+        </div>
+        ${repBadges.length
+          ? `<div class="pf-badge-grid">${repBadges.map((b) => `<button type="button" class="pf-badge" data-pf-badge="${esc(b.key)}" title="${esc(b.title)} · ${esc(TIER_LABEL[b.tier] || b.tier)}">
+              <span class="pf-badge-emblem">${renderBadgeEmblem(b.key, { earned: true, tier: b.tier, group: b.group, size: 40 })}</span>
+              <span class="pf-badge-info"><b>${esc(b.title)}</b><span class="num">${esc(fmtEarnedDate(b.earned_at))}</span></span>
+            </button>`).join('')}</div>`
+          : '<p class="pf-badge-empty">아직 획득한 뱃지가 없습니다. 조과를 등록하면 첫 뱃지가 열립니다.</p>'}
+        <button type="button" class="btn btn-outline btn-block pf-all-badges" id="pf-all-badges">전체 뱃지 보기 →</button>
       </div>
 
       <form id="pf-name-form" class="pf-section" novalidate>
@@ -3046,6 +3297,20 @@ async function openProfileModal() {
 
   $('#pf-close', root).addEventListener('click', closeModal);
   bindPwToggles(root);
+
+  root.querySelectorAll('[data-pf-badge]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const b = allBadges.find((x) => x.key === el.dataset.pfBadge);
+      if (b) openBadgeModal(b);
+    });
+  });
+  $('#pf-all-badges', root).addEventListener('click', () => {
+    closeModal();
+    state.badgeFilter = 'all';
+    state.statsFocusBadges = true;
+    if (parseRoute().tab === 'stats') mountStats();
+    else location.hash = '#/stats';
+  });
 
   $('#pf-name-form', root).addEventListener('submit', async (e) => {
     e.preventDefault();

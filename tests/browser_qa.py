@@ -367,8 +367,10 @@ def run_desktop_flow(R, browser, base):
     page.fill('#f-weight', '0.15')
     page.fill('#f-bait', '갯지렁이, 지그헤드')
     page.fill('#f-spot', '시화방조제')
-    page.fill('#f-memo', 'QA 데스크톱 첫 기록 (방생)')
-    page.click('.seg-btn[data-disp="released"]')
+    page.fill('#f-memo', 'QA 데스크톱 첫 기록')
+    R.check('[desktop] 조과 등록 폼에 포획/방생 선택 UI 없음', page.locator('#catch-form [data-disp]').count() == 0
+            and page.locator('#catch-form .seg-switch').count() == 0 and '방생' not in page.inner_text('#catch-form')
+            and '처리' not in page.inner_text('#catch-form'))
     check_no_overflow(R, page, 'desktop 조과 등록')
     page.screenshot(path=str(EXTRAS / 'desktop-catch-form.png'), full_page=True)
     page.click('#catch-submit')
@@ -377,6 +379,13 @@ def run_desktop_flow(R, browser, base):
             norm(page.inner_text('#modal-root .result-kicker')) == '첫 포획' and '쥐노래미' in page.inner_text('#modal-root .result-title')
             and page.is_visible('#result-share-btn') and norm(page.inner_text('#result-share-btn')) == '인증 카드 저장')
     R.check('[desktop] 결과 모달 사진 표시', page.locator('#modal-root .result-art img').count() == 1)
+    R.check('[desktop] 결과 모달 새 뱃지 획득 쇼케이스 (첫 포획 · 전용 SVG 엠블럼)',
+            page.is_visible('#new-badges') and '새 뱃지 획득' in page.inner_text('#new-badges')
+            and page.locator('#new-badges .nb-item').count() == 1 and '첫 포획' in page.inner_text('#new-badges')
+            and page.locator('#new-badges .nb-item svg.badge-emblem.is-earned').count() == 1)
+    R.check('[desktop] 결과 모달 빠른 링크 (기록 수정 · 방금 기록 삭제)',
+            page.locator('#modal-root [data-result="edit"]').count() == 1 and page.locator('#modal-root [data-result="delete"]').count() == 1
+            and '방금 기록 삭제' in page.inner_text('#modal-root'))
     page.screenshot(path=str(EXTRAS / 'desktop-result-modal.png'))
     fname, info = download_via(page, '#result-share-btn', SHOTS / 'catch-share-card.png')
     assert_share_card(R, 'desktop 결과 모달', fname, info)
@@ -384,8 +393,12 @@ def run_desktop_flow(R, browser, base):
             and wait_until(lambda: '인증 카드' in ' '.join(page.locator('.toast').all_inner_texts()), 4))
     page.click('#modal-root [data-result="records"]')
     page.wait_for_selector('#view-records .record-card', timeout=8000)
-    R.check('[desktop] 기록 보기 → 기록 탭 + 첫 기록 카드', '쥐노래미' in page.inner_text('#records-list') and '방생' in page.inner_text('#records-list'))
+    R.check('[desktop] 기록 보기 → 기록 탭 + 첫 기록 카드', '쥐노래미' in page.inner_text('#records-list'))
     card1 = page.locator('#view-records .record-card').first
+    R.check('[desktop] 기록 카드: 포획/방생 배지 없음 · 수정/삭제 텍스트 버튼',
+            page.locator('#view-records .disp-tag').count() == 0 and '방생' not in page.inner_text('#view-records')
+            and card1.locator('[data-action="edit"]').inner_text().strip() == '수정'
+            and card1.locator('[data-action="delete"]').inner_text().strip() == '삭제')
     R.check('[desktop] 기록 카드: 포인트·미끼·좌표 링크 3종(새 탭 noopener)', all(k in card1.inner_text() for k in ['시화방조제', '미끼', '카카오맵', '네이버지도', '어항 지도'])
             and card1.locator('a').evaluate_all("els => els.every(a => a.target === '_blank' && a.rel.includes('noopener'))"))
     # 기록 카드에서도 인증 카드 저장 (두 번째 생성 경로)
@@ -409,6 +422,7 @@ def run_desktop_flow(R, browser, base):
     page.click('#catch-submit')
     page.wait_for_selector('#modal-root .modal-card', timeout=10000)
     R.check('[desktop] 두 번째 조과 → 첫 포획 모달(광어 45.5cm)', '광어 45.5cm' in page.inner_text('#modal-root .result-title'), page.inner_text('#modal-root .result-title'))
+    R.check('[desktop] 새 뱃지가 없으면 쇼케이스 미표시', page.locator('#modal-root #new-badges').count() == 0)
     page.click('#modal-root [data-result="dex"]')
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
     sel_card = '#view-dex .species-card.is-caught[data-slug="gwang-eo"]'
@@ -439,12 +453,8 @@ def run_desktop_flow(R, browser, base):
     page.click('#rec-water .chip[data-water="sea"]')
     wait_until(lambda: page.locator('#view-records .record-card').count() == 3, 6)
     R.check('[desktop] 기록 필터 바다 → 3건', page.locator('#view-records .record-card').count() == 3)
-    page.click('#rec-disp .chip[data-disp="released"]')
-    R.check('[desktop] 기록 필터 방생 → 1건', wait_until(lambda: page.locator('#view-records .record-card').count() == 1, 6))
-    page.click('#rec-disp .chip[data-disp="kept"]')
-    R.check('[desktop] 기록 필터 포획 → 2건', wait_until(lambda: page.locator('#view-records .record-card').count() == 2, 6))
-    page.click('#rec-disp .chip[data-disp=""]')
-    wait_until(lambda: page.locator('#view-records .record-card').count() == 3, 6)
+    R.check('[desktop] 기록 필터에 포획/방생 필터 없음 (바다/민물 + 포인트)', page.locator('#rec-disp').count() == 0
+            and page.locator('#view-records .filters-row .status-filter').count() == 1 and '방생' not in page.inner_text('#view-records'))
     R.check('[desktop] 포인트 필터 옵션에 시화방조제', any('시화방조제' in o for o in page.locator('#rec-spot option').all_inner_texts()))
     check_no_overflow(R, page, 'desktop 기록 목록')
 
@@ -461,6 +471,10 @@ def run_desktop_flow(R, browser, base):
     R.check('[desktop] 수정 저장 → 기록 목록 46.5cm + 메모 반영', wait_until(lambda: 'QA 수정 완료 메모' in page.inner_text('#records-list') and '46.5cm' in page.inner_text('#records-list'), 6))
     page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').first.locator('[data-action="delete"]').click()
     page.wait_for_selector('#modal-root .confirm-card', timeout=5000)
+    cm_txt = page.inner_text('#modal-root .confirm-card')
+    R.check('[desktop] 삭제 확인 모달: 어종명·체장·날짜 + 취소/삭제 버튼',
+            '광어' in cm_txt and '46.5cm' in cm_txt and '2026.12.' in cm_txt and '되돌릴 수 없습니다' in cm_txt
+            and page.locator('#modal-root [data-cf="cancel"]').count() == 1 and '삭제' in page.inner_text('#modal-root [data-cf="ok"]'), cm_txt)
     page.click('#modal-root [data-cf="cancel"]')
     R.check('[desktop] 삭제 취소 → 기록 유지', page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').count() == 1)
     page.locator('#view-records .record-card', has_text='QA 수정 완료 메모').first.locator('[data-action="delete"]').click()
@@ -491,6 +505,17 @@ def run_desktop_flow(R, browser, base):
             and '2종' in norm(me_card.locator('.rm-title').inner_text()) and '상위 100%' in norm(me_card.inner_text()) and '참가 4명' in norm(me_card.inner_text()),
             norm(me_card.inner_text()))
     R.check('[desktop] 랭킹 캡션', '잡은 어종 수' in norm(page.inner_text('#rank-caption')))
+    R.check('[desktop] 랭킹 포디엄·리스트에 보유 뱃지 수 표시',
+            norm(podium.nth(0).locator('.rank-badges').inner_text()) == '뱃지 3'
+            and norm(podium.nth(1).locator('.rank-badges').inner_text()) == '뱃지 3'
+            and norm(podium.nth(2).locator('.rank-badges').inner_text()) == '뱃지 1'
+            and norm(rows.first.locator('.rank-badges').inner_text()) == '뱃지 1',
+            [norm(podium.nth(i).locator('.rank-badges').inner_text()) for i in range(3)] + [norm(rows.first.locator('.rank-badges').inner_text())])
+    rk_api = page.evaluate("() => fetch('/api/rankings?type=collection').then(r => r.json())")
+    R.check('[desktop] 랭킹 API 각 row 에 badge_count 포함 · 내 카드 뱃지 1',
+            all(isinstance(e.get('badge_count'), int) for e in rk_api['top'])
+            and [e['badge_count'] for e in rk_api['top']] == [3, 3, 1, 1] and rk_api['me'].get('badge_count') == 1,
+            str([(e['display_name'], e.get('badge_count')) for e in rk_api['top']]))
 
     # 수역 필터 (바다) → 민물고수 제외 3명, 내 계정이 3위 포디엄(내 기록)
     page.click('#rank-water .chip[data-water="sea"]')
@@ -586,6 +611,42 @@ def run_desktop_flow(R, browser, base):
             and '쥐노래미' in page.inner_text('#view-stats .top-list'))
     R.check('[desktop] 통계 월별 차트 12칸 · 포인트/미끼 요약', page.locator('#view-stats .month-chart .m-col').count() == 12
             and '시화방조제' in page.inner_text('#view-stats .panel-grid') and '생새우' in page.inner_text('#view-stats .panel-grid'))
+    kpi_txt = page.inner_text('#view-stats .stat-cards')
+    R.check('[desktop] 통계 KPI 4칸 (수집 종·총 마릿수·최고 체장·획득 뱃지)',
+            page.locator('#view-stats .stat-cards .stat-card').count() == 4 and '수집 종' in kpi_txt and '최고 체장' in kpi_txt
+            and '42.0' not in kpi_txt and '45.5' in kpi_txt and '획득 뱃지' in kpi_txt and '1' in kpi_txt, kpi_txt)
+    R.check('[desktop] 통계 뱃지 진열장 18종 · 획득 1 / 18 · 엠블럼 전용 SVG',
+            page.locator('#stats-badges .badge-tile').count() == 18 and norm(page.inner_text('#badge-earned-count')) == '1'
+            and '18' in page.inner_text('#view-stats .badge-panel-count')
+            and page.locator('#stats-badges .badge-tile.is-earned').count() == 1
+            and page.locator('#stats-badges .badge-tile .bt-emblem svg.badge-emblem').count() == 18)
+    R.check('[desktop] 미획득 뱃지 17종 그레이스케일 + 진행률 바 (dex_5 2 / 5)',
+            page.locator('#stats-badges .badge-tile.is-locked').count() == 17
+            and page.locator('#stats-badges .badge-tile.is-locked .bt-progress .bt-bar').count() == 17
+            and page.locator('#stats-badges .badge-tile[data-badge-key="dex_5"] .bt-count').inner_text().strip() == '2 / 5'
+            and page.locator('#stats-badges .badge-tile.is-earned[data-badge-key="first_catch"] .bt-date').count() == 1)
+    page.click('.badge-filters .chip[data-badge-filter="earned"]')
+    R.check('[desktop] 뱃지 필터 획득 → 1종', page.locator('#stats-badges .badge-tile').count() == 1
+            and page.locator('#stats-badges .badge-tile').first.get_attribute('data-badge-key') == 'first_catch')
+    page.click('.badge-filters .chip[data-badge-filter="locked"]')
+    R.check('[desktop] 뱃지 필터 미획득 → 17종', page.locator('#stats-badges .badge-tile').count() == 17)
+    page.click('.badge-filters .chip[data-badge-filter="all"]')
+    wait_until(lambda: page.locator('#stats-badges .badge-tile').count() == 18, 3)
+    page.locator('#stats-badges .badge-tile[data-badge-key="dex_25"]').click()
+    page.wait_for_selector('.badge-modal', timeout=4000)
+    bm_txt = norm(page.inner_text('.badge-modal'))
+    R.check('[desktop] 뱃지 상세 모달(미획득): 조건·진행률 2 / 25·미획득',
+            '도감 마니아' in bm_txt and '2 / 25' in bm_txt and '미획득' in bm_txt and '25종' in bm_txt, bm_txt)
+    page.click('#badge-modal-ok')
+    page.locator('#stats-badges .badge-tile[data-badge-key="first_catch"]').click()
+    page.wait_for_selector('.badge-modal', timeout=4000)
+    R.check('[desktop] 뱃지 상세 모달(획득): 획득 완료 + 획득일',
+            '첫 포획' in page.inner_text('.badge-modal') and '획득 완료' in page.inner_text('.badge-modal')
+            and '2026.12.' in page.inner_text('.badge-modal .bm-status'))
+    page.click('#badge-modal-close')
+    page.evaluate('() => window.scrollTo(0, 0)')
+    time.sleep(0.25)
+    page.screenshot(path=str(SHOTS / 'desktop-badges.png'))
     check_no_overflow(R, page, 'desktop 통계')
     page.screenshot(path=str(EXTRAS / 'desktop-stats.png'), full_page=True)
 
@@ -597,6 +658,11 @@ def run_desktop_flow(R, browser, base):
             and norm(page.inner_text('#pf-stat-catches')) == '2' and norm(page.inner_text('#pf-stat-species')) == '2'
             and '4위' in norm(page.inner_text('#pf-stat-rank')), norm(page.inner_text('.profile-modal'))[:220])
     R.check('[desktop] 랭킹 공개 토글 켜짐 상태', page.is_checked('#pf-ranking-toggle'))
+    R.check('[desktop] 프로필 모달 대표 뱃지 미리보기 (1 / 18) + 전체 뱃지 보기 버튼',
+            page.locator('.profile-modal .pf-badge').count() == 1 and '첫 포획' in page.inner_text('.pf-badges')
+            and norm(page.inner_text('#pf-badge-earned')) == '1' and '18' in page.inner_text('.pf-badge-count')
+            and '전체 뱃지 보기' in norm(page.inner_text('#pf-all-badges')),
+            norm(page.inner_text('.pf-badges')))
     check_no_overflow(R, page, 'desktop 프로필 모달')
     page.screenshot(path=str(EXTRAS / 'desktop-profile-modal.png'))
 
@@ -647,7 +713,13 @@ def run_desktop_flow(R, browser, base):
             and page.input_value('#pf-current-pw') == '' and page.input_value('#pf-new-pw') == '')
     page.click('#pf-close')
 
-    # 프로필 모달에서 로그아웃 → 로그인 화면 → 옛 비밀번호 오류 → 새 비밀번호 재로그인
+    # 프로필 모달 "전체 뱃지 보기 →" → 통계 뱃지 진열장 → 다시 프로필 → 로그아웃 → 로그인 화면
+    page.click('#profile-btn')
+    page.wait_for_selector('.profile-modal', timeout=5000)
+    page.click('#pf-all-badges')
+    R.check('[desktop] 프로필 "전체 뱃지 보기 →" → 통계 뱃지 진열장으로 이동',
+            wait_until(lambda: page.is_visible('#view-stats') and page.locator('#stats-badges .badge-tile').count() == 18
+                       and not page.is_visible('.profile-modal'), 6))
     page.click('#profile-btn')
     page.wait_for_selector('.profile-modal', timeout=5000)
     page.click('#pf-logout')
@@ -794,6 +866,13 @@ def run_mobile_flow(R, browser, base):
     page.wait_for_selector('#login-view:not([hidden])', timeout=8000)
     R.check('[mobile-390] 로그인 화면 + 콘솔오류 0', page.is_visible('#login-view') and len(store['console']) == 0 and len(store['pageerrors']) == 0)
     check_no_overflow(R, page, '390 로그인')
+    login_fold = page.evaluate("""() => {
+      const f = document.querySelector('#login-form').getBoundingClientRect();
+      const b = document.querySelector('#login-submit').getBoundingClientRect();
+      return { vh: window.innerHeight, scrollY: window.scrollY, formBottom: Math.round(f.bottom), btnBottom: Math.round(b.bottom) };
+    }""")
+    R.check('[mobile-390] 로그인 화면: 스크롤 없이 폼 전체 + 로그인 버튼 노출 (390×660)',
+            login_fold['vh'] == 660 and login_fold['scrollY'] == 0 and login_fold['btnBottom'] <= 660 and login_fold['formBottom'] <= 660, str(login_fold))
     R.check('[mobile-390] 로그인 화면 9종 콜라주 + 탭', page.locator('#login-collage .cover-tile').count() == 9 and page.locator('.auth-tab').count() == 2)
     page.screenshot(path=str(EXTRAS / 'mobile-login.png'))
 
@@ -864,8 +943,9 @@ def run_mobile_flow(R, browser, base):
     page.fill('#f-length', '15')
     page.fill('#f-bait', '갯지렁이')
     page.fill('#f-spot', '영흥도 진두항')
-    page.fill('#f-memo', 'QA 모바일 첫 기록 (방생)')
-    page.click('.seg-btn[data-disp="released"]')
+    page.fill('#f-memo', 'QA 모바일 첫 기록')
+    R.check('[mobile-390] 조과 등록 폼에 포획/방생 선택 UI 없음', page.locator('#catch-form [data-disp]').count() == 0
+            and page.locator('#catch-form .seg-switch').count() == 0 and '방생' not in page.inner_text('#catch-form'))
     R.check('[mobile-390] 금지체장 미만 + 금어기 동시 경고 + 첫 포획 힌트', '금지체장 미만' in page.inner_text('#legal-banner') and '금어기' in page.inner_text('#legal-banner') and '첫 포획' in page.inner_text('#legal-banner'))
     check_no_overflow(R, page, '390 조과 등록')
     page.screenshot(path=str(EXTRAS / 'mobile-catch-form.png'), full_page=True)
@@ -873,13 +953,19 @@ def run_mobile_flow(R, browser, base):
     page.wait_for_selector('#modal-root .modal-card', timeout=10000)
     R.check('[mobile-390] 첫 포획 모달 + 인증 카드 저장 버튼', norm(page.inner_text('#modal-root .result-kicker')) == '첫 포획'
             and '쥐노래미' in page.inner_text('#modal-root .result-title') and page.is_visible('#result-share-btn'))
+    R.check('[mobile-390] 결과 모달 새 뱃지 획득 쇼케이스 + 방금 기록 삭제 링크',
+            page.is_visible('#new-badges') and '새 뱃지 획득' in page.inner_text('#new-badges') and '첫 포획' in page.inner_text('#new-badges')
+            and page.locator('#modal-root [data-result="delete"]').count() == 1 and '방금 기록 삭제' in page.inner_text('#modal-root'))
+    page.screenshot(path=str(EXTRAS / 'mobile-result-modal.png'))
     fname, info = download_via(page, '#result-share-btn', TMP / 'mobile-share-card.png')
     assert_share_card(R, 'mobile-390 결과 모달', fname, info)
-    page.screenshot(path=str(EXTRAS / 'mobile-result-modal.png'))
     page.click('#modal-root [data-result="records"]')
     page.wait_for_selector('#view-records .record-card', timeout=8000)
-    R.check('[mobile-390] 기록 카드: 쥐노래미·방생·인증 카드 저장 버튼', '쥐노래미' in page.inner_text('#records-list') and '방생' in page.inner_text('#records-list')
-            and page.locator('#view-records .record-card [data-action="share"]').count() == 1)
+    R.check('[mobile-390] 기록 카드: 제목·인증 카드 저장·수정/삭제 텍스트 버튼', '쥐노래미' in page.inner_text('#records-list')
+            and page.locator('#view-records .record-card [data-action="share"]').count() == 1
+            and page.locator('#view-records .record-card [data-action="edit"]').inner_text().strip() == '수정'
+            and page.locator('#view-records .record-card [data-action="delete"]').inner_text().strip() == '삭제'
+            and '방생' not in page.inner_text('#view-records'))
     check_no_overflow(R, page, '390 기록 목록')
 
     # 두 번째: 우럭 28.5 (받침 있는 이름 "우럭은")
@@ -920,6 +1006,9 @@ def run_mobile_flow(R, browser, base):
     R.check('[mobile-390] 내 순위 카드 5위 · 2종 · 상위 100% (참가 5명)',
             '5' in norm(page.locator('#rank-me .rm-rank-num').inner_text()) and '2종' in compact(page.locator('#rank-me .rm-title').inner_text())
             and '참가 5명' in norm(page.inner_text('#rank-me')) and '상위 100%' in norm(page.inner_text('#rank-me')), norm(page.inner_text('#rank-me')))
+    R.check('[mobile-390] 포디엄·리스트에 보유 뱃지 수 표시 (뱃지 3 / 3 / 1 · 내 뱃지 1)',
+            [norm(page.locator('#rank-board .podium-card').nth(i).locator('.rank-badges').inner_text()) for i in range(3)] == ['뱃지 3', '뱃지 3', '뱃지 1']
+            and norm(page.locator('#rank-board .rank-row.is-me .rank-badges').inner_text()) == '뱃지 1')
     page.evaluate('() => window.scrollTo(0, 0)')
     wait_until(lambda: page.locator('.toast').count() == 0, 4)
     time.sleep(0.25)
@@ -955,6 +1044,19 @@ def run_mobile_flow(R, browser, base):
     page.wait_for_selector('#view-stats .stat-cards', timeout=8000)
     R.check('[mobile-390] 통계: 총 2마리 · PB TOP에 우럭 28.5 / 쥐노래미',
             '2' in page.inner_text('#view-stats .stat-row') and '우럭' in page.inner_text('#view-stats .top-list') and '28.5' in page.inner_text('#view-stats .top-list'))
+    R.check('[mobile-390] 통계 KPI 4칸 + 뱃지 진열장 18종 · 획득 1 / 18',
+            page.locator('#view-stats .stat-cards .stat-card').count() == 4 and '획득 뱃지' in page.inner_text('#view-stats .stat-cards')
+            and page.locator('#stats-badges .badge-tile').count() == 18 and norm(page.inner_text('#badge-earned-count')) == '1'
+            and page.locator('#stats-badges .badge-tile.is-earned').count() == 1)
+    page.evaluate('() => window.scrollTo(0, 0)')
+    time.sleep(0.25)
+    page.screenshot(path=str(SHOTS / 'mobile-badges.png'))
+    page.locator('#stats-badges .badge-tile[data-badge-key="photo_5"]').click()
+    page.wait_for_selector('.badge-modal', timeout=4000)
+    R.check('[mobile-390] 뱃지 상세 모달(photo_5 사진 기록가): 1 / 5 진행률',
+            '사진 기록가' in page.inner_text('.badge-modal') and '1 / 5' in norm(page.inner_text('.badge-modal')))
+    page.click('#badge-modal-ok')
+    page.evaluate('() => window.scrollTo(0, 0)')
     check_no_overflow(R, page, '390 통계')
 
     # 프로필 모달 (모바일)
@@ -964,9 +1066,15 @@ def run_mobile_flow(R, browser, base):
             norm(page.inner_text('#pf-name-title')) == '모바일낚시' and '@qa_mobile' in page.inner_text('.pf-user')
             and norm(page.inner_text('#pf-stat-catches')) == '2' and norm(page.inner_text('#pf-stat-species')) == '2'
             and page.is_checked('#pf-ranking-toggle'))
+    R.check('[mobile-390] 프로필 대표 뱃지 미리보기 + 전체 뱃지 보기 버튼',
+            page.locator('.profile-modal .pf-badge').count() == 1 and '첫 포획' in page.inner_text('.pf-badges')
+            and norm(page.inner_text('#pf-badge-earned')) == '1' and '전체 뱃지 보기' in norm(page.inner_text('#pf-all-badges')))
     check_no_overflow(R, page, '390 프로필 모달')
     modal_fit = page.evaluate("""() => { const m = document.querySelector('.profile-modal'); return { sw: m.scrollWidth, cw: m.clientWidth }; }""")
     R.check('[mobile-390] 프로필 모달 내부 가로 넘침 없음', modal_fit['sw'] <= modal_fit['cw'] + 1, str(modal_fit))
+    page.evaluate("() => { const m = document.querySelector('.profile-modal'); if (m) m.scrollTop = 0; }")
+    time.sleep(0.15)
+    page.screenshot(path=str(SHOTS / 'mobile-profile.png'))
     page.screenshot(path=str(EXTRAS / 'mobile-profile-modal.png'))
     page.fill('#pf-display-name', MOBILE_USER['nickname2'])
     page.click('#pf-name-submit')
@@ -995,6 +1103,24 @@ def run_mobile_flow(R, browser, base):
     click_nav(page, 'records', mobile)
     page.wait_for_selector('#view-records .record-card', timeout=8000)
     R.check('[mobile-390] 재로그인 후 기록 2건 유지', page.locator('#view-records .record-card').count() == 2)
+    rec_btns = page.evaluate("""() => {
+      const cards = Array.from(document.querySelectorAll('#view-records .record-card'));
+      return cards.map(c => {
+        const e = c.querySelector('[data-action="edit"]'), d = c.querySelector('[data-action="delete"]');
+        if (!e || !d) return null;
+        const re = e.getBoundingClientRect(), rd = d.getBoundingClientRect();
+        return { e: e.innerText.trim(), d: d.innerText.trim(), ew: Math.round(re.width), eh: Math.round(re.height), dw: Math.round(rd.width), dh: Math.round(rd.height), dcolor: getComputedStyle(d).color, inFold: rd.bottom <= window.innerHeight };
+      });
+    }""")
+    R.check('[mobile-390] 기록 카드 수정/삭제 버튼 또렷이 노출 (텍스트·≥44px 터치·삭제 레드 #C0392B)',
+            len(rec_btns) == 2 and all(b and b['e'] == '수정' and b['d'] == '삭제' and b['ew'] >= 44 and b['dw'] >= 44 and b['eh'] >= 36 and b['dh'] >= 36
+                                      and '192, 57, 43' in b['dcolor'] and b['inFold'] for b in rec_btns), str(rec_btns))
+    page.evaluate('() => window.scrollTo(0, 0)')
+    wait_until(lambda: page.locator('.toast').count() == 0, 4)
+    time.sleep(0.25)
+    page.screenshot(path=str(SHOTS / 'mobile-records.png'))
+    page.screenshot(path=str(EXTRAS / 'mobile-records-full.png'), full_page=True)
+    check_no_overflow(R, page, '390 기록 목록 재로그인')
 
     # 최종 도감 스크린샷 (모바일 390 — 5탭 + 제철/금어기 배지 + 랭킹 요약)
     click_nav(page, 'dex', mobile)
@@ -1007,6 +1133,7 @@ def run_mobile_flow(R, browser, base):
     wait_until(lambda: page.locator('.toast').count() == 0, 4)
     time.sleep(0.25)
     page.screenshot(path=str(SHOTS / 'mobile-dex-sea-above-fold.png'))
+    page.screenshot(path=str(SHOTS / 'mobile-dex-sea.png'))
     page.screenshot(path=str(EXTRAS / 'mobile-dex-sea-full.png'), full_page=True)
     check_no_overflow(R, page, '390 도감 최종')
 
@@ -1138,8 +1265,8 @@ def run_photo_decode_check(R, browser, base):
     r = requests.get(base + '/')
     html = r.text
     R.check('[cache] / HTML Cache-Control: no-cache', 'no-cache' in (r.headers.get('cache-control') or ''), r.headers.get('cache-control'))
-    R.check('[cache] index.html: styles.css·app.js·favicon.svg 에 ?v=20261228b',
-            all(q in html for q in ['/styles.css?v=20261228b', '/app.js?v=20261228b', '/favicon.svg?v=20261228b']))
+    R.check('[cache] index.html: styles.css·app.js·favicon.svg 에 ?v=20261228c',
+            all(q in html for q in ['/styles.css?v=20261228c', '/app.js?v=20261228c', '/favicon.svg?v=20261228c']))
     for path in ['/styles.css', '/app.js', '/exif.js', '/silhouettes.js', '/favicon.svg', '/vendor/heic-to.csp.js']:
         rr = requests.get(base + path)
         cc = rr.headers.get('cache-control') or ''
@@ -1309,6 +1436,149 @@ def run_photo_decode_check(R, browser, base):
     ctx.close()
 
 
+def run_delete_recalc_check(R, browser, base):
+    """잘못 등록한 기록 삭제 — 기록 카드 · 어종 드로어 히스토리 · 결과 모달 즉시 삭제
+    + PB · 도감 수집률 · 통계 · 랭킹 즉시 재계산 + 뱃지 영구 보존(진행률은 현재 기록 기준)."""
+    print('\n═══ 삭제 · 재계산 · 뱃지 보존 점검 ═══')
+    s = requests.Session()
+    r = s.post(f'{base}/api/auth/register', json={'username': 'qa_cut', 'password': 'delete123', 'display_name': '정리왕'})
+    assert r.status_code == 201, r.text
+    png_b64 = base64.b64encode((FIXTURES / 'sample.png').read_bytes()).decode()
+    photo_key = None
+    r = s.post(f'{base}/api/photos', json={'dataUrl': f'data:image/png;base64,{png_b64}'})
+    assert r.status_code in (200, 201), r.text
+    photo_key = r.json()['key']
+    # 5종 6마리: 광어 60(사진) · 광어 40 · 우럭 30 · 참돔 25 · 고등어 20(사진) · 감성돔 35
+    catches = [
+        {'species_id': 1, 'caught_at': '2026-12-20T07:00', 'length_cm': 60.0, 'spot_name': '시화방조제', 'photo_key': photo_key},
+        {'species_id': 1, 'caught_at': '2026-12-21T07:00', 'length_cm': 40.0, 'spot_name': '시화방조제'},
+        {'species_id': 2, 'caught_at': '2026-12-22T07:00', 'length_cm': 30.0, 'spot_name': '영흥도 진두항'},
+        {'species_id': 9, 'caught_at': '2026-12-23T07:00', 'length_cm': 25.0, 'spot_name': '영흥도 진두항'},
+        {'species_id': 14, 'caught_at': '2026-12-24T07:00', 'length_cm': 20.0, 'spot_name': '시화방조제', 'photo_key': photo_key},
+        {'species_id': 10, 'caught_at': '2026-12-25T07:00', 'length_cm': 35.0, 'spot_name': '영흥도 진두항'},
+    ]
+    for c in catches:
+        r = s.post(f'{base}/api/catches', json=c)
+        assert r.status_code == 201, r.text
+    b0 = s.get(f'{base}/api/badges').json()
+    R.check('[delete] 시작 상태: 5종 6마리 · 뱃지 3종(first_catch·dex_5·big_50)',
+            b0['earned_count'] == 3 and b0['total_count'] == 18
+            and sorted(x['key'] for x in b0['badges'] if x['earned']) == ['big_50', 'dex_5', 'first_catch'],
+            str([(x['key'], x['earned']) for x in b0['badges'] if x['earned']]))
+
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    login(page, base, 'qa_cut', 'delete123')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
+    wait_dex(page, 90)
+    click_nav(page, 'records', False)
+    page.wait_for_selector('#view-records .record-card', timeout=8000)
+    R.check('[delete] 기록 6건 로드', page.locator('#view-records .record-card').count() == 6)
+
+    # 1) 기록 카드에서 60cm 광어 삭제 → 광어 PB 40.0cm 로 재계산
+    card60 = page.locator('#view-records .record-card', has_text='60.0').first
+    card60.locator('[data-action="delete"]').click()
+    page.wait_for_selector('#modal-root .confirm-card', timeout=5000)
+    cm = page.inner_text('#modal-root .confirm-card')
+    R.check('[delete] 기록 카드 삭제 확인 모달: 광어 · 60.0cm · 날짜', '광어' in cm and '60.0cm' in cm and '2026.12.20' in cm, cm)
+    page.click('#modal-root [data-cf="ok"]')
+    R.check('[delete] 기록 카드 삭제 → 목록 5건', wait_until(lambda: page.locator('#view-records .record-card').count() == 5, 6))
+    click_nav(page, 'dex', False)
+    wait_dex(page, 90)
+    gw_card = page.locator('#view-dex .species-card.is-caught[data-slug="gwang-eo"]')
+    R.check('[delete] 도감 광어 카드 PB 60.0 → 40.0cm · 1마리로 즉시 재계산',
+            wait_until(lambda: 'PB 40.0cm' in gw_card.inner_text() and '1마리' in gw_card.inner_text() and '60.0' not in gw_card.inner_text(), 6),
+            gw_card.inner_text() if gw_card.count() else 'no card')
+    R.check('[delete] 수집률 유지 (광어 1마리 남음 · 5 / 90)', '5' in page.inner_text('#dex-summary-num') and '/ 90' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
+
+    # 통계 · 랭킹 · 뱃지 즉시 재계산
+    click_nav(page, 'stats', False)
+    page.wait_for_selector('#view-stats .stat-cards', timeout=8000)
+    kpi = page.inner_text('#view-stats .stat-cards')
+    R.check('[delete] 통계 KPI: 최고 체장 40.0cm · 총 마릿수 5 · 뱃지 3 / 18',
+            '40.0' in kpi and '5' in kpi and '3' in kpi and '60.0' not in kpi, norm(kpi))
+    R.check('[delete] 통계 총 조과: 5마리 · 수집 어종 5', '5' in page.inner_text('#view-stats .stat-row'))
+    b1 = page.evaluate("() => fetch('/api/badges').then(r => r.json())")
+    bb = {x['key']: x for x in b1['badges']}
+    R.check('[delete] 뱃지 영구 보존(3종) + big_50 진행률 40 / 50 · photo_5 1 / 5 · reached=false',
+            b1['earned_count'] == 3 and bb['big_50']['earned'] is True and bb['big_50']['progress'] == 40 and bb['big_50']['reached'] is False
+            and bb['photo_5']['progress'] == 1 and bb['photo_5']['earned'] is False, str((bb['big_50'], bb['photo_5'])))
+    page.locator('#stats-badges .badge-tile[data-badge-key="big_50"]').click()
+    page.wait_for_selector('.badge-modal', timeout=4000)
+    bm = norm(page.inner_text('.badge-modal'))
+    R.check('[delete] big_50 뱃지 상세: 획득 완료 유지 + 진행률 40 / 50', '대물 사냥꾼' in bm and '획득 완료' in bm and '40 / 50' in bm, bm)
+    page.click('#badge-modal-ok')
+    rk = page.evaluate("() => fetch('/api/rankings?type=bigfish').then(r => r.json())")
+    me_big = rk.get('me') or {}
+    rk2 = page.evaluate("() => fetch('/api/rankings?type=collection').then(r => r.json())")
+    me_col = rk2.get('me') or {}
+    R.check('[delete] 랭킹 즉시 재계산: 대물왕 내 최고 40.0cm · 수집왕 5종 · badge_count 3',
+            me_big.get('value') == 40.0 and me_col.get('value') == 5 and me_col.get('badge_count') == 3,
+            f"big={me_big.get('value')} col={me_col.get('value')} badge={me_col.get('badge_count')}")
+
+    # 2) 어종 상세 드로어 히스토리에서 고등어(유일한 기록) 삭제 → 수집률 5 → 4
+    click_nav(page, 'dex', False)
+    wait_dex(page, 90)
+    page.locator('#view-dex .species-card[data-slug="godeung-eo"]').click()
+    page.wait_for_selector('#species-drawer:not([hidden]) .history-list', timeout=8000)
+    R.check('[delete] 드로어 히스토리 줄에 수정·삭제 버튼',
+            page.locator('#species-drawer .history-item .h-btn').count() == 2
+            and page.locator('#species-drawer .history-item [data-h-action="edit"]').inner_text().strip() == '수정'
+            and page.locator('#species-drawer .history-item [data-h-action="delete"]').inner_text().strip() == '삭제')
+    page.screenshot(path=str(EXTRAS / 'desktop-drawer-history-actions.png'))
+    page.locator('#species-drawer .history-item [data-h-action="delete"]').click()
+    page.wait_for_selector('#modal-root .confirm-card', timeout=5000)
+    cm2 = page.inner_text('#modal-root .confirm-card')
+    R.check('[delete] 드로어 삭제 확인 모달: 고등어 · 20.0cm', '고등어' in cm2 and '20.0cm' in cm2, cm2)
+    page.click('#modal-root [data-cf="ok"]')
+    R.check('[delete] 드로어 삭제 → 드로어가 빈 기록 상태로 갱신',
+            wait_until(lambda: '아직 기록이 없습니다' in page.inner_text('#species-drawer') and '—' in page.inner_text('#species-drawer .mr-stats'), 8),
+            page.inner_text('#species-drawer')[:160])
+    page.click('#drawer-close-btn')
+    R.check('[delete] 드로어 삭제 → 도감 수집률 4 / 90 · 고등어 카드 미등록 전환',
+            wait_until(lambda: '4' in page.inner_text('#dex-summary-num') and '/ 90' in page.inner_text('#dex-summary-num')
+                       and page.locator('#view-dex .species-card.is-caught[data-slug="godeung-eo"]').count() == 0, 8),
+            page.inner_text('#dex-summary-num'))
+    count_after = s.get(f'{base}/api/catches').json()['total']
+    st2 = s.get(f'{base}/api/stats').json()['summary']
+    b2 = s.get(f'{base}/api/badges').json()
+    bb2 = {x['key']: x for x in b2['badges']}
+    R.check('[delete] 드로어 삭제 후 서버: 4마리 · 4종 · dex_5 획득 유지 + 진행률 4 / 5',
+            count_after == 4 and st2['species_caught'] == 4 and st2['total_catches'] == 4
+            and b2['earned_count'] == 3 and bb2['dex_5']['earned'] is True and bb2['dex_5']['progress'] == 4 and bb2['dex_5']['reached'] is False,
+            str((count_after, st2, bb2['dex_5'])))
+
+    # 3) 등록 직후 완료 모달의 '방금 기록 삭제' (취소 → 복원 → 삭제)
+    click_nav(page, 'add', False)
+    page.wait_for_selector('#catch-form', timeout=8000)
+    page.fill('#species-search', '우럭')
+    page.wait_for_selector('#species-results .species-result', timeout=6000)
+    page.locator('#species-results .species-result', has_text='우럭').first.click()
+    page.fill('#f-length', '22')
+    page.click('#catch-submit')
+    page.wait_for_selector('#modal-root .result-modal', timeout=10000)
+    R.check('[delete] 재등록 결과 모달에 방금 기록 삭제 링크', page.locator('#modal-root [data-result="delete"]').count() == 1)
+    page.click('#modal-root [data-result="delete"]')
+    page.wait_for_selector('#modal-root .confirm-card', timeout=5000)
+    cm3 = page.inner_text('#modal-root .confirm-card')
+    R.check('[delete] 결과 모달 삭제 확인: 우럭 · 22.0cm', '우럭' in cm3 and '22.0cm' in cm3, cm3)
+    page.click('#modal-root [data-cf="cancel"]')
+    R.check('[delete] 결과 모달 삭제 취소 → 결과 모달 복원', page.is_visible('#modal-root .result-modal') and page.locator('#modal-root .result-title').count() == 1)
+    page.click('#modal-root [data-result="delete"]')
+    page.wait_for_selector('#modal-root .confirm-card', timeout=5000)
+    page.click('#modal-root [data-cf="ok"]')
+    R.check('[delete] 결과 모달 즉시 삭제 → 모달 닫힘 + 토스트 + 서버 4마리 유지',
+            wait_until(lambda: not page.is_visible('#modal-root .modal-card') and '삭제' in ' '.join(page.locator('.toast').all_inner_texts())
+                       and s.get(f'{base}/api/catches').json()['total'] == 4, 8))
+    check_no_overflow(R, page, 'delete 결과')
+    real, _ = split_console_errors(store, [])
+    R.check('[delete] 콘솔 오류 0건 · pageerror 0건', len(real) == 0 and len(store['pageerrors']) == 0, str(real[:3] + store['pageerrors'][:2]))
+    ctx.close()
+
+
 def main():
     port = 8789
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -1326,6 +1596,7 @@ def main():
             run_mobile_flow(R, browser, base)
             run_narrow_check(R, browser, base)
             run_photo_decode_check(R, browser, base)
+            run_delete_recalc_check(R, browser, base)
         finally:
             browser.close()
 
