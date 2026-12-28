@@ -86,7 +86,7 @@ class GeminiMock:
             return self._wrap(json.dumps({'detected_fish': False, 'candidates': [], 'not_in_dex_name': None}))
         if mode == 'not_in_dex':
             return self._wrap(json.dumps({
-                'detected_fish': True, 'candidates': [], 'not_in_dex_name': '돗돔',
+                'detected_fish': True, 'candidates': [], 'not_in_dex_name': '개복치',
             }, ensure_ascii=False))
         if mode == 'ok_with_extra':
             return self._wrap(json.dumps({
@@ -95,7 +95,7 @@ class GeminiMock:
                     {'species_id': 2, 'name_ko': '우럭', 'water_type': 'sea', 'confidence': 55,
                      'reason': '어두운 체색'},
                 ],
-                'not_in_dex_name': '돗돔',
+                'not_in_dex_name': '개복치',
             }, ensure_ascii=False))
         if mode == 'name_fix':
             sp_id = self.name_fix_id or 9999

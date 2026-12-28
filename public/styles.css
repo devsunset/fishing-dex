@@ -987,6 +987,10 @@ img { max-width: 100%; display: block; }
 .sp-tag { font-size: 10.5px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
 .sp-tag.is-season { color: var(--accent); }
 .sp-tag.is-banned { color: var(--warn); }
+.sp-tag.is-migratory { color: var(--accent-deep); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; font-size: 9.5px; line-height: 1.45; }
+.sp-water-badge { display: inline-flex; align-items: center; flex: none; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 1.5; letter-spacing: -.01em; white-space: nowrap; }
+.sp-water-badge.sea { color: var(--sea-deep); background: var(--sea-tint); }
+.sp-water-badge.fresh { color: var(--fresh-deep); background: var(--fresh-tint); }
 .species-cat { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .species-meta { font-size: 12px; color: var(--accent); font-weight: 600; padding-top: 2px; }
 
@@ -1194,7 +1198,28 @@ img { max-width: 100%; display: block; }
 .cross-water-btn .cw-go { flex: none; color: var(--accent-deep); font-weight: 700; font-size: 12.5px; white-space: nowrap; }
 .cross-water-btn[data-cross-water="sea"] { --accent-tint: var(--sea-tint); --accent-deep: var(--sea-deep); }
 .cross-water-btn[data-cross-water="fresh"] { --accent-tint: var(--fresh-tint); --accent-deep: var(--fresh-deep); }
+.cross-water-hint[data-cross-water="sea"] { --accent-tint: var(--sea-tint); --accent-deep: var(--sea-deep); }
+.cross-water-hint[data-cross-water="fresh"] { --accent-tint: var(--fresh-tint); --accent-deep: var(--fresh-deep); }
+/* 현재 탭 0건 → 반대 수역 카드를 그대로 렌더한 위의 섹션 헤더 + 등록 화면 바로 선택 버튼 */
+.cross-water-hint.is-section { margin: 10px 0 14px; }
+.cw-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--accent-tint); }
+.cw-title { min-width: 0; font-size: 13px; font-weight: 500; color: var(--ink); line-height: 1.45; word-break: keep-all; }
+.cw-title b { color: var(--accent-deep); font-weight: 700; }
+.cw-go-btn { flex: none; min-height: 32px; padding: 4px 2px; border: 0; background: transparent; color: var(--accent-deep); font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.cw-go-btn:hover { text-decoration: underline; }
+.cw-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.cross-species-btn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); text-align: left; }
+.cross-species-btn:hover { border-color: var(--line-strong); background: var(--bg); }
+.cs-art { width: 58px; height: 44px; flex: none; border-radius: 8px; background: var(--wash); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.cs-art .sil { width: 92%; height: 86%; }
+.cs-art:not(.is-caught) .sil { filter: grayscale(1) opacity(.5); }
+.cs-art img { width: 100%; height: 100%; object-fit: cover; }
+.cs-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cs-name { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 14.5px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); }
+.cs-meta { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-pick { flex: none; padding: 5px 9px; border: 1px solid var(--accent-deep); border-radius: 999px; color: var(--accent-deep); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .add-form .cross-water-hint { margin: 8px 0 0; }
+.add-form .cross-water-hint.is-section { margin: 8px 0 0; }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .species-result { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
 .species-result:hover { background: var(--bg); }
