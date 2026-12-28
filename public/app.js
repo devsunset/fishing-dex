@@ -1,0 +1,1726 @@
+// fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
+import { renderSilhouette } from './silhouettes.js';
+import { readExifFromFile } from './exif.js';
+
+/* ───────────────────────── 기본 유틸 ───────────────────────── */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+
+const WATER_LABEL = { sea: '바다', fresh: '민물' };
+
+const ICONS = {
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>',
+  x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.2-2h5l1.2 2h1.8A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.4"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 15H3z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>',
+  info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.4"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6.5-5.4 6.5-10.5A6.5 6.5 0 0 0 5.5 10.5C5.5 15.6 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  external: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 14v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18V7a1.5 1.5 0 0 1 1.5-1.5H10"/></svg>',
+};
+
+function fmtCm(n) { return Number(n).toFixed(1); }
+function fmtKg(n) {
+  const v = Number(n);
+  return (Math.round(v * 100) / 100).toString();
+}
+function dateParts(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(s || ''));
+  if (!m) return { date: String(s || ''), time: '' };
+  return { date: `${m[1]}.${m[2]}.${m[3]}`, time: m[4] ? `${m[4]}:${m[5]}` : '' };
+}
+function nowLocalDatetime() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function normalizeDatetimeLocal(v) {
+  const s = String(v || '');
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return s.slice(0, 16);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s}T12:00`;
+  return nowLocalDatetime();
+}
+
+/* 초성 검색 (서버 functions/_lib/species.js 와 같은 규칙) */
+const CHOSEONG = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const JAMO = new Set(CHOSEONG.split(''));
+function toChoseong(str) {
+  let out = '';
+  for (const ch of String(str || '')) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0xac00 && code <= 0xd7a3) out += CHOSEONG[Math.floor((code - 0xac00) / 588)];
+  }
+  return out;
+}
+const compact = (s) => String(s || '').toLowerCase().replace(/\s+/g, '');
+function matchesSpeciesQuery(item, rawQuery) {
+  const q = compact(rawQuery);
+  if (!q) return true;
+  const koNames = [item.name_ko, ...String(item.aliases || '').split(',')].map(compact).filter(Boolean);
+  const allNames = [item.name_ko, item.name_en, item.slug, item.aliases].map(compact).filter(Boolean);
+  if (allNames.some((n) => n.includes(q))) return true;
+  for (const name of koNames) {
+    if (name.includes(q)) return true;
+    const cho = toChoseong(name);
+    if (cho && cho.includes(q)) return true;
+    if (q.length <= name.length) {
+      let ok = true;
+      for (let i = 0; i < q.length; i++) {
+        const qc = q[i];
+        if (JAMO.has(qc)) { if (cho[i] !== qc) { ok = false; break; } }
+        else if (name[i] !== qc) { ok = false; break; }
+      }
+      if (ok) return true;
+    }
+  }
+  return false;
+}
+
+/* 금어기·금지체장 참고 판정 */
+function mmddInRange(mmdd, start, end) {
+  if (!mmdd || !start || !end) return false;
+  if (start <= end) return mmdd >= start && mmdd <= end;
+  return mmdd >= start || mmdd <= end;
+}
+function evaluateLegal(species, caughtAtValue, lengthValue) {
+  const out = { warnings: [], infos: [] };
+  if (!species) return out;
+  const dateStr = String(caughtAtValue || '').slice(0, 10);
+  const mmdd = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr.slice(5) : null;
+  const len = lengthValue === '' || lengthValue == null ? null : Number(lengthValue);
+  const name = species.name_ko;
+
+  if (species.ban_start_mmdd && species.ban_end_mmdd && mmdd) {
+    if (mmddInRange(mmdd, species.ban_start_mmdd, species.ban_end_mmdd)) {
+      out.warnings.push({
+        type: 'ban', title: '금어기',
+        text: `${name}은(는) 선택한 날짜 ${dateStr} 기준 금어기(${species.banned_period || `${species.ban_start_mmdd}~${species.ban_end_mmdd}`})에 해당합니다.`,
+      });
+    }
+  } else if (species.banned_period) {
+    out.infos.push({ type: 'ban-info', title: '금어기 참고', text: `${name} 금어기: ${species.banned_period}` });
+  }
+
+  if (species.min_size_cm != null) {
+    const basis = species.min_size_note ? ` (${species.min_size_note})` : '';
+    if (len != null && Number.isFinite(len) && len > 0 && len <= species.min_size_cm) {
+      out.warnings.push({
+        type: 'size', title: '금지체장 미만',
+        text: `${name}은(는) ${species.min_size_cm}cm 이하${basis} 포획이 금지됩니다. 입력한 체장은 ${fmtCm(len)}cm입니다.`,
+      });
+    }
+  }
+  return out;
+}
+
+/* ───────────────────────── 상태 ───────────────────────── */
+
+const state = {
+  authed: false,
+  species: [],
+  summary: null,
+  categories: { sea: [], fresh: [] },
+  dex: { water: 'sea', status: 'all', category: '', q: '' },
+  records: { water: '', disposition: '', spot: '' },
+  catches: [],
+  catchSpots: [],
+  statsDirty: true,
+  form: null,
+  lastWater: 'sea',
+  closeModalFn: null,
+};
+
+/* ───────────────────────── API ───────────────────────── */
+
+async function api(path, opts = {}) {
+  const { noAuthRedirect, ...rest } = opts;
+  const init = { credentials: 'same-origin', ...rest };
+  if (rest.body && !(rest.body instanceof FormData) && typeof rest.body !== 'string') {
+    init.body = JSON.stringify(rest.body);
+    init.headers = { 'content-type': 'application/json', ...(rest.headers || {}) };
+  }
+  const res = await fetch(path, init);
+  let data = null;
+  try { data = await res.json(); } catch { /* no body */ }
+  if (!res.ok) {
+    const err = new Error((data && data.error) || `요청을 처리하지 못했습니다. (${res.status})`);
+    err.status = res.status;
+    err.data = data;
+    if (res.status === 401 && !noAuthRedirect && path !== '/api/auth/login') showLogin();
+    throw err;
+  }
+  return data;
+}
+
+async function loadSpecies() {
+  const res = await api('/api/species');
+  state.species = res.items || [];
+  state.summary = res.summary || null;
+  state.categories = res.categories || { sea: [], fresh: [] };
+}
+
+/* ───────────────────────── 토스트 · 모달 ───────────────────────── */
+
+function toast(msg, ms = 3200) {
+  const root = $('#toast-root');
+  if (!root) return;
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  root.appendChild(el);
+  setTimeout(() => el.remove(), ms);
+}
+
+function closeModal() {
+  const root = $('#modal-root');
+  root.hidden = true;
+  root.innerHTML = '';
+  root.onclick = null;
+  state.closeModalFn = null;
+  if (!$('#drawer-backdrop') || $('#drawer-backdrop').hidden) document.body.classList.remove('no-scroll');
+}
+
+function openConfirm({ title, message, confirmLabel = '확인', cancelLabel = '취소', danger = false }) {
+  return new Promise((resolve) => {
+    const root = $('#modal-root');
+    root.innerHTML = `
+      <div class="modal-card confirm-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+        <h2 class="result-title">${esc(title)}</h2>
+        <p class="confirm-msg">${esc(message)}</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn btn-quiet" data-cf="cancel">${esc(cancelLabel)}</button>
+          <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-cf="ok">${esc(confirmLabel)}</button>
+        </div>
+      </div>`;
+    root.hidden = false;
+    document.body.classList.add('no-scroll');
+    const finish = (val) => { state.closeModalFn = null; root.hidden = true; root.innerHTML = ''; root.onclick = null; document.body.classList.remove('no-scroll'); resolve(val); };
+    state.closeModalFn = () => finish(false);
+    root.querySelector('[data-cf="ok"]').addEventListener('click', () => finish(true));
+    root.querySelector('[data-cf="cancel"]').addEventListener('click', () => finish(false));
+    root.onclick = (e) => { if (e.target === root) finish(false); };
+    root.querySelector('[data-cf="ok"]').focus();
+  });
+}
+
+function openResultModal(res, species, photoUrl) {
+  const r = res.result || {};
+  const item = res.item || {};
+  const len = item.length_cm == null ? null : Number(item.length_cm);
+  let kicker = '등록 완료';
+  let kickerCls = '';
+  let title = species.name_ko;
+  let detail = '도감에 기록했습니다.';
+
+  if (r.first_catch) {
+    kicker = '첫 포획';
+    kickerCls = 'is-first';
+    title = len != null ? `${species.name_ko} ${fmtCm(len)}cm` : species.name_ko;
+    detail = '도감에 새로 등록했습니다.' + (len != null ? ` 첫 기록 PB는 <b>${fmtCm(len)}cm</b>입니다.` : ' 체장을 기록하면 PB가 됩니다.');
+  } else if (r.new_pb) {
+    kicker = '신기록';
+    kickerCls = 'is-record';
+    title = r.pb_delta != null ? `+${fmtCm(r.pb_delta)}cm` : `${fmtCm(len)}cm`;
+    detail = `이전 PB ${fmtCm(r.previous_pb_cm)}cm → <b>${fmtCm(len)}cm</b> · ${esc(species.name_ko)}`;
+  } else if (len != null && r.pb_cm != null) {
+    detail = `PB ${fmtCm(r.pb_cm)}cm 유지 · 이번 기록 ${fmtCm(len)}cm`;
+  } else if (len != null) {
+    detail = `체장 ${fmtCm(len)}cm로 기록했습니다.`;
+  }
+
+  const root = $('#modal-root');
+  const art = photoUrl
+    ? `<img src="${esc(photoUrl)}" alt="">`
+    : renderSilhouette(species.silhouette_key);
+  root.innerHTML = `
+    <div class="modal-card accent-${species.water_type}" role="dialog" aria-modal="true" aria-label="등록 결과">
+      <span class="result-kicker ${kickerCls}">${esc(kicker)}</span>
+      <div class="result-art">${art}</div>
+      <h2 class="result-title">${esc(title)}</h2>
+      <p class="result-detail">${detail}</p>
+      <div class="result-actions">
+        <button type="button" class="btn btn-primary btn-block" data-result="records">기록 보기</button>
+        <button type="button" class="btn btn-outline btn-block" data-result="dex">도감에서 보기</button>
+        <button type="button" class="btn btn-quiet btn-block" data-result="again">계속 등록</button>
+      </div>
+    </div>`;
+  root.hidden = false;
+  document.body.classList.add('no-scroll');
+  state.closeModalFn = closeModal;
+  root.onclick = (e) => { if (e.target === root) closeModal(); };
+  root.querySelectorAll('[data-result]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.result;
+      closeModal();
+      if (action === 'records') location.hash = '#/records';
+      else if (action === 'dex') {
+        state.dex.water = species.water_type;
+        state.dex.status = 'all';
+        state.dex.category = '';
+        state.dex.q = '';
+        location.hash = '#/dex';
+        route();
+      } // 'again' → stay on the (reset) form
+    });
+  });
+  root.querySelector('[data-result="records"]').focus();
+}
+
+/* ───────────────────────── 로그인 / 부팅 ───────────────────────── */
+
+function showLoginError(msg) {
+  const el = $('#login-error');
+  el.textContent = msg;
+  el.hidden = false;
+}
+
+function showLogin() {
+  state.authed = false;
+  closeDrawer();
+  closeModal();
+  $('#app-shell').hidden = true;
+  $('#login-view').hidden = false;
+  document.body.classList.remove('no-scroll');
+}
+
+async function enterApp() {
+  state.authed = true;
+  $('#login-view').hidden = true;
+  $('#app-shell').hidden = false;
+  await loadSpecies();
+  if (!location.hash || location.hash === '#' || location.hash === '#/') {
+    history.replaceState(null, '', '#/dex');
+  }
+  route();
+}
+
+async function onLoginSubmit(e) {
+  e.preventDefault();
+  const input = $('#login-password');
+  const errEl = $('#login-error');
+  const btn = $('#login-submit');
+  errEl.hidden = true;
+  const pw = input.value;
+  if (!pw) { showLoginError('비밀번호를 입력해 주세요.'); input.focus(); return; }
+  btn.disabled = true;
+  btn.textContent = '확인 중…';
+  try {
+    await api('/api/auth/login', { method: 'POST', body: { password: pw }, noAuthRedirect: true });
+    input.value = '';
+    await enterApp();
+  } catch (err) {
+    showLoginError(err.message || '로그인하지 못했습니다.');
+    input.select();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '들어가기';
+  }
+}
+
+async function onLogout() {
+  try { await api('/api/auth/logout', { method: 'POST', noAuthRedirect: true }); } catch { /* ignore */ }
+  state.species = [];
+  state.catches = [];
+  state.statsDirty = true;
+  history.replaceState(null, '', location.pathname);
+  showLogin();
+  toast('로그아웃했습니다.');
+}
+
+/* ───────────────────────── 라우팅 ───────────────────────── */
+
+function setActiveTab(tab) {
+  $$('.top-tab, .bottom-tab').forEach((el) => {
+    el.classList.toggle('is-active', el.dataset.tab === tab);
+    if (el.dataset.tab === tab) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+}
+
+function parseRoute() {
+  const raw = (location.hash || '#/dex').replace(/^#/, '');
+  const [path, qs] = raw.split('?');
+  const params = new URLSearchParams(qs || '');
+  let tab = 'dex';
+  if (path.startsWith('/add')) tab = 'add';
+  else if (path.startsWith('/records')) tab = 'records';
+  else if (path.startsWith('/stats')) tab = 'stats';
+  return { tab, params };
+}
+
+function route() {
+  if (!state.authed) return;
+  const { tab, params } = parseRoute();
+  setActiveTab(tab);
+  const views = { dex: '#view-dex', add: '#view-add', records: '#view-records', stats: '#view-stats' };
+  Object.entries(views).forEach(([k, sel]) => { $(sel).hidden = k !== tab; });
+  closeDrawer();
+  window.scrollTo(0, 0);
+  if (tab === 'dex') mountDex();
+  else if (tab === 'add') mountAdd(params);
+  else if (tab === 'records') mountRecords();
+  else if (tab === 'stats') mountStats();
+}
+
+/* ───────────────────────── 도감 탭 ───────────────────────── */
+
+function speciesArtHtml(sp, { thumb = false } = {}) {
+  if (sp.caught && sp.photo_url) {
+    return `<img src="${esc(sp.photo_url)}" alt="${esc(sp.name_ko)} 대표 사진" loading="lazy">`;
+  }
+  return renderSilhouette(sp.silhouette_key);
+}
+
+function mountDex() {
+  const view = $('#view-dex');
+  view.innerHTML = `
+    <div class="dex-head">
+      <div class="water-switch" role="tablist" aria-label="바다/민물 전환">
+        <button type="button" class="water-btn" data-water="sea" role="tab">바다 <span class="w-count num" id="wc-sea"></span></button>
+        <button type="button" class="water-btn" data-water="fresh" role="tab">민물 <span class="w-count num" id="wc-fresh"></span></button>
+      </div>
+      <section class="summary-card" aria-label="수집 현황">
+        <div class="summary-main">
+          <span class="summary-label">수집률</span>
+          <span class="summary-big num" id="dex-summary-num"></span>
+        </div>
+        <div class="summary-side">
+          <span class="summary-pct num" id="dex-summary-pct"></span>
+          <span class="summary-sub" id="dex-summary-sub"></span>
+        </div>
+        <div class="progress" id="dex-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="progress-fill" id="dex-progress-fill"></span></div>
+      </section>
+    </div>
+
+    <div class="dex-controls">
+      <div class="search-box">
+        <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
+        <input id="dex-search" class="input search-input" type="search" placeholder="어종명 검색 (예: 광어, ㄱㅇ)" autocomplete="off" enterkeyhint="search" aria-label="어종명 검색">
+        <button id="dex-search-clear" class="search-clear" type="button" aria-label="검색어 지우기" hidden>${ICONS.x}</button>
+      </div>
+      <div class="status-filter" id="dex-status" role="group" aria-label="등록 상태 필터">
+        <button type="button" class="chip" data-status="all">전체</button>
+        <button type="button" class="chip" data-status="caught">잡은 어종</button>
+        <button type="button" class="chip" data-status="uncaught">미등록</button>
+      </div>
+      <div class="category-row" id="dex-categories" role="group" aria-label="카테고리 필터"></div>
+      <p class="result-count" id="dex-count"></p>
+    </div>
+
+    <div id="dex-grid" class="species-grid"></div>
+    <div id="dex-empty" class="empty-state" hidden></div>
+  `;
+
+  $$('.water-btn', view).forEach((btn) => btn.addEventListener('click', () => {
+    const w = btn.dataset.water;
+    if (state.dex.water === w) return;
+    state.dex.water = w;
+    state.dex.category = '';
+    updateDexView();
+  }));
+
+  const search = $('#dex-search', view);
+  search.value = state.dex.q || '';
+  search.addEventListener('input', () => {
+    state.dex.q = search.value;
+    updateDexView();
+  });
+  $('#dex-search-clear', view).addEventListener('click', () => {
+    state.dex.q = '';
+    search.value = '';
+    updateDexView();
+    search.focus();
+  });
+
+  $('#dex-status', view).addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    state.dex.status = btn.dataset.status;
+    updateDexView();
+  });
+
+  $('#dex-categories', view).addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    state.dex.category = btn.dataset.category || '';
+    updateDexView();
+  });
+
+  $('#dex-grid', view).addEventListener('click', (e) => {
+    const card = e.target.closest('.species-card');
+    if (card) openDrawer(card.dataset.slug);
+  });
+
+  updateDexView();
+}
+
+function updateDexView() {
+  const view = $('#view-dex');
+  if (!view || view.hidden) return;
+  const water = state.dex.water;
+  view.classList.toggle('accent-sea', water === 'sea');
+  view.classList.toggle('accent-fresh', water === 'fresh');
+
+  const sum = state.summary || { sea: { total: 40, caught: 0 }, fresh: { total: 25, caught: 0 } };
+  const cur = sum[water] || { total: 0, caught: 0 };
+  const other = water === 'sea' ? sum.fresh : sum.sea;
+  const otherKey = water === 'sea' ? 'fresh' : 'sea';
+
+  $$('.water-btn', view).forEach((b) => {
+    const active = b.dataset.water === water;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  $('#wc-sea', view).textContent = `${sum.sea.caught}/${sum.sea.total}`;
+  $('#wc-fresh', view).textContent = `${sum.fresh.caught}/${sum.fresh.total}`;
+
+  const pct = cur.total ? Math.round((cur.caught / cur.total) * 100) : 0;
+  $('#dex-summary-num', view).innerHTML = `${cur.caught}<small> / ${cur.total}마리</small>`;
+  $('#dex-summary-pct', view).textContent = `${pct}%`;
+  $('#dex-summary-sub', view).textContent = `${WATER_LABEL[water]} 수집 · ${WATER_LABEL[otherKey]} ${other.caught}/${other.total}`;
+  const prog = $('#dex-progress', view);
+  prog.setAttribute('aria-valuenow', String(pct));
+  $('#dex-progress-fill', view).style.width = `${pct}%`;
+
+  // category chips
+  const cats = (state.categories && state.categories[water]) || [];
+  const catWrap = $('#dex-categories', view);
+  catWrap.innerHTML = [`<button type="button" class="chip chip-sm ${state.dex.category === '' ? 'is-active' : ''}" data-category="">전체</button>`]
+    .concat(cats.map((c) => `<button type="button" class="chip chip-sm ${state.dex.category === c ? 'is-active' : ''}" data-category="${esc(c)}">${esc(c)}</button>`))
+    .join('');
+
+  // status chips
+  $$('#dex-status .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.status === state.dex.status));
+
+  // clear button visibility
+  const clear = $('#dex-search-clear', view);
+  if (clear) clear.hidden = !state.dex.q;
+
+  // filter
+  let items = state.species.filter((s) => s.water_type === water);
+  if (state.dex.category) items = items.filter((s) => s.category === state.dex.category);
+  if (state.dex.status === 'caught') items = items.filter((s) => s.caught);
+  else if (state.dex.status === 'uncaught') items = items.filter((s) => !s.caught);
+  if (state.dex.q.trim()) items = items.filter((s) => matchesSpeciesQuery(s, state.dex.q));
+
+  const caughtInView = items.filter((s) => s.caught).length;
+  $('#dex-count', view).textContent = `${items.length}종 표시 중 · 잡은 어종 ${caughtInView}종`;
+
+  const grid = $('#dex-grid', view);
+  const empty = $('#dex-empty', view);
+  if (!items.length) {
+    grid.innerHTML = '';
+    empty.hidden = false;
+    const q = state.dex.q.trim();
+    empty.innerHTML = q
+      ? `<strong>‘${esc(q)}’에 맞는 어종이 없습니다</strong>다른 이름이나 초성으로 검색해 보세요. (예: 광어 → ㄱㅇ)`
+      : `<strong>조건에 맞는 어종이 없습니다</strong>필터를 바꿔 보세요.`;
+    return;
+  }
+  empty.hidden = true;
+  grid.innerHTML = items.map((sp) => {
+    const cls = `species-card ${sp.water_type} ${sp.caught ? 'is-caught' : 'is-uncaught'}`;
+    const meta = sp.caught
+      ? `${sp.pb_cm != null ? `PB ${fmtCm(sp.pb_cm)}cm · ` : ''}${sp.catch_count}마리`
+      : '미등록';
+    return `
+      <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기">
+        <div class="species-art">${speciesArtHtml(sp)}</div>
+        <div class="species-info">
+          <span class="species-name">${esc(sp.name_ko)}</span>
+          <span class="species-cat">${esc(sp.category)}</span>
+          <span class="species-meta num">${esc(meta)}</span>
+        </div>
+      </button>`;
+  }).join('');
+}
+
+/* 어종 상세 드로어 */
+
+function closeDrawer() {
+  const drawer = $('#species-drawer');
+  const backdrop = $('#drawer-backdrop');
+  if (drawer) { drawer.hidden = true; drawer.innerHTML = ''; drawer.className = 'drawer'; }
+  if (backdrop) backdrop.hidden = true;
+  if (!state.closeModalFn || $('#modal-root').hidden) document.body.classList.remove('no-scroll');
+}
+
+async function openDrawer(slug) {
+  const drawer = $('#species-drawer');
+  const backdrop = $('#drawer-backdrop');
+  drawer.innerHTML = '<div class="drawer-body"><p class="eyebrow">어종 정보를 불러오는 중…</p></div>';
+  drawer.hidden = false;
+  backdrop.hidden = false;
+  document.body.classList.add('no-scroll');
+  try {
+    const res = await api(`/api/species/${encodeURIComponent(slug)}`);
+    renderDrawer(res.item);
+  } catch (err) {
+    drawer.innerHTML = `<div class="drawer-body"><div class="empty-state"><strong>어종 정보를 불러오지 못했습니다</strong>${esc(err.message)}</div>
+      <div class="drawer-actions"><button type="button" class="btn btn-quiet btn-block" id="drawer-close-x">닫기</button></div></div>`;
+    $('#drawer-close-x').addEventListener('click', closeDrawer);
+  }
+}
+
+function renderDrawer(sp) {
+  const drawer = $('#species-drawer');
+  drawer.className = `drawer accent-${sp.water_type}`;
+  const isCaught = sp.catch_count > 0;
+  const art = (isCaught && sp.photo_url)
+    ? `<img src="${esc(sp.photo_url)}" alt="${esc(sp.name_ko)} 대표 사진">`
+    : renderSilhouette(sp.silhouette_key);
+  const artCls = isCaught ? '' : 'is-uncaught';
+
+  const banText = sp.banned_period
+    ? esc(sp.banned_period)
+    : (sp.water_type === 'sea' ? '전국 공통 금어기 없음' : '전국 공통 금어기 없음 · 지자체 고시 확인');
+  const isBanActiveNow = sp.ban_start_mmdd && sp.ban_end_mmdd
+    ? mmddInRange(nowLocalDatetime().slice(5, 10), sp.ban_start_mmdd, sp.ban_end_mmdd) : false;
+  const sizeText = sp.min_size_cm != null
+    ? `${sp.min_size_cm}cm 이하 금지${sp.min_size_note ? ` · ${esc(sp.min_size_note)}` : ''}`
+    : '별도 금지체장 없음';
+
+  const pbText = sp.pb_cm != null ? `${fmtCm(sp.pb_cm)}<small>cm</small>` : '—';
+  const countText = `${sp.catch_count}<small>마리</small>`;
+
+  let historyHtml = '';
+  if (sp.history && sp.history.length) {
+    historyHtml = `<ul class="history-list">${sp.history.map((h) => {
+      const d = dateParts(h.caught_at);
+      const thumb = h.photo_url
+        ? `<img src="${esc(h.photo_url)}" alt="" loading="lazy">`
+        : renderSilhouette(sp.silhouette_key);
+      return `<li class="history-item">
+        <div class="h-thumb">${thumb}</div>
+        <div class="h-main">
+          <div class="h-line">
+            ${h.length_cm != null ? `<span class="h-len num">${fmtCm(h.length_cm)}cm</span>` : ''}
+            ${h.is_pb ? '<span class="pb-tag">PB</span>' : ''}
+            <span class="disp-tag ${h.disposition === 'released' ? 'released' : 'kept'}">${h.disposition === 'released' ? '방생' : '포획'}</span>
+          </div>
+          <span class="h-date num">${esc(d.date)}${d.time ? ` ${esc(d.time)}` : ''}${h.spot_name ? ` · ${esc(h.spot_name)}` : ''}</span>
+        </div>
+      </li>`;
+    }).join('')}</ul>`;
+  } else {
+    historyHtml = `<div class="empty-state"><strong>아직 기록이 없습니다</strong>이 어종을 잡으면 여기에 기록이 쌓입니다.</div>`;
+  }
+
+  drawer.innerHTML = `
+    <div class="drawer-head">
+      <div class="drawer-art ${artCls}">${art}</div>
+      <button type="button" class="icon-btn drawer-close" id="drawer-close-btn" aria-label="닫기">${ICONS.x.replace('<svg', '<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"')}</button>
+    </div>
+    <div class="drawer-body">
+      <div>
+        <p class="eyebrow">${WATER_LABEL[sp.water_type]} · ${esc(sp.category)}</p>
+        <h2 class="drawer-title">${esc(sp.name_ko)}<span class="drawer-en">${esc(sp.name_en || '')}</span></h2>
+      </div>
+      <p class="drawer-desc">${esc(sp.description || '')}</p>
+      <dl class="facts">
+        <div class="fact"><dt>제철</dt><dd>${esc(sp.season_text || '정보 없음')}</dd></div>
+        <div class="fact"><dt>대표 미끼·채비</dt><dd>${esc(sp.typical_bait || '—')}</dd></div>
+        <div class="fact"><dt>금어기</dt><dd class="${isBanActiveNow ? 'is-warn' : ''}">${banText}</dd></div>
+        <div class="fact"><dt>금지체장</dt><dd>${sizeText}</dd></div>
+      </dl>
+      <p class="legal-note">금어기·금지체장은 수산자원관리법 시행령 별표(2026.6 개정 기준)의 참고 정보입니다. 지자체·해양수산부 최신 고시를 확인하세요.</p>
+
+      <div class="my-record">
+        <h3>내 기록</h3>
+        <div class="mr-stats">
+          <div class="mr-item"><span class="mr-label">최고 기록 (PB)</span><span class="mr-big num">${pbText}</span></div>
+          <div class="mr-item"><span class="mr-label">포획 마릿수</span><span class="mr-big num">${countText}</span></div>
+        </div>
+        ${historyHtml}
+      </div>
+
+      <div class="drawer-actions">
+        <button type="button" class="btn btn-primary btn-block btn-lg" id="drawer-add-btn">+ 이 어종으로 등록</button>
+      </div>
+    </div>
+  `;
+
+  $('#drawer-close-btn', drawer).addEventListener('click', closeDrawer);
+  $('#drawer-add-btn', drawer).addEventListener('click', () => {
+    closeDrawer();
+    location.hash = `#/add?species=${encodeURIComponent(sp.slug)}`;
+  });
+}
+
+/* ───────────────────────── 조과 등록 폼 ───────────────────────── */
+
+function newFormState({ species = null, water = null, editId = null } = {}) {
+  const w = species ? species.water_type : (water || state.lastWater || 'sea');
+  return {
+    mode: editId ? 'edit' : 'create',
+    editId: editId || null,
+    water: w,
+    species: species || null,
+    speciesQuery: '',
+    caughtAt: nowLocalDatetime(),
+    lengthCm: '',
+    weightKg: '',
+    bait: '',
+    spotName: '',
+    lat: null,
+    lng: null,
+    disposition: 'kept',
+    memo: '',
+    photoKey: null,
+    photoBlob: null,
+    photoPreviewUrl: null,
+    photoExisting: false,
+    photoMeta: null,
+    pbContext: null,
+  };
+}
+
+function photoStatus(text, isError = false) {
+  const el = $('#photo-status');
+  if (!el) return;
+  if (!text) { el.hidden = true; el.textContent = ''; return; }
+  el.hidden = false;
+  el.textContent = text;
+  el.classList.toggle('form-error', isError);
+  el.classList.toggle('photo-status', !isError);
+}
+
+function geoStatus(text) {
+  const el = $('#geo-status');
+  if (!el) return;
+  if (!text) { el.hidden = true; el.textContent = ''; return; }
+  el.hidden = false;
+  el.textContent = text;
+}
+
+function updateGeoButtons() {
+  const form = state.form;
+  const clear = $('#geo-clear');
+  if (!clear) return;
+  clear.hidden = !(form && form.lat != null && form.lng != null && form.lat !== '' && form.lng !== '');
+}
+
+function renderPhotoPreview() {
+  const form = state.form;
+  const drop = $('#photo-drop');
+  const box = $('#photo-preview-box');
+  const img = $('#photo-preview-img');
+  if (!form || !drop || !box || !img) return;
+  if (form.photoPreviewUrl) {
+    drop.hidden = true;
+    box.hidden = false;
+    img.src = form.photoPreviewUrl;
+  } else {
+    drop.hidden = false;
+    box.hidden = true;
+    img.removeAttribute('src');
+  }
+}
+
+function renderSelectedSpecies() {
+  const form = state.form;
+  const view = $('#view-add');
+  const sel = $('#selected-species', view);
+  const searchBox = $('#species-search-box', view);
+  const results = $('#species-results', view);
+  if (!form || !sel) return;
+  const sp = form.species;
+  if (!sp) {
+    sel.hidden = true;
+    sel.innerHTML = '';
+    if (searchBox) searchBox.hidden = false;
+    if (results) results.hidden = false;
+    return;
+  }
+  const base = state.species.find((s) => s.id === sp.id) || sp;
+  const art = base.caught && base.photo_url ? `<img src="${esc(base.photo_url)}" alt="">` : renderSilhouette(base.silhouette_key);
+  const bait = $('#f-bait');
+  if (bait && base.typical_bait) bait.placeholder = `예: ${base.typical_bait}`;
+  const ctx = form.pbContext || { count: base.catch_count || 0, pb: base.pb_cm };
+  const meta = ctx.count > 0
+    ? `${esc(base.category)} · ${ctx.pb != null ? `PB ${fmtCm(ctx.pb)}cm · ` : ''}${ctx.count}마리`
+    : `${esc(base.category)} · 미등록`;
+  sel.hidden = false;
+  sel.innerHTML = `
+    <div class="ss-art">${art}</div>
+    <div class="ss-info">
+      <span class="ss-name">${esc(sp.name_ko)}</span>
+      <span class="ss-meta">${meta}</span>
+    </div>
+    <button type="button" class="ss-change" id="species-change-btn">변경</button>`;
+  if (searchBox) searchBox.hidden = true;
+  if (results) { results.innerHTML = ''; results.hidden = true; }
+  $('#species-change-btn', sel).addEventListener('click', () => {
+    form.species = null;
+    form.speciesQuery = '';
+    renderSelectedSpecies();
+    updateLegalBanner();
+    const input = $('#species-search');
+    if (input) { input.value = ''; input.focus(); }
+    renderFormSpeciesResults();
+  });
+}
+
+function renderFormSpeciesResults() {
+  const form = state.form;
+  const ul = $('#species-results');
+  if (!form || !ul) return;
+  if (form.species) { ul.innerHTML = ''; return; }
+  ul.hidden = false;
+  const q = (form.speciesQuery || '').trim();
+  let list = state.species.filter((s) => s.water_type === form.water);
+  if (q) list = list.filter((s) => matchesSpeciesQuery(s, q)).slice(0, 12);
+  else list = list.slice(0, 8);
+
+  if (!list.length) {
+    ul.innerHTML = `<li class="species-results-empty">‘${esc(q)}’와 맞는 ${WATER_LABEL[form.water]} 어종이 없습니다. 초성(예: ㄱㅇ)이나 다른 이름으로 검색해 보세요.</li>`;
+    return;
+  }
+  ul.innerHTML = list.map((s) => {
+    const art = s.caught && s.photo_url ? `<img src="${esc(s.photo_url)}" alt="" loading="lazy">` : renderSilhouette(s.silhouette_key);
+    return `<li><button type="button" class="species-result" role="option" data-id="${s.id}">
+      <span class="sr-art ${s.caught ? 'is-caught' : ''}">${art}</span>
+      <span class="sr-info">
+        <span class="sr-name">${esc(s.name_ko)}</span>
+        <span class="sr-meta">${esc(s.category)}${s.name_en ? ` · ${esc(s.name_en)}` : ''}</span>
+      </span>
+      <span class="sr-pb num">${s.caught ? (s.pb_cm != null ? `PB ${fmtCm(s.pb_cm)}cm` : `${s.catch_count}마리`) : '미등록'}</span>
+    </button></li>`;
+  }).join('');
+}
+
+function selectFormSpeciesById(id) {
+  const sp = state.species.find((s) => s.id === id);
+  if (!sp) return;
+  const form = state.form;
+  form.species = sp;
+  form.water = sp.water_type;
+  form.speciesQuery = '';
+  form.pbContext = null;
+  const view = $('#view-add');
+  view.classList.toggle('accent-sea', form.water === 'sea');
+  view.classList.toggle('accent-fresh', form.water === 'fresh');
+  $$('.water-btn', view).forEach((b) => b.classList.toggle('is-active', b.dataset.water === form.water));
+  const bait = $('#f-bait');
+  if (bait && sp.typical_bait) bait.placeholder = `예: ${sp.typical_bait}`;
+  const input = $('#species-search');
+  if (input) input.value = '';
+  renderSelectedSpecies();
+  updateLegalBanner();
+}
+
+function pbHintForForm(sp, len) {
+  const ctx = state.form.pbContext || { count: sp.catch_count || 0, pb: sp.pb_cm };
+  const count = ctx.count || 0;
+  const pb = ctx.pb;
+  if (count === 0) {
+    return { cls: 'is-first', text: len ? `첫 포획! 첫 기록은 ${fmtCm(len)}cm로 남습니다.` : '첫 포획! 도감에 새로 등록됩니다.' };
+  }
+  if (len != null && Number.isFinite(len) && len > 0) {
+    if (pb == null) return { cls: 'is-record', text: `기록된 체장이 없습니다. 이번 ${fmtCm(len)}cm가 첫 PB가 됩니다.` };
+    if (len > pb) return { cls: 'is-record', text: `신기록! 현재 PB ${fmtCm(pb)}cm → 이번 ${fmtCm(len)}cm (+${fmtCm(len - pb)}cm)` };
+    return { cls: '', text: `현재 PB ${fmtCm(pb)}cm · 이번 ${fmtCm(len)}cm` };
+  }
+  return { cls: '', text: `현재 PB ${pb != null ? `${fmtCm(pb)}cm` : '—'} · ${count}마리 기록 · 체장을 입력하면 신기록 여부를 바로 알려 드립니다.` };
+}
+
+function updateLegalBanner() {
+  const el = $('#legal-banner');
+  const form = state.form;
+  if (!el || !form) return;
+  const sp = form.species;
+  if (!sp) { el.hidden = true; el.innerHTML = ''; return; }
+  const dateVal = ($('#f-caught-at') && $('#f-caught-at').value) || form.caughtAt || '';
+  const lenRaw = $('#f-length') ? $('#f-length').value : form.lengthCm;
+  const len = lenRaw === '' || lenRaw == null ? null : Number(lenRaw);
+  const ev = evaluateLegal(sp, dateVal, len);
+
+  const items = [];
+  ev.warnings.forEach((w) => {
+    items.push(`<div class="lb-item">${ICONS.warn}<span><b>${esc(w.title)}</b> · ${esc(w.text)}</span></div>`);
+  });
+  ev.infos.forEach((inf) => {
+    items.push(`<div class="lb-item">${ICONS.info}<span><b>${esc(inf.title)}</b> · ${esc(inf.text)}</span></div>`);
+  });
+  if (sp.min_size_cm != null && !ev.warnings.some((w) => w.type === 'size')) {
+    items.push(`<div class="lb-item">${ICONS.info}<span><b>금지체장</b> · ${esc(sp.name_ko)}은(는) ${sp.min_size_cm}cm 이하${sp.min_size_note ? ` (${esc(sp.min_size_note)})` : ''} 포획 금지</span></div>`);
+  }
+  if (!sp.banned_period) {
+    items.push(`<div class="lb-item">${ICONS.info}<span><b>금어기</b> · ${sp.water_type === 'sea' ? '전국 공통 금어기 없음' : '전국 공통 금어기 없음 · 지자체 고시 확인'}</span></div>`);
+  }
+  const hint = pbHintForForm(sp, len);
+  if (hint) items.push(`<div class="lb-pb ${hint.cls}">${esc(hint.text)}</div>`);
+  items.push('<p class="lb-note">참고용 정보입니다 · 수산자원관리법 시행령 별표와 지자체·해양수산부 최신 고시를 확인하세요.</p>');
+
+  el.className = `legal-banner ${ev.warnings.length ? 'is-warn' : 'is-info'}`;
+  el.innerHTML = items.join('');
+  el.hidden = false;
+}
+
+function addViewSkeleton() {
+  const form = state.form;
+  const isEdit = form.mode === 'edit';
+  return `
+  <form id="catch-form" class="form-card accent-${form.water}" novalidate>
+    <div class="view-head">
+      <h1 class="view-title">${isEdit ? '기록 수정' : '조과 등록'}</h1>
+      <p class="view-sub">${isEdit ? '내용을 고친 뒤 저장해 주세요.' : '사진을 고르면 촬영일시·위치를 자동으로 채워 드립니다.'}</p>
+    </div>
+
+    <section class="form-section">
+      <div>
+        <span class="section-label">사진 <span class="optional">선택</span></span>
+        <input id="photo-input" class="visually-hidden" type="file" accept="image/*">
+        <label for="photo-input" id="photo-drop" class="photo-drop">
+          <span class="photo-drop-icon">${ICONS.camera}</span>
+          <span class="photo-drop-title">사진 촬영 / 선택</span>
+          <span class="photo-drop-hint">EXIF 촬영일시·GPS 자동 입력 · 긴 변 1200px로 자동 축소</span>
+        </label>
+        <div id="photo-preview-box" class="photo-preview" hidden>
+          <img id="photo-preview-img" alt="선택한 사진 미리보기">
+          <div class="photo-preview-actions">
+            <label for="photo-input" class="btn btn-outline btn-sm">사진 바꾸기</label>
+            <button type="button" id="photo-remove" class="btn btn-quiet btn-sm">사진 빼기</button>
+          </div>
+        </div>
+        <p id="photo-status" class="photo-status" hidden></p>
+      </div>
+    </section>
+
+    <section class="form-section">
+      <div>
+        <span class="section-label">물때 구분</span>
+        <div class="water-switch compact" role="group" aria-label="바다/민물 선택">
+          <button type="button" class="water-btn ${form.water === 'sea' ? 'is-active' : ''}" data-water="sea">바다</button>
+          <button type="button" class="water-btn ${form.water === 'fresh' ? 'is-active' : ''}" data-water="fresh">민물</button>
+        </div>
+      </div>
+      <div>
+        <label class="section-label" for="species-search">어종</label>
+        <div id="selected-species" class="selected-species" hidden></div>
+        <div id="species-search-box" class="search-box">
+          <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
+          <input id="species-search" class="input search-input" type="search" placeholder="어종명 검색 (초성 가능 · 예: ㄱㅇ)" autocomplete="off" enterkeyhint="search">
+        </div>
+        <ul id="species-results" class="species-results" role="listbox" aria-label="어종 검색 결과"></ul>
+      </div>
+    </section>
+
+    <div id="legal-banner" class="legal-banner" hidden></div>
+
+    <section class="form-section">
+      <div class="field">
+        <label class="section-label" for="f-caught-at">날짜 · 시간</label>
+        <input id="f-caught-at" class="input num" type="datetime-local" value="${esc(form.caughtAt)}">
+      </div>
+      <div class="field-grid two">
+        <div class="field">
+          <label class="section-label" for="f-length">체장 (cm)</label>
+          <input id="f-length" class="input num" type="number" inputmode="decimal" step="0.1" min="0" max="300" placeholder="예: 32.5" value="${esc(form.lengthCm)}">
+        </div>
+        <div class="field">
+          <label class="section-label" for="f-weight">무게 (kg) <span class="optional">선택</span></label>
+          <input id="f-weight" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="500" placeholder="예: 0.8" value="${esc(form.weightKg)}">
+        </div>
+      </div>
+      <div class="field">
+        <span class="section-label">처리</span>
+        <div class="seg-switch" role="group" aria-label="포획/방생">
+          <button type="button" class="seg-btn ${form.disposition === 'kept' ? 'is-active' : ''}" data-disp="kept">포획</button>
+          <button type="button" class="seg-btn ${form.disposition === 'released' ? 'is-active' : ''}" data-disp="released">방생</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="form-section">
+      <div class="field">
+        <label class="section-label" for="f-bait">채비 · 미끼</label>
+        <input id="f-bait" class="input" type="text" maxlength="100" placeholder="예: 생새우, 지그헤드" list="bait-suggestions" autocomplete="off" value="${esc(form.bait)}">
+        <datalist id="bait-suggestions"></datalist>
+      </div>
+      <div class="field">
+        <label class="section-label" for="f-spot">포인트명</label>
+        <input id="f-spot" class="input" type="text" maxlength="80" placeholder="예: 시화방조제, 영흥도 진두항" list="spot-suggestions" autocomplete="off" value="${esc(form.spotName)}">
+        <datalist id="spot-suggestions"></datalist>
+      </div>
+      <div class="field">
+        <span class="section-label">좌표 <span class="optional">선택 · EXIF 또는 현재 위치</span></span>
+        <div class="coords-row">
+          <button type="button" id="geo-btn" class="btn btn-outline">현재 위치 가져오기</button>
+          <button type="button" id="geo-clear" class="btn btn-quiet" ${form.lat != null && form.lng != null ? '' : 'hidden'}>좌표 지우기</button>
+        </div>
+        <div class="coords-inputs">
+          <input id="f-lat" class="input num" type="number" step="0.000001" min="-90" max="90" inputmode="decimal" placeholder="위도 (lat)" aria-label="위도" value="${form.lat != null ? esc(form.lat) : ''}">
+          <input id="f-lng" class="input num" type="number" step="0.000001" min="-180" max="180" inputmode="decimal" placeholder="경도 (lng)" aria-label="경도" value="${form.lng != null ? esc(form.lng) : ''}">
+        </div>
+        <p id="geo-status" class="field-hint" hidden></p>
+      </div>
+      <div class="field">
+        <label class="section-label" for="f-memo">메모 <span class="optional">선택</span></label>
+        <textarea id="f-memo" class="input textarea" rows="2" maxlength="1000" placeholder="날씨, 조황, 채비 팁 등">${esc(form.memo)}</textarea>
+      </div>
+    </section>
+
+    <p id="form-error" class="form-error" role="alert" hidden></p>
+    <div class="form-actions">
+      <button type="submit" id="catch-submit" class="btn btn-primary btn-block btn-lg">${isEdit ? '수정 저장하기' : '도감에 등록하기'}</button>
+      ${isEdit ? '<button type="button" id="catch-cancel" class="btn btn-quiet btn-block">수정 취소</button>' : ''}
+    </div>
+  </form>`;
+}
+
+function renderAddView() {
+  const view = $('#view-add');
+  const form = state.form;
+  view.classList.toggle('accent-sea', form.water === 'sea');
+  view.classList.toggle('accent-fresh', form.water === 'fresh');
+  view.innerHTML = addViewSkeleton();
+  bindAddEvents();
+  renderPhotoPreview();
+  renderSelectedSpecies();
+  renderFormSpeciesResults();
+  updateLegalBanner();
+  updateGeoButtons();
+  fillFormDatalists();
+  if (form.photoMeta || form.photoExisting) {
+    // restore photo status caption after re-render is not needed; keep clean
+  }
+}
+
+async function fillFormDatalists() {
+  const baitList = $('#bait-suggestions');
+  const spotList = $('#spot-suggestions');
+  if (baitList) {
+    const baits = new Set();
+    state.species.forEach((s) => {
+      String(s.typical_bait || '').split(/[,·/]/).forEach((b) => { const t = b.trim(); if (t) baits.add(t); });
+    });
+    baitList.innerHTML = [...baits].slice(0, 40).map((b) => `<option value="${esc(b)}"></option>`).join('');
+  }
+  if (spotList) {
+    if (!state.catchSpots.length) {
+      try {
+        const res = await api('/api/catches?limit=1');
+        state.catchSpots = res.spots || [];
+      } catch { /* ignore */ }
+    }
+    spotList.innerHTML = state.catchSpots.slice(0, 30).map((s) => `<option value="${esc(s)}"></option>`).join('');
+  }
+}
+
+function bindAddEvents() {
+  const view = $('#view-add');
+  const form = state.form;
+  const formEl = $('#catch-form', view);
+
+  formEl.addEventListener('submit', onSubmitCatch);
+  const cancelBtn = $('#catch-cancel', view);
+  if (cancelBtn) cancelBtn.addEventListener('click', () => { location.hash = '#/records'; });
+
+  // photo
+  const photoInput = $('#photo-input', view);
+  photoInput.addEventListener('change', () => {
+    const file = photoInput.files && photoInput.files[0];
+    if (file) handlePhotoFile(file);
+    photoInput.value = '';
+  });
+  $('#photo-remove', view).addEventListener('click', () => {
+    if (form.photoPreviewUrl && !form.photoExisting) URL.revokeObjectURL(form.photoPreviewUrl);
+    form.photoBlob = null;
+    form.photoKey = null;
+    form.photoPreviewUrl = null;
+    form.photoExisting = false;
+    form.photoMeta = null;
+    renderPhotoPreview();
+    photoStatus('');
+  });
+
+  // water
+  $$('.water-btn', view).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const w = btn.dataset.water;
+      if (form.water === w) return;
+      form.water = w;
+      form.species = null;
+      form.pbContext = null;
+      view.classList.toggle('accent-sea', w === 'sea');
+      view.classList.toggle('accent-fresh', w === 'fresh');
+      $$('.water-btn', view).forEach((b) => b.classList.toggle('is-active', b.dataset.water === w));
+      renderSelectedSpecies();
+      renderFormSpeciesResults();
+      updateLegalBanner();
+    });
+  });
+
+  // species search
+  const speciesSearch = $('#species-search', view);
+  speciesSearch.addEventListener('input', () => {
+    form.speciesQuery = speciesSearch.value;
+    renderFormSpeciesResults();
+  });
+  speciesSearch.addEventListener('focus', () => renderFormSpeciesResults());
+  $('#species-results', view).addEventListener('click', (e) => {
+    const btn = e.target.closest('.species-result');
+    if (btn) selectFormSpeciesById(Number(btn.dataset.id));
+  });
+
+  // date / length / weight / text fields
+  $('#f-caught-at', view).addEventListener('input', (e) => { form.caughtAt = e.target.value; updateLegalBanner(); });
+  $('#f-length', view).addEventListener('input', (e) => { form.lengthCm = e.target.value; updateLegalBanner(); });
+  $('#f-weight', view).addEventListener('input', (e) => { form.weightKg = e.target.value; });
+  $('#f-bait', view).addEventListener('input', (e) => { form.bait = e.target.value; });
+  $('#f-spot', view).addEventListener('input', (e) => { form.spotName = e.target.value; });
+  $('#f-memo', view).addEventListener('input', (e) => { form.memo = e.target.value; });
+
+  // disposition
+  $$('.seg-btn', view).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      form.disposition = btn.dataset.disp;
+      $$('.seg-btn', view).forEach((b) => b.classList.toggle('is-active', b === btn));
+    });
+  });
+
+  // coords
+  $('#f-lat', view).addEventListener('input', (e) => { form.lat = e.target.value === '' ? null : e.target.value; updateGeoButtons(); });
+  $('#f-lng', view).addEventListener('input', (e) => { form.lng = e.target.value === '' ? null : e.target.value; updateGeoButtons(); });
+  $('#geo-btn', view).addEventListener('click', requestGeolocation);
+  $('#geo-clear', view).addEventListener('click', () => {
+    form.lat = null; form.lng = null;
+    const la = $('#f-lat'), ln = $('#f-lng');
+    if (la) la.value = ''; if (ln) ln.value = '';
+    updateGeoButtons();
+    geoStatus('');
+  });
+}
+
+function requestGeolocation() {
+  if (!('geolocation' in navigator)) {
+    geoStatus('이 브라우저에서는 위치 기능을 사용할 수 없습니다.');
+    return;
+  }
+  const form = state.form;
+  geoStatus('현재 위치를 확인하는 중…');
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = Math.round(pos.coords.latitude * 1e6) / 1e6;
+      const lng = Math.round(pos.coords.longitude * 1e6) / 1e6;
+      form.lat = lat; form.lng = lng;
+      const la = $('#f-lat'), ln = $('#f-lng');
+      if (la) la.value = String(lat);
+      if (ln) ln.value = String(lng);
+      updateGeoButtons();
+      geoStatus(`현재 위치를 좌표로 입력했습니다 (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+    },
+    (err) => {
+      const msg = err && err.code === 1
+        ? '위치 권한이 거부되었습니다. 브라우저 설정에서 위치를 허용해 주세요.'
+        : '현재 위치를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+      geoStatus(msg);
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+  );
+}
+
+/* 사진: EXIF 파싱 → 리사이즈(1200px, 0.82 WebP/JPEG, 700KB 가드) */
+
+function loadImageSource(file) {
+  if ('createImageBitmap' in window) {
+    return createImageBitmap(file, { imageOrientation: 'from-image' })
+      .catch(() => createImageBitmap(file))
+      .catch(() => loadImageElement(file));
+  }
+  return loadImageElement(file);
+}
+function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이미지를 읽지 못했습니다.')); };
+    img.src = url;
+  });
+}
+function canvasToBlob(canvas, type, quality) {
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), type, quality));
+}
+
+async function resizeImageFile(file, maxSide = 1200, quality = 0.82) {
+  const src = await loadImageSource(file);
+  const sw = src.width || src.naturalWidth;
+  const sh = src.height || src.naturalHeight;
+  const scale = Math.min(1, maxSide / Math.max(sw, sh));
+  const w = Math.max(1, Math.round(sw * scale));
+  const h = Math.max(1, Math.round(sh * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, 0, 0, w, h);
+  if (src.close) { try { src.close(); } catch { /* ignore */ } }
+
+  let type = 'image/webp';
+  let q = quality;
+  let blob = await canvasToBlob(canvas, type, q);
+  if (!blob || blob.type !== 'image/webp') {
+    type = 'image/jpeg';
+    blob = await canvasToBlob(canvas, type, q);
+  }
+  while (blob && blob.size > 700 * 1024 && q > 0.4) {
+    q = Math.round((q - 0.12) * 100) / 100;
+    const next = await canvasToBlob(canvas, type, q);
+    if (next) blob = next;
+  }
+  if (!blob) throw new Error('사진을 변환하지 못했습니다.');
+  return { blob, width: w, height: h, quality: q };
+}
+
+async function handlePhotoFile(file) {
+  if (!file.type || !file.type.startsWith('image/')) {
+    photoStatus('이미지 파일만 선택할 수 있습니다.', true);
+    return;
+  }
+  const form = state.form;
+  photoStatus('사진을 준비하는 중…');
+  let exif = { found: false, dateTime: null, lat: null, lng: null };
+  try { exif = await readExifFromFile(file); } catch { /* ignore */ }
+
+  const exifParts = [];
+  if (exif.dateTime) {
+    form.caughtAt = exif.dateTime;
+    const el = $('#f-caught-at');
+    if (el) el.value = exif.dateTime;
+    exifParts.push(`촬영일시 ${exif.dateTime.replace('T', ' ')}`);
+  }
+  if (exif.lat != null && exif.lng != null) {
+    form.lat = exif.lat;
+    form.lng = exif.lng;
+    const la = $('#f-lat'), ln = $('#f-lng');
+    if (la) la.value = String(exif.lat);
+    if (ln) ln.value = String(exif.lng);
+    updateGeoButtons();
+    exifParts.push(`위치 ${exif.lat.toFixed(5)}, ${exif.lng.toFixed(5)}`);
+  }
+
+  let resized;
+  try {
+    resized = await resizeImageFile(file);
+  } catch (err) {
+    photoStatus(err.message || '사진을 변환하지 못했습니다. 다른 사진을 선택해 주세요.', true);
+    return;
+  }
+  if (form.photoPreviewUrl && !form.photoExisting) URL.revokeObjectURL(form.photoPreviewUrl);
+  form.photoBlob = resized.blob;
+  form.photoKey = null;
+  form.photoExisting = false;
+  form.photoMeta = { width: resized.width, height: resized.height, bytes: resized.blob.size };
+  form.photoPreviewUrl = URL.createObjectURL(resized.blob);
+  renderPhotoPreview();
+
+  const kb = resized.blob.size >= 1024 ? `${Math.round(resized.blob.size / 1024)}KB` : `${resized.blob.size}B`;
+  const parts = [];
+  if (exifParts.length) parts.push(`EXIF에서 ${exifParts.join(' · ')} 불러옴`);
+  parts.push(`${resized.width}×${resized.height}`, kb);
+  photoStatus(parts.join(' · '));
+  updateLegalBanner();
+}
+
+async function uploadPhotoBlob(blob) {
+  const fd = new FormData();
+  const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+  fd.append('file', blob, `catch.${ext}`);
+  const res = await api('/api/photos', { method: 'POST', body: fd });
+  return res.key;
+}
+
+async function mountAdd(params) {
+  const view = $('#view-add');
+  const editId = params.get('edit');
+  const slug = params.get('species');
+
+  if (editId) {
+    view.className = 'view';
+    view.innerHTML = '<div class="empty-state">기록을 불러오는 중…</div>';
+    try {
+      const res = await api(`/api/catches/${encodeURIComponent(editId)}`);
+      const c = res.item;
+      let sp = state.species.find((s) => s.id === c.species_id);
+      if (!sp) {
+        sp = {
+          id: c.species_id, slug: c.species_slug, name_ko: c.species_name, name_en: c.species_name_en || '',
+          water_type: c.water_type, category: c.category, silhouette_key: c.silhouette_key,
+          min_size_cm: c.min_size_cm, min_size_note: c.min_size_note || '', typical_bait: '',
+          banned_period: '', ban_start_mmdd: null, ban_end_mmdd: null, catch_count: 0, pb_cm: null,
+        };
+      }
+      const form = newFormState({ species: sp, editId: Number(editId) });
+      Object.assign(form, {
+        water: sp.water_type,
+        caughtAt: normalizeDatetimeLocal(c.caught_at),
+        lengthCm: c.length_cm != null ? String(c.length_cm) : '',
+        weightKg: c.weight_kg != null ? String(c.weight_kg) : '',
+        bait: c.bait || '',
+        spotName: c.spot_name || '',
+        lat: c.lat,
+        lng: c.lng,
+        disposition: c.disposition || 'kept',
+        memo: c.memo || '',
+        photoKey: c.photo_key || null,
+        photoPreviewUrl: c.photo_url || null,
+        photoExisting: !!c.photo_key,
+      });
+      state.form = form;
+      try {
+        const det = await api(`/api/species/${encodeURIComponent(sp.slug)}`);
+        const others = (det.item.history || []).filter((h) => h.id !== Number(editId));
+        const lens = others.map((h) => h.length_cm).filter((v) => v != null);
+        form.pbContext = { count: others.length, pb: lens.length ? Math.max(...lens) : null };
+      } catch { /* ignore */ }
+      renderAddView();
+    } catch (err) {
+      view.innerHTML = `<div class="empty-state"><strong>기록을 불러오지 못했습니다</strong>${esc(err.message)}
+        <div style="margin-top:14px"><a class="btn btn-outline" href="#/records">기록 목록으로</a></div></div>`;
+    }
+    return;
+  }
+
+  let preset = null;
+  if (slug) preset = state.species.find((s) => s.slug === slug) || null;
+  state.form = newFormState({ species: preset });
+  renderAddView();
+}
+
+function showFormError(msg, focusSel) {
+  const el = $('#form-error');
+  if (el) { el.textContent = msg; el.hidden = false; }
+  if (focusSel) {
+    const target = $(focusSel);
+    if (target) { try { target.focus(); if (target.scrollIntoView) target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch { /* ignore */ } }
+  }
+}
+
+async function onSubmitCatch(e) {
+  e.preventDefault();
+  const form = state.form;
+  const errEl = $('#form-error');
+  if (errEl) errEl.hidden = true;
+
+  const caughtAt = ($('#f-caught-at') && $('#f-caught-at').value) || form.caughtAt;
+  const lengthRaw = $('#f-length') ? $('#f-length').value : form.lengthCm;
+  const weightRaw = $('#f-weight') ? $('#f-weight').value : form.weightKg;
+  const latRaw = $('#f-lat') ? $('#f-lat').value : form.lat;
+  const lngRaw = $('#f-lng') ? $('#f-lng').value : form.lng;
+
+  if (!form.species) { showFormError('어종을 선택해 주세요.', '#species-search'); return; }
+  if (!caughtAt) { showFormError('날짜를 입력해 주세요.', '#f-caught-at'); return; }
+
+  const lenNum = lengthRaw === '' || lengthRaw == null ? null : Number(lengthRaw);
+  if (lenNum != null && (!Number.isFinite(lenNum) || lenNum <= 0 || lenNum > 300)) {
+    showFormError('체장은 0보다 크고 300cm 이하인 숫자로 입력해 주세요.', '#f-length'); return;
+  }
+  const wtNum = weightRaw === '' || weightRaw == null ? null : Number(weightRaw);
+  if (wtNum != null && (!Number.isFinite(wtNum) || wtNum <= 0 || wtNum > 500)) {
+    showFormError('무게는 0보다 크고 500kg 이하인 숫자로 입력해 주세요.', '#f-weight'); return;
+  }
+  const hasLat = latRaw !== '' && latRaw != null;
+  const hasLng = lngRaw !== '' && lngRaw != null;
+  if (hasLat !== hasLng) { showFormError('위도와 경도는 함께 입력해 주세요.', '#f-lat'); return; }
+  const latNum = hasLat ? Number(latRaw) : null;
+  const lngNum = hasLng ? Number(lngRaw) : null;
+  if (hasLat && (!Number.isFinite(latNum) || latNum < -90 || latNum > 90 || !Number.isFinite(lngNum) || lngNum < -180 || lngNum > 180)) {
+    showFormError('좌표 범위가 올바르지 않습니다. (위도 -90~90, 경도 -180~180)', '#f-lat'); return;
+  }
+
+  const btn = $('#catch-submit');
+  const originalLabel = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = form.mode === 'edit' ? '수정 저장 중…' : '등록 중…'; }
+
+  try {
+    let photoKey = form.photoKey;
+    if (form.photoBlob) photoKey = await uploadPhotoBlob(form.photoBlob);
+
+    const payload = {
+      species_id: form.species.id,
+      caught_at: caughtAt,
+      length_cm: lenNum,
+      weight_kg: wtNum,
+      bait: ($('#f-bait') ? $('#f-bait').value : form.bait || '').trim(),
+      spot_name: ($('#f-spot') ? $('#f-spot').value : form.spotName || '').trim(),
+      lat: latNum,
+      lng: lngNum,
+      disposition: form.disposition,
+      memo: ($('#f-memo') ? $('#f-memo').value : form.memo || '').trim(),
+      photo_key: photoKey || null,
+    };
+
+    const res = form.mode === 'edit'
+      ? await api(`/api/catches/${form.editId}`, { method: 'PUT', body: payload })
+      : await api('/api/catches', { method: 'POST', body: payload });
+
+    state.statsDirty = true;
+    state.catchSpots = [];
+    await loadSpecies();
+
+    if (form.mode === 'edit') {
+      toast('기록을 수정했습니다.');
+      location.hash = '#/records';
+    } else {
+      const species = form.species;
+      state.lastWater = form.water;
+      state.form = newFormState({ water: form.water });
+      renderAddView();
+      openResultModal(res, species, res.item && res.item.photo_url);
+    }
+  } catch (err) {
+    showFormError(err.message || '저장하지 못했습니다.');
+    if (btn) { btn.disabled = false; btn.textContent = originalLabel; }
+  }
+}
+
+/* ───────────────────────── 기록 탭 ───────────────────────── */
+
+async function loadRecords() {
+  const f = state.records;
+  const qs = new URLSearchParams();
+  if (f.water) qs.set('water', f.water);
+  if (f.disposition) qs.set('disposition', f.disposition);
+  if (f.spot) qs.set('spot', f.spot);
+  qs.set('limit', '300');
+  const res = await api(`/api/catches?${qs.toString()}`);
+  state.catches = res.items || [];
+  state.catchSpots = res.spots || [];
+  state.records.total = res.total || 0;
+}
+
+function mapLinksHtml(c) {
+  if (c.lat == null || c.lng == null) return '';
+  const label = c.spot_name || c.species_name || '포인트';
+  const kakao = `https://map.kakao.com/link/map/${encodeURIComponent(label)},${c.lat},${c.lng}`;
+  const naver = `https://map.naver.com/p/?c=${c.lng},${c.lat},16`;
+  const harborQ = c.spot_name ? `https://harbor-fishing-map.pages.dev/?q=${encodeURIComponent(c.spot_name)}` : 'https://harbor-fishing-map.pages.dev/';
+  return `<a class="btn btn-sm btn-outline" href="${esc(kakao)}" target="_blank" rel="noopener noreferrer">카카오맵</a>
+    <a class="btn btn-sm btn-outline" href="${esc(naver)}" target="_blank" rel="noopener noreferrer">네이버지도</a>
+    <a class="btn btn-sm btn-outline" href="${esc(harborQ)}" target="_blank" rel="noopener noreferrer">어항 지도</a>`;
+}
+
+function renderRecordsList() {
+  const list = $('#records-list');
+  const empty = $('#records-empty');
+  const sum = $('#records-summary');
+  if (!list) return;
+  const items = state.catches;
+  if (sum) {
+    const kept = items.filter((c) => c.disposition === 'kept').length;
+    const rel = items.filter((c) => c.disposition === 'released').length;
+    sum.textContent = items.length
+      ? `총 ${items.length}건 · 포획 ${kept} · 방생 ${rel}`
+      : '아직 기록이 없습니다';
+  }
+  if (!items.length) {
+    list.innerHTML = '';
+    empty.hidden = false;
+    const filtered = state.records.water || state.records.disposition || state.records.spot;
+    empty.innerHTML = filtered
+      ? '<strong>조건에 맞는 기록이 없습니다</strong>필터를 바꿔 보세요.'
+      : '<strong>아직 기록이 없습니다</strong>첫 조과를 등록하면 이곳에 시간순으로 쌓입니다.<div style="margin-top:14px"><a class="btn btn-primary" href="#/add">조과 등록하기</a></div>';
+    return;
+  }
+  empty.hidden = true;
+  list.innerHTML = items.map((c) => {
+    const d = dateParts(c.caught_at);
+    const thumb = c.photo_url ? `<img src="${esc(c.photo_url)}" alt="" loading="lazy">` : renderSilhouette(c.silhouette_key);
+    const subs = [];
+    if (c.bait) subs.push(`미끼 ${esc(c.bait)}`);
+    if (c.weight_kg != null) subs.push(`무게 ${fmtKg(c.weight_kg)}kg`);
+    return `
+      <article class="record-card accent-${c.water_type}" data-id="${c.id}">
+        <div class="record-thumb ${c.water_type} ${c.photo_url ? '' : 'is-caught'}">${thumb}</div>
+        <div class="record-body">
+          <div class="record-top">
+            <h3 class="record-name">${esc(c.species_name)}<span class="record-water">${WATER_LABEL[c.water_type]}</span></h3>
+            <span class="record-date num">${esc(d.date)}${d.time ? ` ${esc(d.time)}` : ''}</span>
+          </div>
+          <div class="record-meta">
+            ${c.length_cm != null ? `<span class="record-len num">${fmtCm(c.length_cm)}cm</span>` : '<span class="record-len is-empty">체장 미기록</span>'}
+            ${c.is_pb ? '<span class="pb-tag">PB</span>' : ''}
+            <span class="disp-tag ${c.disposition === 'released' ? 'released' : 'kept'}">${c.disposition === 'released' ? '방생' : '포획'}</span>
+            ${c.spot_name ? `<span class="record-spot">${esc(c.spot_name)}</span>` : ''}
+          </div>
+          ${subs.length ? `<p class="record-sub">${subs.join(' · ')}</p>` : ''}
+          ${c.memo ? `<p class="record-memo">${esc(c.memo)}</p>` : ''}
+          <div class="record-actions">
+            ${mapLinksHtml(c)}
+            <button type="button" class="btn btn-sm btn-outline" data-action="edit">수정</button>
+            <button type="button" class="btn btn-sm btn-danger-quiet" data-action="delete">삭제</button>
+          </div>
+          ${c.lat != null && c.lng != null ? `<p class="record-coords num">좌표 ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}</p>` : ''}
+        </div>
+      </article>`;
+  }).join('');
+}
+
+async function mountRecords() {
+  const view = $('#view-records');
+  view.innerHTML = `
+    <div class="view-head">
+      <h1 class="view-title">기록</h1>
+      <p class="view-sub" id="records-summary">불러오는 중…</p>
+    </div>
+    <div class="records-filters">
+      <div class="filters-row">
+        <div class="status-filter" id="rec-water" role="group" aria-label="바다/민물 필터">
+          <button type="button" class="chip" data-water="">전체</button>
+          <button type="button" class="chip" data-water="sea">바다</button>
+          <button type="button" class="chip" data-water="fresh">민물</button>
+        </div>
+        <div class="status-filter" id="rec-disp" role="group" aria-label="포획/방생 필터">
+          <button type="button" class="chip" data-disp="">전체</button>
+          <button type="button" class="chip" data-disp="kept">포획</button>
+          <button type="button" class="chip" data-disp="released">방생</button>
+        </div>
+        <label class="spot-filter">
+          <span class="visually-hidden">포인트 필터</span>
+          <select id="rec-spot" class="input select" aria-label="포인트 필터"></select>
+        </label>
+      </div>
+    </div>
+    <div id="records-list" class="records-list"></div>
+    <div id="records-empty" class="empty-state" hidden></div>
+  `;
+
+  $('#rec-water', view).addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    state.records.water = btn.dataset.water;
+    syncRecordFilterChips();
+    reloadRecords();
+  });
+  $('#rec-disp', view).addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    state.records.disposition = btn.dataset.disp;
+    syncRecordFilterChips();
+    reloadRecords();
+  });
+  $('#rec-spot', view).addEventListener('change', (e) => {
+    state.records.spot = e.target.value;
+    reloadRecords();
+  });
+  $('#records-list', view).addEventListener('click', onRecordAction);
+
+  syncRecordFilterChips();
+  await reloadRecords();
+}
+
+function syncRecordFilterChips() {
+  const view = $('#view-records');
+  $$('#rec-water .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.water === state.records.water));
+  $$('#rec-disp .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.disp === state.records.disposition));
+}
+
+async function reloadRecords() {
+  try {
+    await loadRecords();
+  } catch (err) {
+    const empty = $('#records-empty');
+    if (empty) { empty.hidden = false; empty.innerHTML = `<strong>기록을 불러오지 못했습니다</strong>${esc(err.message)}`; }
+    return;
+  }
+  // spot select options
+  const sel = $('#rec-spot');
+  if (sel) {
+    const cur = state.records.spot;
+    if (cur && !state.catchSpots.includes(cur)) state.records.spot = '';
+    sel.innerHTML = `<option value="">포인트: 전체</option>` + state.catchSpots.map((s) => (
+      `<option value="${esc(s)}" ${s === state.records.spot ? 'selected' : ''}>${esc(s)}</option>`
+    )).join('');
+  }
+  renderRecordsList();
+}
+
+async function onRecordAction(e) {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const card = btn.closest('.record-card');
+  if (!card) return;
+  const id = Number(card.dataset.id);
+  const c = state.catches.find((x) => x.id === id);
+  if (btn.dataset.action === 'edit') {
+    location.hash = `#/add?edit=${id}`;
+    return;
+  }
+  if (btn.dataset.action === 'delete') {
+    const label = c ? `${c.species_name} · ${dateParts(c.caught_at).date}${c.spot_name ? ` · ${c.spot_name}` : ''}` : '';
+    const ok = await openConfirm({
+      title: '기록을 삭제할까요?',
+      message: `${label} 기록을 삭제하면 되돌릴 수 없습니다.`,
+      confirmLabel: '삭제',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/catches/${id}`, { method: 'DELETE' });
+      toast('기록을 삭제했습니다.');
+      state.statsDirty = true;
+      state.catchSpots = [];
+      await loadSpecies();
+      await reloadRecords();
+    } catch (err) {
+      toast(err.message || '삭제하지 못했습니다.');
+    }
+  }
+}
+
+/* ───────────────────────── 통계 탭 ───────────────────────── */
+
+async function mountStats() {
+  const view = $('#view-stats');
+  view.innerHTML = '<div class="view-head"><h1 class="view-title">통계</h1><p class="view-sub">불러오는 중…</p></div>';
+  let data;
+  try {
+    data = await api('/api/stats');
+    state.statsDirty = false;
+  } catch (err) {
+    view.innerHTML = `<div class="view-head"><h1 class="view-title">통계</h1></div>
+      <div class="empty-state"><strong>통계를 불러오지 못했습니다</strong>${esc(err.message)}</div>`;
+    return;
+  }
+  renderStats(data);
+}
+
+function renderStats(data) {
+  const view = $('#view-stats');
+  const s = data.summary;
+  const col = data.collection;
+  const bw = data.by_water;
+  const seaPct = col.sea.total ? Math.round((col.sea.caught / col.sea.total) * 100) : 0;
+  const freshPct = col.fresh.total ? Math.round((col.fresh.caught / col.fresh.total) * 100) : 0;
+
+  const seaShare = s.total_catches ? Math.round((bw.sea.total / s.total_catches) * 100) : 0;
+  const freshShare = s.total_catches ? 100 - seaShare : 0;
+
+  const maxMonth = Math.max(1, ...data.monthly.map((m) => m.count));
+  const curYm = data.monthly.length ? data.monthly[data.monthly.length - 1].ym : '';
+  const monthHtml = data.monthly.map((m) => {
+    const h = m.count > 0 ? Math.max(6, Math.round((m.count / maxMonth) * 100)) : 0;
+    return `<div class="m-col ${m.ym === curYm ? 'is-current' : ''}">
+      <span class="m-count num ${m.count === 0 ? 'is-zero' : ''}">${m.count}</span>
+      <div class="m-bar-wrap"><span class="m-bar ${m.count === 0 ? 'is-zero' : ''}" style="height:${h}%"></span></div>
+      <span class="m-label">${m.month}월</span>
+    </div>`;
+  }).join('');
+
+  const pbTopHtml = data.pb_top.length
+    ? `<ul class="top-list">${data.pb_top.map((p, i) => {
+      const d = dateParts(p.caught_at);
+      return `<li class="top-item accent-${p.water_type}">
+        <span class="top-rank num">${i + 1}</span>
+        <span class="top-name"><b>${esc(p.species_name)}</b><span>${esc(d.date)}${p.spot_name ? ` · ${esc(p.spot_name)}` : ''}</span></span>
+        <span class="top-value num">${fmtCm(p.length_cm)}<small>cm</small></span>
+      </li>`;
+    }).join('')}</ul>`
+    : '<div class="empty-state"><strong>아직 최고 기록이 없습니다</strong>체장을 넣어 조과를 등록하면 여기에 TOP 5가 나타납니다.</div>';
+
+  const rankListHtml = (arr, unit) => {
+    if (!arr.length) return '<p class="field-hint">아직 기록이 없습니다.</p>';
+    const max = Math.max(...arr.map((x) => x.count), 1);
+    return `<div class="rank-list">${arr.map((x) => `
+      <div class="rank-item">
+        <div class="rank-line"><span class="rank-name">${esc(x.name)}</span><span class="rank-count num">${x.count}${unit}</span></div>
+        <div class="rank-bar"><span style="width:${Math.max(8, Math.round((x.count / max) * 100))}%"></span></div>
+      </div>`).join('')}</div>`;
+  };
+
+  view.innerHTML = `
+    <div class="view-head">
+      <h1 class="view-title">통계</h1>
+      <p class="view-sub">지금까지의 기록 요약</p>
+    </div>
+
+    <section class="stat-cards" aria-label="어종 수집률">
+      <div class="stat-card sea">
+        <span class="stat-label">바다 수집</span>
+        <span class="stat-big num">${col.sea.caught}<small> / ${col.sea.total}</small></span>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${seaPct}"><span class="progress-fill" style="width:${seaPct}%"></span></div>
+        <span class="stat-sub">${seaPct}% · 포획 ${bw.sea.kept} · 방생 ${bw.sea.released}</span>
+      </div>
+      <div class="stat-card fresh">
+        <span class="stat-label">민물 수집</span>
+        <span class="stat-big num">${col.fresh.caught}<small> / ${col.fresh.total}</small></span>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${freshPct}"><span class="progress-fill" style="width:${freshPct}%"></span></div>
+        <span class="stat-sub">${freshPct}% · 포획 ${bw.fresh.kept} · 방생 ${bw.fresh.released}</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">총 조과</h2>
+      <div class="stat-row">
+        <div class="stat-block"><span class="sb-num num">${s.total_catches}</span><span class="sb-label">총 마릿수</span></div>
+        <div class="stat-block"><span class="sb-num num">${bw.sea.total}</span><span class="sb-label">바다</span></div>
+        <div class="stat-block"><span class="sb-num num">${bw.fresh.total}</span><span class="sb-label">민물</span></div>
+        <div class="stat-block"><span class="sb-num num">${s.released}</span><span class="sb-label">방생</span></div>
+      </div>
+      <div class="split-bar" aria-hidden="true">
+        <span class="split-sea" style="width:${seaShare}%"></span>
+        <span class="split-fresh" style="width:${freshShare}%"></span>
+      </div>
+      <div class="split-legend">
+        <span class="lg-sea"><i></i>바다 ${bw.sea.total}마리 (${seaShare}%)</span>
+        <span class="lg-fresh"><i></i>민물 ${bw.fresh.total}마리 (${freshShare}%)</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">월별 조과 (최근 12개월)</h2>
+      <div class="month-chart" role="img" aria-label="최근 12개월 월별 조과 막대 그래프">${monthHtml}</div>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">최고 기록 TOP 5</h2>
+      ${pbTopHtml}
+    </section>
+
+    <section class="panel panel-grid">
+      <div>
+        <h2 class="panel-title">자주 잡은 포인트</h2>
+        ${rankListHtml(data.top_spots, '회')}
+      </div>
+      <div>
+        <h2 class="panel-title">자주 쓴 미끼·채비</h2>
+        ${rankListHtml(data.top_baits, '회')}
+      </div>
+    </section>
+  `;
+}
+
+/* ───────────────────────── 부팅 ───────────────────────── */
+
+function bindStaticEvents() {
+  $('#login-form').addEventListener('submit', onLoginSubmit);
+  $('#logout-btn').addEventListener('click', onLogout);
+  $('#drawer-backdrop').addEventListener('click', closeDrawer);
+  window.addEventListener('hashchange', route);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (state.closeModalFn) { state.closeModalFn(); closeModal(); return; }
+    if (!$('#species-drawer').hidden) closeDrawer();
+  });
+}
+
+async function boot() {
+  bindStaticEvents();
+  try {
+    const me = await api('/api/auth/me', { noAuthRedirect: true });
+    if (me && me.authenticated) await enterApp();
+    else showLogin();
+  } catch {
+    showLogin();
+  }
+}
+
+boot();

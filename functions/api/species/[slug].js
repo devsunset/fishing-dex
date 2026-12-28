@@ -1,0 +1,65 @@
+import { json, fail } from '../../_lib/http.js';
+import { speciesToClient } from '../../_lib/species.js';
+
+export async function onRequestGet(context) {
+  const { request, env, params } = context;
+  try {
+    const slug = String(params.slug || '');
+    const row = await env.DB.prepare(`
+      SELECT s.*,
+        (SELECT COUNT(*) FROM catches c WHERE c.species_id = s.id) AS catch_count,
+        (SELECT MAX(c.length_cm) FROM catches c WHERE c.species_id = s.id) AS pb_cm,
+        (SELECT c.photo_key FROM catches c
+           WHERE c.species_id = s.id AND c.photo_key IS NOT NULL AND c.photo_key <> ''
+           ORDER BY COALESCE(c.length_cm, -1) DESC, c.caught_at DESC, c.id DESC LIMIT 1) AS best_photo_key
+      FROM species s WHERE s.slug = ?
+    `).bind(slug).first();
+
+    if (!row) return fail(404, '어종을 찾을 수 없습니다.');
+
+    const item = speciesToClient(row);
+    const agg = await env.DB.prepare(`
+      SELECT COUNT(*) AS catch_count, MAX(length_cm) AS pb_cm, MAX(weight_kg) AS pb_weight_kg,
+             MIN(caught_at) AS first_caught_at, MAX(caught_at) AS last_caught_at
+      FROM catches WHERE species_id = ?
+    `).bind(row.id).first();
+
+    const { results: hist } = await env.DB.prepare(`
+      SELECT id, caught_at, length_cm, weight_kg, bait, spot_name, lat, lng, disposition, memo, photo_key
+      FROM catches WHERE species_id = ?
+      ORDER BY caught_at DESC, id DESC
+    `).bind(row.id).all();
+
+    const pb = agg && agg.pb_cm != null ? Number(agg.pb_cm) : null;
+    const history = (hist || []).map((c) => ({
+      id: c.id,
+      caught_at: c.caught_at,
+      length_cm: c.length_cm == null ? null : Number(c.length_cm),
+      weight_kg: c.weight_kg == null ? null : Number(c.weight_kg),
+      bait: c.bait,
+      spot_name: c.spot_name,
+      lat: c.lat,
+      lng: c.lng,
+      disposition: c.disposition,
+      memo: c.memo,
+      photo_key: c.photo_key || null,
+      photo_url: c.photo_key ? `/api/photos/${c.photo_key}` : null,
+      is_pb: c.length_cm != null && pb != null && Number(c.length_cm) === pb,
+    }));
+
+    return json({
+      ok: true,
+      item: {
+        ...item,
+        catch_count: Number(agg && agg.catch_count) || 0,
+        pb_cm: pb,
+        pb_weight_kg: agg && agg.pb_weight_kg != null ? Number(agg.pb_weight_kg) : null,
+        first_caught_at: agg ? agg.first_caught_at || null : null,
+        last_caught_at: agg ? agg.last_caught_at || null : null,
+        history,
+      },
+    });
+  } catch (err) {
+    return fail(500, '어종 정보를 불러오지 못했습니다.', { detail: String(err && err.message ? err.message : err) });
+  }
+}

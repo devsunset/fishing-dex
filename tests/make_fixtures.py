@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""테스트용 사진 픽스처 생성 (EXIF 촬영일시 + GPS 포함 JPEG, 일반 JPEG, PNG).
+
+실행: python3 tests/make_fixtures.py
+"""
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter
+
+OUT = Path(__file__).resolve().parent / 'fixtures'
+OUT.mkdir(parents=True, exist_ok=True)
+
+
+def make_scene(w=1600, h=1200):
+    img = Image.new('RGB', (w, h), (29, 78, 107))
+    px = img.load()
+    # 물속 그라데이션
+    for y in range(h):
+        t = y / h
+        r = int(24 + 34 * t)
+        g = int(74 + 62 * t)
+        b = int(104 + 52 * t)
+        for x in range(w):
+            px[x, y] = (r, g, b)
+    d = ImageDraw.Draw(img, 'RGBA')
+    # 빛줄기
+    for i, x0 in enumerate([160, 480, 820, 1180, 1420]):
+        d.polygon([(x0, 0), (x0 + 120, 0), (x0 + 420, h), (x0 + 200, h)], fill=(255, 244, 210, 26 + (i % 2) * 14))
+    # 모래 바닥
+    pts = [(0, h)]
+    for x in range(0, w + 1, 40):
+        pts.append((x, int(h * 0.82 + 26 * __import__('math').sin(x / 160.0))))
+    pts.append((w, h))
+    d.polygon(pts, fill=(196, 176, 132, 255))
+    d.polygon([(0, h * 0.86), (w, h * 0.84), (w, h), (0, h)], fill=(168, 146, 104, 255))
+
+    # 물고기 (광어 느낌의 평체)
+    cx, cy = int(w * 0.52), int(h * 0.50)
+    body = [(cx - 430, cy), (cx - 250, cy - 130), (cx + 40, cy - 175), (cx + 300, cy - 110),
+            (cx + 430, cy), (cx + 300, cy + 110), (cx + 40, cy + 175), (cx - 250, cy + 130)]
+    d.polygon(body, fill=(176, 146, 94, 255), outline=(84, 64, 36, 255))
+    # 등·배 지느러미
+    d.polygon([(cx - 200, cy - 128), (cx - 60, cy - 205), (cx + 180, cy - 160), (cx + 260, cy - 108)], fill=(152, 124, 78, 255))
+    d.polygon([(cx - 190, cy + 124), (cx - 40, cy + 200), (cx + 190, cy + 150), (cx + 260, cy + 104)], fill=(152, 124, 78, 255))
+    # 꼬리
+    d.polygon([(cx + 400, cy), (cx + 560, cy - 95), (cx + 535, cy), (cx + 560, cy + 95)], fill=(140, 112, 68, 255))
+    # 무늬 반점
+    for (ox, oy, rr) in [(-120, -30, 22), (40, -64, 18), (150, -12, 20), (-10, 40, 16), (120, 58, 15), (-190, 36, 14), (250, -48, 12)]:
+        d.ellipse((cx + ox - rr, cy + oy - rr, cx + ox + rr, cy + oy + rr), fill=(112, 86, 52, 255))
+    # 눈 + 아가미
+    d.ellipse((cx - 360, cy - 66, cx - 322, cy - 28), fill=(248, 246, 238, 255))
+    d.ellipse((cx - 348, cy - 54, cx - 332, cy - 38), fill=(20, 24, 28, 255))
+    d.arc((cx - 300, cy - 80, cx - 200, cy + 80), 300, 60, fill=(84, 64, 36, 255), width=6)
+    d.line([(cx - 430, cy), (cx - 380, cy + 6)], fill=(60, 44, 26, 255), width=5)
+
+    # 기포
+    for (bx, by, br) in [(200, 300, 14), (260, 220, 9), (1300, 260, 16), (1370, 360, 10), (340, 420, 7), (1180, 180, 8)]:
+        d.ellipse((bx - br, by - br, bx + br, by + br), outline=(235, 246, 252, 200), width=3)
+
+    return img.filter(ImageFilter.GaussianBlur(0.6))
+
+
+def main():
+    img = make_scene()
+    exif = Image.Exif()
+    exif[0x010F] = 'FishCam'
+    exif[0x0110] = 'FD-1'
+    exif[0x0132] = '2026:12:20 06:45:30'
+    exif[0x8769] = {0x9003: '2026:12:20 06:45:30', 0x9004: '2026:12:20 06:45:30'}
+    exif[0x8825] = {
+        1: 'N', 2: (37.0, 21.0, 12.5),
+        3: 'E', 4: (126.0, 46.0, 30.2),
+    }
+    img.save(OUT / 'catch_exif.jpg', quality=86, exif=exif)
+    img.resize((800, 600)).save(OUT / 'catch_plain.jpg', quality=82)
+    Image.new('RGB', (64, 48), (29, 78, 107)).save(OUT / 'sample.png')
+    print('fixtures written to', OUT)
+
+
+if __name__ == '__main__':
+    main()

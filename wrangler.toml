@@ -1,0 +1,22 @@
+name = "fishing-dex"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "public"
+
+# Cloudflare D1 — 낚시도감 데이터베이스
+# 원격 배포 전 `wrangler d1 create fishing-dex-db` 를 실행하고
+# 출력된 database_id 로 아래 값을 바꿔 주세요. (로컬 개발에서는 아래 값 그대로 동작)
+[[d1_databases]]
+binding = "DB"
+database_name = "fishing-dex-db"
+database_id = "00000000-0000-4000-8000-000000000000"
+migrations_dir = "migrations"
+
+# (선택) R2 사진 저장소 — 버킷을 만들고 아래 주석을 해제하면 사진이 R2에 저장됩니다.
+# 없으면 D1 catch_photos 테이블(BLOB) 폴백으로 동작합니다.
+# [[r2_buckets]]
+# binding = "PHOTOS"
+# bucket_name = "fishing-dex-photos"
+
+# 비밀값은 wrangler.toml 이 아니라 `.dev.vars`(로컬) / `wrangler pages secret put`(원격)으로 넣습니다.
+# ADMIN_PASSWORD (또는 APP_PASSWORD) — 로그인 비밀번호/PIN
+# SESSION_SECRET — 세션 쿠키 HMAC 서명 키 (32자 이상 임의 문자열)

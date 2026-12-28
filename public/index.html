@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F7F6F2">
+  <meta name="description" content="실제 낚시로 잡은 고기를 바다·민물로 나눠 모으는 개인 낚시도감">
+  <title>낚시도감</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- ───────────── 로그인 화면 ───────────── -->
+  <main id="login-view" class="login-view" hidden>
+    <form id="login-form" class="login-card" novalidate>
+      <div class="login-mark" aria-hidden="true">
+        <svg viewBox="0 0 240 120" focusable="false"><path d="M14 62 C28 40 58 26 98 26 C130 26 160 36 184 52 L218 30 C212 46 212 78 218 90 L184 68 C160 84 130 94 98 94 C58 94 28 82 14 62 Z"/><path d="M76 27 C86 13 110 11 124 26 C108 23 90 23 76 27 Z"/></svg>
+      </div>
+      <h1 class="login-title">낚시도감</h1>
+      <p class="login-desc">내가 잡은 고기를 모으는 개인 도감</p>
+
+      <label class="field-label" for="login-password">비밀번호</label>
+      <input id="login-password" class="input input-lg" type="password" name="password" autocomplete="current-password" inputmode="numeric" placeholder="비밀번호 입력" required>
+      <p id="login-error" class="form-error" role="alert" hidden></p>
+      <button id="login-submit" class="btn btn-primary btn-block btn-lg" type="submit">들어가기</button>
+    </form>
+    <p class="login-foot">본인 전용 도감 · 모든 기록은 로그인 후에만 보입니다</p>
+  </main>
+
+  <!-- ───────────── 앱 셸 ───────────── -->
+  <div id="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#/dex" aria-label="낚시도감 도감 탭">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 240 120" focusable="false"><path d="M14 62 C28 40 58 26 98 26 C130 26 160 36 184 52 L218 30 C212 46 212 78 218 90 L184 68 C160 84 130 94 98 94 C58 94 28 82 14 62 Z"/><path d="M76 27 C86 13 110 11 124 26 C108 23 90 23 76 27 Z"/></svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-name">낚시도감</span>
+            <span class="brand-sub">FIELD LOG</span>
+          </span>
+        </a>
+
+        <nav class="top-nav" aria-label="주요 메뉴">
+          <a class="top-tab" href="#/dex" data-tab="dex">도감</a>
+          <a class="top-tab" href="#/add" data-tab="add">등록</a>
+          <a class="top-tab" href="#/records" data-tab="records">기록</a>
+          <a class="top-tab" href="#/stats" data-tab="stats">통계</a>
+        </nav>
+
+        <button id="logout-btn" class="icon-btn" type="button" aria-label="로그아웃" title="로그아웃">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main">
+      <section id="view-dex" class="view" hidden></section>
+      <section id="view-add" class="view" hidden></section>
+      <section id="view-records" class="view" hidden></section>
+      <section id="view-stats" class="view" hidden></section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="하단 메뉴">
+      <a class="bottom-tab" href="#/dex" data-tab="dex">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8 7.5h8M8 11h5"/></svg>
+        <span>도감</span>
+      </a>
+      <a class="bottom-tab" href="#/add" data-tab="add">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg>
+        <span>등록</span>
+      </a>
+      <a class="bottom-tab" href="#/records" data-tab="records">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18.5" cy="18" r="1.5"/></svg>
+        <span>기록</span>
+      </a>
+      <a class="bottom-tab" href="#/stats" data-tab="stats">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+        <span>통계</span>
+      </a>
+    </nav>
+  </div>
+
+  <!-- ───────────── 오버레이 ───────────── -->
+  <div id="drawer-backdrop" class="backdrop" hidden></div>
+  <aside id="species-drawer" class="drawer" role="dialog" aria-modal="true" aria-label="어종 상세" hidden></aside>
+  <div id="modal-root" class="modal-root" hidden></div>
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+  <noscript>
+    <div class="noscript">낚시도감을 사용하려면 브라우저의 JavaScript를 켜 주세요.</div>
+  </noscript>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
