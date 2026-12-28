@@ -144,12 +144,46 @@ def run_all(R, B):
     r = anon.get(f'{B}/app.js')
     R.check('app.js 200 (rankings + share card)', r.status_code == 200 and 'renderSilhouette' in r.text
             and 'mountRankings' in r.text and 'buildShareCardCanvas' in r.text)
+    app_js_e = anon.get(f'{B}/app.js?v=20261228e')
+    app_js = app_js_e.text
+    R.check('app.js?v=20261228e 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
+    html_root = anon.get(f'{B}/').text
+    R.check('index.html ?v=20261228e 통일 (styles/app/아이콘/manifest)',
+            all(q in html_root for q in ['/styles.css?v=20261228e', '/app.js?v=20261228e', '/favicon.ico?v=20261228e',
+                                         '/apple-touch-icon.png?v=20261228e', '/manifest.webmanifest?v=20261228e']),
+            html_root[:120])
+    R.check('app.js 회귀: 단일 메모리 읽기(file.arrayBuffer 1회) → rawBlob·exifBlob 만 사용',
+            'rawBuf = await file.arrayBuffer()' in app_js
+            and 'await readExifFromFile(exifBlob)' in app_js
+            and 'await readExifFromFile(file)' not in app_js
+            and 'convertHeicToJpeg(rawBlob' in app_js
+            and 'resizeImageFile(source)' in app_js)
+    R.check('app.js 회귀: 매직바이트 HEIC 우선 감지(image/jpeg 여도 ftyp heic/mif1/heix 면 HEIC)',
+            "const magicHeic = !!(sniff && sniff.kind === 'heic');" in app_js
+            and 'const isHeic = magicHeic || HEIC_MIME_RE.test(type) || HEIC_EXT_RE.test(name);' in app_js)
+    R.check('app.js 회귀: 디코드 폴백(resize+orient → resize → plain → Image → dataURL → 순수 JPEG 슬라이스)',
+            all(k in app_js for k in [
+                "imageOrientation: 'from-image', resizeWidth: 1600, resizeQuality: 'high'",
+                'createImageBitmap(blob, { resizeWidth: 1600 })',
+                'createImageBitmap(blob)',
+                'loadImageElement(blob)',
+                'loadImageElementFromDataUrl(blob)',
+                'slicePureJpegBlob(blob)',
+                "jpeg-cib", "jpeg-img", "jpeg-dataurl",
+                'dataUrlToBlob(canvas.toDataURL(type, quality))',
+            ]))
+    R.check('app.js 회귀: 실패 진단 errors[] + 원인: + 매직바이트 8바이트 hex',
+            'e.diagnostics = errors' in app_js and "diag.join(' / ')" in app_js
+            and '원인: ${shortReason}' in app_js and "매직 ${(info && info.headHex) || 'none'}" in app_js
+            and 'hexBytesHex(head, 8)' in app_js)
     r = anon.get(f'{B}/exif.js')
     R.check('exif.js 200', r.status_code == 200 and 'parseExifBuffer' in r.text)
     r = anon.get(f'{B}/silhouettes.js')
     R.check('silhouettes.js 200', r.status_code == 200 and 'linearGradient' in r.text and 'PALETTES' in r.text)
-    r = anon.get(f'{B}/favicon.svg')
-    R.check('favicon.svg 200', r.status_code == 200 and '<svg' in r.text)
+    r = anon.get(f'{B}/favicon.ico')
+    R.check('favicon.ico 200 (2번 아이콘 멀티 16·32)', r.status_code == 200 and r.content[:4] == b'\x00\x00\x01\x00')
+    r = anon.get(f'{B}/favicon-32.png')
+    R.check('favicon-32.png 200', r.status_code == 200 and r.content[:8] == b'\x89PNG\r\n\x1a\n')
     r = anon.get(f'{B}/fonts/PretendardVariable.woff2')
     R.check('Pretendard font 200', r.status_code == 200 and len(r.content) > 100000)
 
@@ -497,6 +531,30 @@ def run_all(R, B):
     big = b'\x89PNG' + b'0' * (1_600_000)
     r = s.post(f'{B}/api/photos', data=big, headers={'content-type': 'image/png'})
     R.check('photo oversize → 413', r.status_code == 413, str(r.status_code))
+
+    # ── 신규 회귀: 일반 JPEG · 삼성 모션포토 JPEG · 6.8MB 대형 JPEG · HEIC 오표기 ──
+    jpeg_plain = (FIXTURES / 'catch_plain.jpg').read_bytes()
+    r = s.post(f'{B}/api/photos', files={'file': ('catch_plain.jpg', jpeg_plain, 'image/jpeg')})
+    pk_jpg = r.json().get('key') if r.status_code == 201 else None
+    rr_jpg = s.get(f'{B}/api/photos/{pk_jpg}') if pk_jpg else None
+    R.check('photo 회귀: 일반 JPEG multipart → 201 · GET 원본 바이트·image/jpeg',
+            r.status_code == 201 and rr_jpg is not None and rr_jpg.content == jpeg_plain
+            and rr_jpg.headers.get('content-type') == 'image/jpeg', r.text[:160])
+    motion = jpeg_plain + b'\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom' + (b'\x00\x01\x02\x03' * 300000)
+    r = s.post(f'{B}/api/photos', files={'file': ('PXL_20261220_motion.jpg', motion, 'image/jpeg')})
+    pk_motion = r.json().get('key') if r.status_code == 201 else None
+    R.check('photo 회귀: 삼성 모션포토(JPEG 뒤 MP4 더미 약 1.2MB) → 201 · 저장 바이트 무손상',
+            r.status_code == 201 and pk_motion and s.get(f'{B}/api/photos/{pk_motion}').content == motion, r.text[:160])
+    big68 = (FIXTURES / 'catch_large_6_8mb.jpg').read_bytes()
+    R.check('photo 회귀: 6.8MB 12MP JPEG 픽스처 크기(6.7~6.9MB)', 6.7 <= len(big68) / 1048576 <= 6.9, f'{len(big68)/1048576:.2f}MB')
+    r = s.post(f'{B}/api/photos', files={'file': ('samsung_68mb.jpg', big68, 'image/jpeg')})
+    R.check('photo 회귀: 리사이즈 전 6.8MB 원본은 서버 상한(1.5MB) 413 — 축소본만 업로드',
+            r.status_code == 413 and '1500KB' in r.text, f'{r.status_code} {r.text[:120]}')
+    heic_bytes = (FIXTURES / 'catch_heic.heic').read_bytes()
+    r = s.post(f'{B}/api/photos', files={'file': ('samsung_gallery.jpg', heic_bytes, 'image/jpeg')})
+    pk_heic_mis = r.json().get('key') if r.status_code == 201 else None
+    R.check('photo 회귀: HEIC 바이트를 image/jpeg 오표기로 올려도 서버는 opaque 저장(201) — 변환은 브라우저 매직바이트 담당',
+            r.status_code == 201 and pk_heic_mis and s.get(f'{B}/api/photos/{pk_heic_mis}').content == heic_bytes, r.text[:120])
     r = s.get(f'{B}/api/photos/deadbeefdeadbeefdeadbeefdeadbeef')
     R.check('photo unknown key → 404', r.status_code == 404)
     r = s.get(f'{B}/api/photos/bad.key')

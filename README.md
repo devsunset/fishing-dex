@@ -17,7 +17,7 @@ Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, �
 | 탭 | 내용 |
 | --- | --- |
 | **도감** | 화이트 슬림 헤드 — **`바다 90` / `민물 45` 언더라인 탭**(바다 활성 `#0B5A7A` · 민물 활성 `#1B6148`) + 우측 `0 / 90` · `%` · 2px 진행 바 · **수집왕 랭킹 요약 링크**(`수집왕 4위 · 2종 →`). 검색창(연회색 면 입력) + **`+ 추가`**, 시즌 한 줄 요약(`12월 제철 33종 · 금어기 3종`), 상태·카테고리 칩(모바일은 `전체 · 지금 제철 · 잡은 어종 · 미등록` + 카테고리를 한 줄로 통합, 카테고리 칩 재탭으로 해제), 29CM/무신사식 **테두리 없는 4:3 연회색 썸네일 + 어종명·분류(+기록 시 `PB 28.5cm · 1마리`)** 카드 — 미등록은 저채도 일러스트, `제철`은 포인트 컬러 텍스트, `금어기`는 레드 텍스트만, 어종 상세 드로어(제철·희귀도 3점·금어기 `지금 금어기`·금지체장·내 PB·히스토리·`이 어종으로 등록`) |
-| **등록** | 사진 선택/촬영 → **HEIC(삼성 고효율 사진) 자동 감지·JPG 변환**(MIME·확장자·매직바이트 3중 감지 → HEIC일 때만 `heic-to` CSP 빌드 지연 로드, 실패 시 구체 안내) → 클라이언트 EXIF 촬영일시·GPS 자동 입력 → **4단계 디코드 폴백**(축소 `createImageBitmap` → 일반 `createImageBitmap` → `Image` objectURL → `FileReader` dataURL, 빈 MIME·대형 고화소 대응) → Canvas 리사이즈(긴 변 1200px·품질 0.82 WebP/JPEG·700KB 가드) → 바다/민물 → 어종 초성 검색/선택(+`새 어종 직접 추가`) → **금어기·금지체장 자동 경고 배너 + PB 힌트**(한국어 받침 조사: `쥐노래미는`·`우럭은`) → 체장·무게·미끼·포인트·좌표·메모 → 저장 시 서버가 첫 포획/신기록(+X.Xcm) 판정 → 결과 모달(**새 뱃지 획득 쇼케이스 · `인증 카드 저장` · `기록 수정` · `방금 기록 삭제`** 포함). *(처리(포획·방생) 선택 UI 는 2026-12-28c 제거 — 서버는 `disposition` 미전송 시 `kept` 로 하위호환 저장)* |
+| **등록** | 사진 선택/촬영 → **원본 File 을 맨 앞에서 `arrayBuffer()` 로 딱 1회만 메모리 복사**(안드로이드 `content://` 핸들 재사용·`NotReadableError` 방지, 스니핑·EXIF·HEIC 변환·디코드가 모두 복사본 사용) → **HEIC(삼성 고효율 사진) 자동 감지·JPG 변환**(MIME·확장자·매직바이트 3중 감지 — 헤더가 `ftyp heic/mif1/heix` 면 이름·MIME 이 `image/jpeg` 여도 무조건 HEIC 변환, HEIC일 때만 `heic-to` CSP 빌드 지연 로드, 실패 시 구체 안내) → 클라이언트 EXIF 촬영일시·GPS 자동 입력 → **다단계 디코드 폴백**(큰 사진≥2MB: 방향+`resizeWidth:1600`+`resizeQuality:'high'` → `resizeWidth:1600` → 방향 보정 → 일반 `createImageBitmap` → `Image` objectURL(`decode()` 시도) → `FileReader` dataURL → 앞뒤 모션포토 등 잡데이터·Ultra-HDR/MPF 실패 시 `FF D8~FF D9` 순수 JPEG 구간 슬라이스 후 재시도, 전부 실패 시 `원인:` 에 오류 코드·매직바이트 hex 8바이트 진단) → Canvas 리사이즈(긴 변 1200px·품질 0.82 WebP/JPEG·700KB 가드, `toBlob` 실패 시 `toDataURL`→Blob 폴백) → 바다/민물 → 어종 초성 검색/선택(+`새 어종 직접 추가`) → **금어기·금지체장 자동 경고 배너 + PB 힌트**(한국어 받침 조사: `쥐노래미는`·`우럭은`) → 체장·무게·미끼·포인트·좌표·메모 → 저장 시 서버가 첫 포획/신기록(+X.Xcm) 판정 → 결과 모달(**새 뱃지 획득 쇼케이스 · `인증 카드 저장` · `기록 수정` · `방금 기록 삭제`** 포함). *(처리(포획·방생) 선택 UI 는 2026-12-28c 제거 — 서버는 `disposition` 미전송 시 `kept` 로 하위호환 저장)* |
 | **기록** | 29CM 주문내역식 **헤어라인 인덱스 리스트**(4:3 썸네일, 체장 우측 `tabular-nums`, 바다/민물 필터 한 줄 + 포인트 필터), 사진·체장·PB·미끼·무게·메모, 외부 지도 링크(카카오맵/네이버지도/어항 지도), **모바일에서도 또렷한 `수정` / `삭제`(레드 #C0392B) 텍스트 버튼 · `인증 카드 저장`**, 삭제 확인 모달(어종명·체장·날짜) |
 | **랭킹** | 3보드 — **수집왕**(등록 어종 수, `전체/바다/민물`), **대물왕**(최고 체장 — 전체 또는 **어종별 PB 랭킹 드롭다운** `광어·감성돔·우럭·참돔·배스…`), **조과왕**(누적 마릿수, `전체/올해/이번 달` + 수역). **1~3위 오션(`#0B5A7A`)/실버/차콜 미니멀 포디엄 카드**(1~3위 타이포, 이름 옆 **보유 뱃지 수 `뱃지 N`**, 내 카드는 `내 기록` 표시), 4위~ 헤어라인 리스트 로우(`뱃지 N`, 내 계정 `is-me` 하이라이트), **내 순위 카드**(순위·수치·상위 %·참가 인원·뱃지 수), 공개 OFF 시 `랭킹 비공개 중` 안내, 빈 상태 CTA |
 | **통계** | 상단 **핵심 KPI 4칸(수집 종 · 총 마릿수 · 최고 체장 · 획득 뱃지)** → **내 뱃지 진열장(`획득 N / 18`, 전체/획득/미획득 필터, 엠블럼 탭 상세 모달)** → 총 조과(바다/민물 비율) → 최근 12개월 월별 막대 → 최고 기록 TOP 5 → 자주 잡은 포인트/미끼 TOP 5 (본인 기준) |
@@ -68,7 +68,7 @@ fishing-dex/
 │   └── fonts/PretendardVariable.woff2
 ├── scripts/build_seed.py · dev.sh
 ├── tests/
-│   ├── _server.py · api_e2e.py (348 checks) · browser_qa.py (366 checks) · make_fixtures.py · fixtures/
+│   ├── _server.py · api_e2e.py (360 checks) · browser_qa.py (373 checks) · make_fixtures.py · fixtures/
 ├── wrangler.toml · .dev.vars.example · .gitignore
 ```
 
@@ -180,10 +180,10 @@ wrangler pages deploy public --project-name fishing-dex --branch main
 
 ```bash
 # 1) 백엔드 API 실제 호출 E2E (로컬 D1 초기화 → wrangler pages dev → 전 엔드포인트 호출 → 종료)
-python3 tests/api_e2e.py        # 348 PASS / 0 FAIL
+python3 tests/api_e2e.py        # 360 PASS / 0 FAIL
 
 # 2) 실브라우저 QA (Playwright Chromium, 1440×900 · 390×660 · 360×620)
-python3 tests/browser_qa.py     # 366 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
+python3 tests/browser_qa.py     # 373 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
 ```
 
 - API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 400일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, **세션 슬라이딩 갱신(신규 400일 쿠키는 재발급 안 함 · 기존 30일 토큰은 `me` 호출 시 400일로 즉시 승격 · 남은 351일/349일 경계 · 없는 사용자/만료/위조 토큰은 갱신 안 함 · 승격 후 로그아웃 `Max-Age=0`)**, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, **업적 뱃지 18종(키·목표·티어·필드, 신규 사용자 0/18, 미인증 401, `newly_earned_badges` — 첫 조과 60cm+사진으로 2종 동시 획득, disposition 미전송 기본 kept, 135종 완주 → 18종 전부 획득·중복 없음, 반복 조회 earned_at 불변, 타인 격리, 랭킹 `badge_count`, 삭제 후 이력 보존·진행률 재계산)**, 로그아웃, 브루트포스 8회→429(IP 기준)

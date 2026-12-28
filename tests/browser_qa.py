@@ -131,12 +131,34 @@ def run_source_checks(R):
     R.check('[source] index.html 에 favicon.svg 참조 없음', 'favicon.svg' not in html and not (ROOT / 'public' / 'favicon.svg').exists())
     R.check('[source] index.html 새 아이콘 링크 5종 + manifest + theme-color #0E1B26 + 헤더 아이콘 img',
             all(k in html for k in [
-                '/favicon.ico?v=20261228d', '/favicon-32.png?v=20261228d', '/favicon-16.png?v=20261228d',
-                '/apple-touch-icon.png?v=20261228d', '/manifest.webmanifest?v=20261228d',
+                '/favicon.ico?v=20261228e', '/favicon-32.png?v=20261228e', '/favicon-16.png?v=20261228e',
+                '/apple-touch-icon.png?v=20261228e', '/manifest.webmanifest?v=20261228e',
                 '<meta name="theme-color" content="#0E1B26">',
-                '<img src="/icons/icon-192.png?v=20261228d"',
+                '<img src="/icons/icon-192.png?v=20261228e"',
             ]))
-    R.check('[source] 버전 20261228d 통일 (20261228c 잔존 0건)', '20261228c' not in src and '?v=20261228d' in html)
+    R.check('[source] 버전 20261228e 통일 (20261228c·d 잔존 0건)', '20261228c' not in src and '20261228d' not in src and '?v=20261228e' in html)
+    R.check('[source] 사진 단일 메모리 읽기: handlePhotoFile file.arrayBuffer() 1회 → rawBlob·exifBlob 만 사용',
+            'rawBuf = await file.arrayBuffer()' in js
+            and 'await readExifFromFile(exifBlob)' in js
+            and 'await readExifFromFile(file)' not in js
+            and 'convertHeicToJpeg(rawBlob' in js
+            and 'resizeImageFile(source)' in js)
+    R.check('[source] 디코드 다단계 폴백 + JPEG FF D8~FF D9 슬라이스 + 진단 errors[]·매직 hex',
+            all(k in js for k in [
+                "imageOrientation: 'from-image', resizeWidth: 1600, resizeQuality: 'high'",
+                'createImageBitmap(blob, { resizeWidth: 1600 })',
+                'createImageBitmap(blob)',
+                'loadImageElement(blob)',
+                'loadImageElementFromDataUrl(blob)',
+                'slicePureJpegBlob(blob)',
+                'e.diagnostics = errors',
+                "diag.join(' / ')",
+                "매직 ${(info && info.headHex) || 'none'}",
+                'dataUrlToBlob(canvas.toDataURL(type, quality))',
+            ]))
+    R.check('[source] 매직 바이트 HEIC 우선: ftyp heic/mif1/heix 헤더면 image/jpeg 여도 무조건 HEIC 변환',
+            "const magicHeic = !!(sniff && sniff.kind === 'heic');" in js
+            and 'const isHeic = magicHeic || HEIC_MIME_RE.test(type) || HEIC_EXT_RE.test(name);' in js)
 
 
 def png_info(path):
@@ -302,7 +324,7 @@ def run_desktop_flow(R, browser, base):
     # 새 앱 아이콘(2번) · 파비콘 · manifest · 헤더 로고
     icon_paths = ['/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                   '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']
-    icon_res = {p: requests.get(f'{base}{p}?v=20261228d', timeout=10) for p in icon_paths}
+    icon_res = {p: requests.get(f'{base}{p}?v=20261228e', timeout=10) for p in icon_paths}
     R.check('[desktop] 새 아이콘·파비콘·manifest HTTP 200 (7종)', all(r.status_code == 200 for r in icon_res.values()),
             str({p: r.status_code for p, r in icon_res.items()}))
     R.check('[desktop] PNG 크기 검증(512/192/180/32/16) + ICO 멀티(16·32)',
@@ -322,7 +344,7 @@ def run_desktop_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: r.width, h: r.height, nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[desktop] 헤더 로고 = 2번 아이콘 img(28×28) 정상 로드',
-            logo and 'icons/icon-192.png?v=20261228d' in logo['src'] and logo['complete'] and logo['nw'] > 0
+            logo and 'icons/icon-192.png?v=20261228e' in logo['src'] and logo['complete'] and logo['nw'] > 0
             and round(logo['w']) == 28 and round(logo['h']) == 28, str(logo))
     check_no_overflow(R, page, 'desktop 도감 바다')
     R.check('[desktop] 도감 헤드: 바다 90 활성 탭 + 수집률 0 / 90', '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'))
@@ -1109,7 +1131,7 @@ def run_mobile_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: Math.round(r.width), h: Math.round(r.height), nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[mobile-390] 헤더 로고 = 2번 아이콘 img(26×26) 정상 로드',
-            logo_m and 'icons/icon-192.png?v=20261228d' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
+            logo_m and 'icons/icon-192.png?v=20261228e' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
             and logo_m['w'] == 26 and logo_m['h'] == 26, str(logo_m))
     check_no_overflow(R, page, '390 도감 바다')
     fold = page.evaluate("""() => {
@@ -1553,10 +1575,10 @@ def run_photo_decode_check(R, browser, base):
     r = requests.get(base + '/')
     html = r.text
     R.check('[cache] / HTML Cache-Control: no-cache', 'no-cache' in (r.headers.get('cache-control') or ''), r.headers.get('cache-control'))
-    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228d',
-            all(q in html for q in ['/styles.css?v=20261228d', '/app.js?v=20261228d', '/favicon.ico?v=20261228d',
-                                    '/favicon-32.png?v=20261228d', '/favicon-16.png?v=20261228d',
-                                    '/apple-touch-icon.png?v=20261228d', '/manifest.webmanifest?v=20261228d']))
+    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228e',
+            all(q in html for q in ['/styles.css?v=20261228e', '/app.js?v=20261228e', '/favicon.ico?v=20261228e',
+                                    '/favicon-32.png?v=20261228e', '/favicon-16.png?v=20261228e',
+                                    '/apple-touch-icon.png?v=20261228e', '/manifest.webmanifest?v=20261228e']))
     for path in ['/styles.css', '/app.js', '/exif.js', '/silhouettes.js', '/vendor/heic-to.csp.js',
                  '/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                  '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']:
@@ -1607,7 +1629,7 @@ def run_photo_decode_check(R, browser, base):
                fit: getComputedStyle(img).objectFit };
     }""")
     R.check('[icon] 헤더 로고: 2번 아이콘 img 정상 로드 · 정사각(26×26) · 둥근 마스크(6px) · object-fit cover',
-            bool(mark) and 'icons/icon-192.png?v=20261228d' in mark['src'] and mark['complete'] and mark['nw'] > 0
+            bool(mark) and 'icons/icon-192.png?v=20261228e' in mark['src'] and mark['complete'] and mark['nw'] > 0
             and abs(mark['w'] - mark['h']) <= 1 and 24 <= mark['w'] <= 30 and mark['radius'] == '6px' and mark['fit'] == 'cover', str(mark))
 
     # #/add 기본 화면: 라벨 정리 · 미등록 반복 배지 제거 · 넘침 없음
@@ -1684,6 +1706,39 @@ def run_photo_decode_check(R, browser, base):
             '1200×900' in st and preview_size() == {'w': 1200, 'h': 900} and 'is-error' not in (page.get_attribute('#photo-status', 'class') or ''),
             f'{st} ({round(time.time() - t0, 1)}s)')
 
+    # 5b) 삼성 실기기 제보 크기 6.8MB · 12MP(4032×3024) JPEG
+    fixture_mb = (FIXTURES / 'catch_large_6_8mb.jpg').stat().st_size / 1048576
+    t0 = time.time()
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_large_6_8mb.jpg'))
+    st = wait_settled(90)
+    R.check('[photo] 6.8MB 대형 JPEG(4032×3024) → 1200×900 · 오류 없음',
+            6.7 <= fixture_mb <= 6.9 and '1200×900' in st and preview_size() == {'w': 1200, 'h': 900}
+            and 'is-error' not in (page.get_attribute('#photo-status', 'class') or ''),
+            f'{st} ({round(time.time() - t0, 1)}s, fixture {fixture_mb:.2f}MB)')
+
+    # 5c) 삼성 모션포토 스타일 — JPEG(EOI) 뒤에 MP4 더미 박스 바이트가 붙은 파일
+    clear_photo()
+    # EXIF 자동 입력이 이전 사진의 값을 물려받지 않도록 표시값을 비워 두고 다시 채워지는지 확인
+    page.evaluate("""() => {
+      const btn = document.querySelector('#f-caught-at');
+      if (btn) { btn.dataset.value = ''; const l = btn.querySelector('.cdrop-label'); if (l) l.textContent = ''; }
+      const la = document.querySelector('#f-lat'); if (la) la.value = '';
+      const ln = document.querySelector('#f-lng'); if (ln) ln.value = '';
+    }""")
+    motion = ((FIXTURES / 'catch_exif.jpg').read_bytes()
+              + b'\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom'
+              + (b'\x00\x01\x02\x03\x04\x05\x06\x07' * 150000))
+    t0 = time.time()
+    upload_payload('PXL_20261220_064530.jpg', 'image/jpeg', motion)
+    st = wait_settled(60)
+    R.check('[photo] 삼성 모션포토(JPEG+뒤에 MP4 더미 바이트) → 디코드 1200×900 · 오류 없음',
+            '1200×900' in st and preview_size() == {'w': 1200, 'h': 900}
+            and 'is-error' not in (page.get_attribute('#photo-status', 'class') or ''), f'{st} ({round(time.time() - t0, 1)}s)')
+    R.check('[photo] 모션포토 JPEG 에서도 EXIF 촬영일시·GPS 추출',
+            page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
+            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056',
+            f"{page.get_attribute('#f-caught-at', 'data-value')} / {page.input_value('#f-lat')},{page.input_value('#f-lng')}")
+
     # 6) 실제 HEIC (libheif 예제 샘플) → 지연 로드한 heic-to CSP 빌드로 JPG 자동 변환
     t0 = time.time()
     page.set_input_files('#photo-input', str(FIXTURES / 'catch_heic.heic'))
@@ -1695,6 +1750,18 @@ def run_photo_decode_check(R, browser, base):
     check_no_overflow(R, page, '390 조과 등록(HEIC 변환 후)')
     page.wait_for_timeout(300)
     page.screenshot(path=str(SHOTS / 'mobile-add-fixed.png'))
+
+    # 6b) 이름 .jpg · MIME image/jpeg 인 실제 HEIC — 매직 바이트 우선으로 HEIC 감지·변환
+    clear_photo()
+    heic_mislabeled = (FIXTURES / 'catch_heic.heic').read_bytes()
+    t0 = time.time()
+    upload_payload('samsung_gallery_photo.jpg', 'image/jpeg', heic_mislabeled)
+    st = wait_settled(60)
+    nat_heic2 = preview_size()
+    R.check('[photo] MIME image/jpeg·확장자 .jpg 인 실제 HEIC → 매직 바이트 우선 HEIC 자동 변환 1200px',
+            'HEIC 사진을 JPG로 자동 변환' in st and nat_heic2['w'] == 1200 and page.is_visible('#photo-preview-box')
+            and 'is-error' not in (page.get_attribute('#photo-status', 'class') or ''),
+            f'{st} {nat_heic2} ({round(time.time() - t0, 1)}s)')
 
     # 7) 가짜 HEIC 매직바이트(ftypheic) — 확장자·MIME 없이 바이트만으로 HEIC 감지 → 친절한 변환 실패 안내
     clear_photo()
@@ -1710,11 +1777,13 @@ def run_photo_decode_check(R, browser, base):
     st = wait_settled(30)
     R.check('[photo] 확장자(.HEIC)만으로 HEIC 감지 → 같은 안내', 'HEIC(고효율) 사진 변환에 실패했습니다' in st, st)
 
-    # 8) 손상된 JPEG → 원인(형식·크기) 포함 진단 + 사진 없이 등록 가능 안내
+    # 8) 손상된 JPEG → 원인(형식·크기·원인 코드·매직바이트 hex) 포함 진단 + 사진 없이 등록 가능 안내
     upload_payload('broken.jpg', 'image/jpeg', b'\xff\xd8\xff\xe0' + b'\x00' * 200)
     st = wait_settled(30)
-    R.check('[photo] 손상 JPEG → "이미지를 읽지 못했습니다." + 형식·크기 진단 + 사진 없이 등록 안내',
+    R.check('[photo] 손상 JPEG → "이미지를 읽지 못했습니다." + 형식·크기·원인·매직바이트 hex 진단 + 사진 없이 등록 안내',
             '이미지를 읽지 못했습니다.' in st and '형식: image/jpeg' in st and '크기:' in st
+            and '원인:' in st and '매직 ffd8ffe000000000' in st
+            and ('cib:' in st or 'img:error' in st or 'dataurl:' in st)
             and '사진 없이 그대로 등록' in st and 'is-error' in (page.get_attribute('#photo-status', 'class') or ''), st)
 
     # 9) 이미지가 아닌 파일
