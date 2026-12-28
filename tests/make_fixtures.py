@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""테스트용 사진 픽스처 생성 (EXIF 촬영일시 + GPS 포함 JPEG, 일반 JPEG, PNG, 대형 4000×3000 JPEG).
+"""테스트용 사진 픽스처 생성 (EXIF 촬영일시 + GPS 포함 JPEG, 일반 JPEG, PNG, 대형 4000×3000 JPEG, 삼성 12MP 6.8MB JPEG).
 
 catch_heic.heic 은 libheif 예제 샘플(https://github.com/strukturag/libheif/blob/master/examples/example.heic)로,
 안드로이드·아이폰 HEIC 의 'ftyp + mif1' 매직 바이트와 실제 HEIC 디코딩을 검증하는 데 쓴다.
@@ -83,6 +83,12 @@ def main():
     r, g, b = base.split()
     b = b.point(lambda v: min(255, v + 40))
     Image.merge('RGB', (r, g, b)).save(OUT / 'catch_large.jpg', quality=78)
+
+    # 삼성 갤럭시 12MP(4032×3024) 6.8MB JPEG — 실기기 제보 크기(6.8MB) 재현용
+    big = Image.effect_noise((4032, 3024), 36).convert('RGB')
+    r2, g2, b2 = big.split()
+    b2 = b2.point(lambda v: min(255, v + 40))
+    Image.merge('RGB', (r2, g2, b2)).save(OUT / 'catch_large_6_8mb.jpg', quality=89)
     print('fixtures written to', OUT)
 
 

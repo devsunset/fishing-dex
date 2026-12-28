@@ -1,7 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261228d';
-import { readExifFromFile } from './exif.js?v=20261228d';
-import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228d';
+import { renderSilhouette } from './silhouettes.js?v=20261228e';
+import { readExifFromFile } from './exif.js?v=20261228e';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228e';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -2251,7 +2251,8 @@ function asciiAt(bytes, start, len) {
   return out;
 }
 
-// 매직 바이트로 실제 이미지 형식 추정 — 안드로이드 파일 선택기는 file.type 이 빈 문자열("")인 경우가 잦다.
+// 매직 바이트로 실제 이미지 형식 추정 — 안드로이드 파일 선택기는 file.type 이 빈 문자열("")이거나
+// 실제 바이트와 다른 값(예: HEIC 인데 image/jpeg)을 주는 경우가 잦다. 항상 실제 바이트가 우선이다.
 function sniffImageBytes(bytes) {
   if (!bytes || bytes.length < 4) return null;
   if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return { kind: 'jpeg', mime: 'image/jpeg' };
@@ -2265,20 +2266,47 @@ function sniffImageBytes(bytes) {
   return null;
 }
 
-// MIME(heic/heif) · 확장자(.heic/.heif) · 매직 바이트(ftyp+브랜드) 3중 HEIC 감지
-async function inspectPhotoFile(file) {
-  const name = String(file.name || '').toLowerCase();
-  const type = String(file.type || '').toLowerCase();
-  let head = null;
-  try { head = new Uint8Array(await file.slice(0, 64).arrayBuffer()); } catch { /* ignore */ }
+function hexBytesHex(bytes, n = 8) {
+  if (!bytes || !bytes.length) return 'none';
+  const len = Math.min(n, bytes.length);
+  let out = '';
+  for (let i = 0; i < len; i++) out += bytes[i].toString(16).padStart(2, '0');
+  return out;
+}
+
+function errorTag(err) {
+  if (!err) return 'error';
+  if (typeof err.code === 'string' && err.code) return err.code;
+  if (err.name && err.name !== 'Error') return err.name;
+  return 'error';
+}
+
+function makeMemoryBlob(buf, type, name) {
+  const mime = type || 'application/octet-stream';
+  if (name) {
+    try { return new File([buf], name, { type: mime }); } catch { /* Blob 폴백 */ }
+  }
+  return new Blob([buf], { type: mime });
+}
+
+// MIME(heic/heif) · 확장자(.heic/.heif) · 매직 바이트(ftyp+브랜드) 3중 HEIC 감지.
+// 매직 바이트가 HEIC/mif1/heix 이면 file.type 이 image/jpeg 여도 무조건 HEIC 로 본다.
+async function inspectPhotoFile(file, rawBytes) {
+  const name = String((file && file.name) || '').toLowerCase();
+  const type = String((file && file.type) || '').toLowerCase();
+  let head = rawBytes ? rawBytes.subarray(0, 64) : null;
+  if (!head) {
+    try { head = new Uint8Array(await file.slice(0, 64).arrayBuffer()); } catch { /* ignore */ }
+  }
   const sniff = sniffImageBytes(head);
-  const isHeic = HEIC_MIME_RE.test(type) || HEIC_EXT_RE.test(name) || (sniff && sniff.kind === 'heic');
+  const magicHeic = !!(sniff && sniff.kind === 'heic');
+  const isHeic = magicHeic || HEIC_MIME_RE.test(type) || HEIC_EXT_RE.test(name);
   let mime = null;
   if (!isHeic) {
-    if (type.startsWith('image/')) mime = type;
-    else if (sniff && sniff.kind !== 'heic') mime = sniff.mime;
+    if (sniff && sniff.kind !== 'heic') mime = sniff.mime; // 실제 매직 바이트 우선
+    else if (type.startsWith('image/')) mime = type;
   }
-  return { isHeic, mime, sniff, type };
+  return { isHeic, magicHeic, mime, sniff, type, headHex: hexBytesHex(head, 8) };
 }
 
 function fileSizeLabel(bytes) {
@@ -2304,7 +2332,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228d';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228e';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
@@ -2313,12 +2341,12 @@ function loadHeicTo() {
   return heicToModule;
 }
 
-async function convertHeicToJpeg(file) {
+async function convertHeicToJpeg(file, origName) {
   const mod = await withTimeout(loadHeicTo(), 20000, 'heic converter load timeout');
   const out = await withTimeout(mod.heicTo({ blob: file, type: 'image/jpeg', quality: 0.92 }), 60000, 'heic conversion timeout');
   const blob = Array.isArray(out) ? out[0] : out;
   if (!blob || !blob.size) throw new Error('empty heic output');
-  const base = String(file.name || 'photo').replace(HEIC_EXT_RE, '') || 'photo';
+  const base = String((file && file.name) || origName || 'photo').replace(HEIC_EXT_RE, '') || 'photo';
   const type = blob.type || 'image/jpeg';
   try {
     return new File([blob], `${base}.jpg`, { type });
@@ -2331,8 +2359,24 @@ function loadImageElement(blob) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const img = new Image();
-    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image element decode failed')); };
+    let settled = false;
+    const cleanup = () => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } };
+    img.onload = async () => {
+      if (settled) return;
+      settled = true;
+      // 가능하면 decode() 로 디코드 완료를 보장 — 실패해도 onload 결과는 그대로 사용한다.
+      if (typeof img.decode === 'function') { try { await img.decode(); } catch { /* ignore */ } }
+      cleanup();
+      resolve(img);
+    };
+    img.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const e = new Error('image element decode failed');
+      e.code = 'error';
+      reject(e);
+    };
     img.src = url;
   });
 }
@@ -2343,44 +2387,142 @@ function loadImageElementFromDataUrl(file) {
     reader.onload = () => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('image dataurl decode failed'));
+      img.onerror = () => {
+        const e = new Error('image dataurl decode failed');
+        e.code = 'error';
+        reject(e);
+      };
       img.src = String(reader.result || '');
     };
-    reader.onerror = () => reject(new Error('FileReader failed'));
+    reader.onerror = () => {
+      const e = new Error('FileReader failed');
+      e.code = (reader.error && reader.error.name) || 'reader';
+      reject(e);
+    };
     reader.readAsDataURL(file);
   });
 }
 
-// 4단계 폴백: 축소 디코딩 createImageBitmap → 일반 createImageBitmap → Image(objectURL) → FileReader(dataURL)
+// JPEG 앞/뒤에 모션포토(MP4)·Ultra-HDR/MPF 잡데이터가 붙은 경우 FF D8 ~ 마지막 FF D9 구간만 잘라낸다.
+async function slicePureJpegBlob(blob) {
+  let buf;
+  try { buf = new Uint8Array(await blob.arrayBuffer()); } catch { return null; }
+  if (buf.length < 4) return null;
+  let start = -1;
+  for (let i = 0; i + 2 < buf.length; i++) {
+    if (buf[i] === 0xFF && buf[i + 1] === 0xD8 && buf[i + 2] === 0xFF) { start = i; break; }
+  }
+  if (start < 0) return null;
+  let end = -1;
+  for (let i = buf.length - 2; i >= start; i--) {
+    if (buf[i] === 0xFF && buf[i + 1] === 0xD9) { end = i + 2; break; }
+  }
+  if (end <= start + 3) return null;
+  return new Blob([buf.subarray(start, end)], { type: 'image/jpeg' });
+}
+
+// 다단계 폴백: createImageBitmap(축소+방향 → 축소 → 옵션 없음) → Image(objectURL) → FileReader(dataURL)
+// → 실패 시 순수 JPEG(FF D8~FF D9) 구간으로 한 번 더 createImageBitmap/Image 시도.
+// 모든 시도의 원인을 errors[] 에 짧게 모아 최종 진단 문구('원인:')에 쓴다.
 async function loadImageSource(blob) {
-  const decodeResized = () => createImageBitmap(blob, { imageOrientation: 'from-image', resizeWidth: 1600, resizeQuality: 'high' });
-  const decodePlain = () => createImageBitmap(blob, { imageOrientation: 'from-image' })
-    .catch(() => createImageBitmap(blob));
-  const attempts = [];
-  if ('createImageBitmap' in window) {
-    // 큰 사진(≥2MB)은 50MP·200MP 원본의 OOM/디코더 한도를 피하도록 축소 디코딩을 먼저 시도한다.
-    if ((blob.size || 0) >= 2 * 1024 * 1024) attempts.push(decodeResized, decodePlain);
-    else attempts.push(decodePlain, decodeResized);
+  const errors = [];
+  const seen = new Set();
+  const record = (kind, err) => {
+    const label = `${kind}:${errorTag(err)}`;
+    if (!seen.has(label)) { seen.add(label); errors.push(label); }
+  };
+  const validSource = (src) => {
+    const w = (src && (src.width || src.naturalWidth)) || 0;
+    const h = (src && (src.height || src.naturalHeight)) || 0;
+    if (!w || !h) {
+      if (src && src.close) { try { src.close(); } catch { /* ignore */ } }
+      const e = new Error('decoded image has zero size');
+      e.code = 'zero-size';
+      throw e;
+    }
+    return src;
+  };
+  const run = async (kind, fn) => {
+    try { return validSource(await fn()); }
+    catch (err) { record(kind, err); return null; }
+  };
+
+  const hasCib = typeof createImageBitmap === 'function';
+  const isLarge = (blob.size || 0) >= 2 * 1024 * 1024;
+  let src = null;
+  if (hasCib) {
+    // 큰 사진(≥2MB): 50MP·200MP 원본의 OOM/디코더 한도를 피하도록 축소 디코딩을 먼저 시도한다.
+    if (isLarge) {
+      src = await run('cib', () => createImageBitmap(blob, { imageOrientation: 'from-image', resizeWidth: 1600, resizeQuality: 'high' }));
+      if (!src) src = await run('cib', () => createImageBitmap(blob, { resizeWidth: 1600 }));
+    }
+    // 작은 사진은 resizeWidth 가 원본을 확대(upscale)할 수 있으므로 방향 보정만 하는 디코드를 먼저 시도한다.
+    if (!src) src = await run('cib', () => createImageBitmap(blob, { imageOrientation: 'from-image' }));
+    if (!src) src = await run('cib', () => createImageBitmap(blob));
+    if (!src && !isLarge) src = await run('cib', () => createImageBitmap(blob, { imageOrientation: 'from-image', resizeWidth: 1600, resizeQuality: 'high' }));
   }
-  attempts.push(() => loadImageElement(blob), () => loadImageElementFromDataUrl(blob));
-  let lastError = null;
-  for (const attempt of attempts) {
-    try {
-      const src = await attempt();
-      if (src) return src;
-    } catch (err) { lastError = err; }
+  if (!src) src = await run('img', () => loadImageElement(blob));
+  if (!src) src = await run('dataurl', () => loadImageElementFromDataUrl(blob));
+
+  // JPG 인데 앞/뒤 모션포토 등 잡데이터·Ultra-HDR/MPF 로 실패했다면 순수 JPEG 구간으로 재시도
+  if (!src && blob.type === 'image/jpeg') {
+    const pure = await slicePureJpegBlob(blob);
+    if (pure && pure.size && pure.size < blob.size) {
+      if (hasCib) src = await run('jpeg-cib', () => createImageBitmap(pure, { imageOrientation: 'from-image', resizeWidth: 1600, resizeQuality: 'high' }));
+      if (!src && hasCib) src = await run('jpeg-cib', () => createImageBitmap(pure));
+      if (!src) src = await run('jpeg-img', () => loadImageElement(pure));
+      if (!src) src = await run('jpeg-dataurl', () => loadImageElementFromDataUrl(pure));
+    } else if (!pure) {
+      record('jpeg-slice', Object.assign(new Error('no jpeg markers'), { code: 'no-markers' }));
+    }
   }
-  throw lastError || new Error('decode failed');
+
+  if (src) return src;
+  const e = new Error('decode failed');
+  e.name = 'DecodeError';
+  e.diagnostics = errors;
+  throw e;
 }
 
 function canvasToBlob(canvas, type, quality) {
-  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), type, quality));
+  return new Promise((resolve) => {
+    try { canvas.toBlob((b) => resolve(b), type, quality); } catch { resolve(null); }
+  });
+}
+
+function dataUrlToBlob(dataUrl) {
+  const s = String(dataUrl || '');
+  const comma = s.indexOf(',');
+  if (comma < 0) return null;
+  const mime = (/^data:([^;,]+)/.exec(s) || [])[1] || 'image/jpeg';
+  try {
+    const bin = atob(s.slice(comma + 1));
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  } catch { return null; }
+}
+
+// toBlob 이 null/실패하거나 WebView 가 막으면 canvas.toDataURL → Blob 으로 인코딩 폴백
+async function encodeCanvasBlob(canvas, type, quality) {
+  const blob = await canvasToBlob(canvas, type, quality);
+  if (blob && blob.size) return blob;
+  try {
+    const out = dataUrlToBlob(canvas.toDataURL(type, quality));
+    return out && out.size ? out : null;
+  } catch { return null; }
 }
 
 async function resizeImageFile(file, maxSide = 1200, quality = 0.82) {
   const src = await loadImageSource(file);
-  const sw = src.width || src.naturalWidth;
-  const sh = src.height || src.naturalHeight;
+  const sw = (src && (src.width || src.naturalWidth)) || 0;
+  const sh = (src && (src.height || src.naturalHeight)) || 0;
+  if (!sw || !sh) {
+    if (src && src.close) { try { src.close(); } catch { /* ignore */ } }
+    const e = new Error('decoded image has zero size');
+    e.diagnostics = ['size:zero'];
+    throw e;
+  }
   const scale = Math.min(1, maxSide / Math.max(sw, sh));
   const w = Math.max(1, Math.round(sw * scale));
   const h = Math.max(1, Math.round(sh * scale));
@@ -2388,38 +2530,70 @@ async function resizeImageFile(file, maxSide = 1200, quality = 0.82) {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, 0, 0, w, h);
+  if (ctx) {
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, w, h);
+  }
   if (src.close) { try { src.close(); } catch { /* ignore */ } }
+
+  if (!ctx) {
+    // 2d 컨텍스트가 없는 WebView — toDataURL(JPEG) → Blob 폴백까지 시도하고, 그래도 없으면 진단 오류
+    try {
+      const fallback = dataUrlToBlob(canvas.toDataURL('image/jpeg', quality));
+      if (fallback && fallback.size) return { blob: fallback, width: w, height: h, quality };
+    } catch { /* ignore */ }
+    const e = new Error('canvas 2d context unavailable');
+    e.diagnostics = ['canvas:no-ctx'];
+    throw e;
+  }
 
   let type = 'image/webp';
   let q = quality;
-  let blob = await canvasToBlob(canvas, type, q);
+  let blob = await encodeCanvasBlob(canvas, type, q);
   if (!blob || blob.type !== 'image/webp') {
     type = 'image/jpeg';
-    blob = await canvasToBlob(canvas, type, q);
+    blob = await encodeCanvasBlob(canvas, type, q);
   }
   while (blob && blob.size > 700 * 1024 && q > 0.4) {
     q = Math.round((q - 0.12) * 100) / 100;
-    const next = await canvasToBlob(canvas, type, q);
+    const next = await encodeCanvasBlob(canvas, type, q);
     if (next) blob = next;
   }
-  if (!blob) throw new Error('photo encode failed');
+  if (!blob || !blob.size) {
+    const e = new Error('photo encode failed');
+    e.diagnostics = ['encode:failed'];
+    throw e;
+  }
   return { blob, width: w, height: h, quality: q };
 }
 
 async function handlePhotoFile(file) {
   const form = state.form;
   photoStatus('사진을 준비하는 중…');
-  let info = { isHeic: false, mime: file.type || '', sniff: null, type: String(file.type || '').toLowerCase() };
-  try { info = await inspectPhotoFile(file); } catch { /* ignore */ }
 
-  let source = file;
+  // 안드로이드 크롬(삼성 갤러리 포토피커)의 content:// 핸들은 같은 File 을 여러 번 읽으면
+  // 끊기거나 NotReadableError 가 날 수 있다. 맨 앞에서 딱 한 번만 메모리로 복사해 두고
+  // 스니핑·EXIF·HEIC 변환·디코드가 모두 이 복사본만 사용한다.
+  let rawBuf = null;
+  try { rawBuf = await file.arrayBuffer(); } catch (err) {
+    console.warn('[photo] 원본 File 읽기 실패 — file 폴백', err);
+  }
+  const rawBytes = rawBuf ? new Uint8Array(rawBuf) : null;
+
+  let info = { isHeic: false, magicHeic: false, mime: file.type || '', sniff: null, type: String(file.type || '').toLowerCase(), headHex: rawBytes ? hexBytesHex(rawBytes, 8) : 'none' };
+  try { info = await inspectPhotoFile(file, rawBytes); } catch { /* ignore */ }
+
+  const memType = info.isHeic ? 'image/heic' : (info.mime || file.type || 'application/octet-stream');
+  const rawBlob = rawBuf ? makeMemoryBlob(rawBuf, memType, file.name) : file;
+  let source = rawBlob;
   let convertedFromHeic = false;
   if (info.isHeic) {
+    if (info.magicHeic && !HEIC_MIME_RE.test(info.type) && !HEIC_EXT_RE.test(String(file.name || ''))) {
+      console.info('[photo] MIME 은 JPEG 이지만 매직 바이트가 HEIC — HEIC 로 변환');
+    }
     photoStatus('HEIC(고효율) 사진을 JPG로 변환하는 중…');
     try {
-      source = await convertHeicToJpeg(file);
+      source = await convertHeicToJpeg(rawBlob, file.name);
       convertedFromHeic = true;
     } catch (err) {
       console.warn('[photo] HEIC 변환 실패', err);
@@ -2429,14 +2603,16 @@ async function handlePhotoFile(file) {
   } else if (!info.mime || !info.mime.startsWith('image/')) {
     photoStatus(`이미지 파일만 선택할 수 있습니다. (${describePhotoFile(file, info)})`, true);
     return;
-  } else if (info.type !== info.mime) {
+  } else if (rawBlob.type !== info.mime) {
     // file.type 이 빈 문자열("")이거나 실제 바이트와 다르면 추정 MIME 로 감싸 디코더에 넘긴다.
-    try { source = new Blob([file], { type: info.mime }); } catch { source = file; }
+    source = makeMemoryBlob(rawBuf, info.mime, file.name);
   }
 
   let exif = { found: false, dateTime: null, lat: null, lng: null };
   if (!convertedFromHeic) {
-    try { exif = await readExifFromFile(file); } catch { exif = { found: false, dateTime: null, lat: null, lng: null }; }
+    // EXIF 도 원본 File 이 아닌 메모리 복사본(Blob)에서 읽는다 — content:// 핸들 재사용 방지
+    const exifBlob = rawBuf ? new Blob([rawBuf], { type: info.mime || 'image/jpeg' }) : file;
+    try { exif = await readExifFromFile(exifBlob); } catch { exif = { found: false, dateTime: null, lat: null, lng: null }; }
   }
 
   const exifParts = [];
@@ -2460,7 +2636,10 @@ async function handlePhotoFile(file) {
     resized = await resizeImageFile(source);
   } catch (err) {
     console.warn('[photo] 이미지 디코드 실패', err);
-    photoStatus(`이미지를 읽지 못했습니다. (${describePhotoFile(file, info)}) 다른 사진(JPG/PNG)을 선택하거나 사진 없이 그대로 등록할 수 있습니다.`, true);
+    const diag = Array.isArray(err && err.diagnostics) ? err.diagnostics.filter(Boolean) : [];
+    const reasonBits = [diag.length ? diag.join(' / ') : errorTag(err), `매직 ${(info && info.headHex) || 'none'}`];
+    const shortReason = reasonBits.join(' · ').slice(0, 200);
+    photoStatus(`이미지를 읽지 못했습니다. (${describePhotoFile(file, info)} · 원인: ${shortReason}) 다른 사진(JPG/PNG)을 선택하거나 사진 없이 그대로 등록할 수 있습니다.`, true);
     return;
   }
   if (form.photoPreviewUrl && !form.photoExisting) URL.revokeObjectURL(form.photoPreviewUrl);
