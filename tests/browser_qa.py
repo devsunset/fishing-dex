@@ -133,12 +133,12 @@ def run_source_checks(R):
     R.check('[source] index.html 에 favicon.svg 참조 없음', 'favicon.svg' not in html and not (ROOT / 'public' / 'favicon.svg').exists())
     R.check('[source] index.html 새 아이콘 링크 5종 + manifest + theme-color #0E1B26 + 헤더 아이콘 img',
             all(k in html for k in [
-                '/favicon.ico?v=20261228g', '/favicon-32.png?v=20261228g', '/favicon-16.png?v=20261228g',
-                '/apple-touch-icon.png?v=20261228g', '/manifest.webmanifest?v=20261228g',
+                '/favicon.ico?v=20261228h', '/favicon-32.png?v=20261228h', '/favicon-16.png?v=20261228h',
+                '/apple-touch-icon.png?v=20261228h', '/manifest.webmanifest?v=20261228h',
                 '<meta name="theme-color" content="#0E1B26">',
-                '<img src="/icons/icon-192.png?v=20261228g"',
+                '<img src="/icons/icon-192.png?v=20261228h"',
             ]))
-    R.check('[source] 버전 20261228g 통일 (c·d·e·f 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e', '20261228f']) and '?v=20261228g' in html)
+    R.check('[source] 버전 20261228h 통일 (c·d·e·f·g 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e', '20261228f', '20261228g']) and '?v=20261228h' in html)
     R.check('[source] 사진 단일 메모리 읽기: handlePhotoFile file.arrayBuffer() 1회 → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in js
             and 'await readExifFromFile(exifBlob)' in js
@@ -172,25 +172,30 @@ def run_source_checks(R):
             all(k in js for k in ['startAiIdentify', 'renderAiIdentifyCard', 'ai-spinner', 'ai-skeleton', 'data-ai-cand',
                                   'data-ai-action="retry"', 'data-ai-action="new-species"', "api('/api/identify'", 'ai-cand-conf'])
             and all(k in css for k in ['.ai-card', '.ai-cand', '.ai-skeleton', '.ai-new-species']))
-    R.check('[source] 스킨 대비: 하드코딩 #fff 글자 위험 제거(btn-primary·chip active·toast 등 시맨틱 토큰) + 조과 등록 2열',
+    R.check('[source] 스킨 대비: 하드코딩 #fff 글자 위험 제거(btn-primary·chip active·toast 등 시맨틱 토큰) + 조과 등록 단일 중앙 컬럼',
             all(k in css for k in ['--primary-bg:', '--on-ink:', '--on-accent:', '.add-layout', '.add-card', '.add-step'])
             and 'color: #fff; font-weight: 600; }' not in css.replace('.chip.is-active { background: var(--ink); color: var(--on-ink);', ''))
     R.check('[source] HEIC EXIF: exif.js 가 ISO BMFF(meta·iinf·infe Exif·iloc·idat) 와 idat/file offset 을 탐색',
             all(k in exif_js for k in ['parseHeicExif', 'findExifItemId', 'findItemLocation', 'isHeicHeader', 'exif_tiff_header_offset', "'infe'"])
             and "b.type === 'idat'" in exif_js and 'if (!convertedFromHeic)' not in js)
-    R.check('[source] 레이드 v1: 랭킹 서브탭 · 라우트(#/raids · #/raids/:id · #/raids/join/:code) · 목록/초대/만들기/상세 · 결과 카드 · 3기준 보드',
-            all(k in js for k in ['rankSubnav', '#/rankings', 'href="#/raids"', '/api/raids/join', '/api/raids/${rid}', 'mountRaids', 'mountRaidDetail',
-                                  'mountRaidJoin', 'openRaidCreateModal', 'openRaidJoinModal', 'buildRaidShareCardCanvas', 'downloadRaidShareCard',
+    R.check('[source] 레이드 v1: 상·하단 레이드 단독 메뉴 · 라우트(#/raids · #/raids/:id · #/raids/join/:code) · 목록/초대/만들기/상세 · 결과 카드 · 3기준 보드',
+            all(k in js for k in ['#/rankings', 'href="#/raids"', '/api/raids/join', '/api/raids/${rid}', 'mountRaids', 'mountRaidDetail',
+                                  'mountRaidJoin', 'openRaidCreateModal', 'openRaidJoinModal', 'openRaidInviteModal', 'data-raid-invite',
+                                  'buildRaidShareCardCanvas', 'downloadRaidShareCard',
                                   'data-raid-board', 'data-raid-kick', 'data-rc-metric', 'data-rc-water', 'pendingRaidInviteCode',
                                   'raidInviteUrl', 'updateAddSummary', 'raid-link-banner', '#/add?raid='])
+            and html.count('data-tab="raids"') == 2
             and 'id="login-invite-hint"' in html
-            and all(k in css for k in ['.rank-subnav', '.rank-subnav-item', '.raid-card', '.raid-hero', '.raid-invite-card',
-                                       '.raid-create-modal', '.raid-board-section', '.raid-members-section', '.raid-feed', '.add-summary', '.sum-row']))
-    R.check('[source] 조과 등록 좌측 3카드(사진·AI 어종 판별·등록 요약 CTA) + 모바일 하단 요약 order · 1440 좌측 sticky',
+            and 'rankSubnav' not in js and '.rank-subnav' not in css
+            and all(k in css for k in ['.raid-card', '.raid-card-hit', '.raid-card-invite', '.raid-hero', '.raid-invite-card',
+                                       '.raid-share-modal', '.raid-create-modal', '.raid-board-section', '.raid-members-section', '.raid-feed', '.add-summary', '.sum-row']))
+    R.check('[source] 조과 등록 단일 중앙 컬럼(max-width 680px) · 사진→AI→02→03→04→하단 등록 요약 CTA · 2열/sticky 잔존 0건',
             all(k in js for k in ['사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.', 'add-summary-card', 'ai-identify-tip',
-                                  'id="catch-submit"', '등록 요약', 'sum-raid-link'])
-            and all(k in css for k in ['display: contents', 'add-col-media > .add-summary-card', 'add-col-media > .photo-card',
-                                       '.add-summary .sum-row', 'max-height: calc(100dvh - 94px)', '.add-form .species-results { max-height: 280px; }']))
+                                  'id="catch-submit"', '등록 요약', 'sum-raid-link', 'is-tip-only'])
+            and all(k in css for k in ['.add-form { width: 100%; max-width: 680px; margin: 0 auto;',
+                                       '.sum-row {', '.ai-card-wrap.is-tip-only', '.add-summary-card',
+                                       '.add-form .species-results { max-height: 280px; }'])
+            and all(bad not in css for bad in ['0.94fr', 'add-col-media', 'add-col-fields', 'max-height: calc(100dvh - 94px)', 'display: contents']))
 
 
 def png_info(path):
@@ -350,13 +355,13 @@ def run_desktop_flow(R, browser, base):
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
     R.check('[desktop] 회원가입 → 즉시 로그인(앱 셸)', page.is_visible('#app-shell') and not page.is_visible('#login-view'))
     R.check('[desktop] 헤더 프로필: 닉네임 강태공 + 아바타 강', norm(page.inner_text('#profile-name')) == '강태공' and norm(page.inner_text('#profile-avatar')) == '강')
-    R.check('[desktop] 상단 5탭(도감·등록·기록·랭킹·통계)', [norm(t) for t in page.locator('.top-tab').all_inner_texts()] == ['도감', '등록', '기록', '랭킹', '통계'])
+    R.check('[desktop] 상단 6탭(도감·등록·기록·레이드·랭킹·통계)', [norm(t) for t in page.locator('.top-tab').all_inner_texts()] == ['도감', '등록', '기록', '레이드', '랭킹', '통계'])
     R.check('[desktop] 데스크톱: 상단 내비 표시 / 하단 내비 숨김', page.is_visible('.top-nav') and not page.is_visible('.bottom-nav'))
     R.check('[desktop] 바다 90종 카드 렌더', wait_dex(page, 90))
     # 새 앱 아이콘(2번) · 파비콘 · manifest · 헤더 로고
     icon_paths = ['/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                   '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']
-    icon_res = {p: requests.get(f'{base}{p}?v=20261228g', timeout=10) for p in icon_paths}
+    icon_res = {p: requests.get(f'{base}{p}?v=20261228h', timeout=10) for p in icon_paths}
     R.check('[desktop] 새 아이콘·파비콘·manifest HTTP 200 (7종)', all(r.status_code == 200 for r in icon_res.values()),
             str({p: r.status_code for p, r in icon_res.items()}))
     R.check('[desktop] PNG 크기 검증(512/192/180/32/16) + ICO 멀티(16·32)',
@@ -376,7 +381,7 @@ def run_desktop_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: r.width, h: r.height, nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[desktop] 헤더 로고 = 2번 아이콘 img(28×28) 정상 로드',
-            logo and 'icons/icon-192.png?v=20261228g' in logo['src'] and logo['complete'] and logo['nw'] > 0
+            logo and 'icons/icon-192.png?v=20261228h' in logo['src'] and logo['complete'] and logo['nw'] > 0
             and round(logo['w']) == 28 and round(logo['h']) == 28, str(logo))
     check_no_overflow(R, page, 'desktop 도감 바다')
     R.check('[desktop] 도감 헤드: 바다 90 활성 탭 + 수집률 0 / 90', '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'))
@@ -1148,8 +1153,8 @@ def run_mobile_flow(R, browser, base):
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
     R.check('[mobile-390] 회원가입 → 앱 + 헤더 아바타 모', norm(page.inner_text('#profile-avatar')) == '모' and norm(page.inner_text('#profile-name')) == '모바일낚시')
-    R.check('[mobile-390] 모바일: 하단 5탭 표시 / 상단 내비 숨김', page.is_visible('.bottom-nav') and not page.is_visible('.top-nav')
-            and [norm(t) for t in page.locator('.bottom-tab').all_inner_texts()] == ['도감', '등록', '기록', '랭킹', '통계'])
+    R.check('[mobile-390] 모바일: 하단 6탭 표시 / 상단 내비 숨김', page.is_visible('.bottom-nav') and not page.is_visible('.top-nav')
+            and [norm(t) for t in page.locator('.bottom-tab').all_inner_texts()] == ['도감', '등록', '기록', '레이드', '랭킹', '통계'])
     tabs_fit = page.evaluate("""() => {
       const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
       return Array.from(document.querySelectorAll('.bottom-tab')).map(t => {
@@ -1157,13 +1162,13 @@ def run_mobile_flow(R, browser, base):
         return { left: r.left, right: r.right, navL: nav.left, navR: nav.right, clip: s.scrollWidth > s.clientWidth + 1 };
       });
     }""")
-    R.check('[mobile-390] 하단 5탭 균등 배치 · 글자 잘림 0건', all(t['left'] >= t['navL'] - 1 and t['right'] <= t['navR'] + 1 and not t['clip'] for t in tabs_fit), str(tabs_fit))
+    R.check('[mobile-390] 하단 6탭 균등 배치 · 글자 잘림 0건', all(t['left'] >= t['navL'] - 1 and t['right'] <= t['navR'] + 1 and not t['clip'] for t in tabs_fit), str(tabs_fit))
     R.check('[mobile-390] 바다 90종 렌더', wait_dex(page, 90))
     logo_m = page.evaluate("""() => { const i = document.querySelector('.brand-mark img'); if (!i) return null;
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: Math.round(r.width), h: Math.round(r.height), nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[mobile-390] 헤더 로고 = 2번 아이콘 img(26×26) 정상 로드',
-            logo_m and 'icons/icon-192.png?v=20261228g' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
+            logo_m and 'icons/icon-192.png?v=20261228h' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
             and logo_m['w'] == 26 and logo_m['h'] == 26, str(logo_m))
     check_no_overflow(R, page, '390 도감 바다')
     fold = page.evaluate("""() => {
@@ -1537,7 +1542,7 @@ def run_narrow_check(R, browser, base):
         return { l: r.left, r: r.right, navL: nav.left, navR: nav.right, clip: s.scrollWidth > s.clientWidth + 1 };
       });
     }""")
-    R.check('[360] 하단 5탭 화면 안 · 글자 잘림 없음', all(t['l'] >= t['navL'] - 1 and t['r'] <= t['navR'] + 1 and not t['clip'] for t in tabs_fit), str(tabs_fit))
+    R.check('[360] 하단 6탭 화면 안 · 글자 잘림 없음 (레이드 포함)', all(t['l'] >= t['navL'] - 1 and t['r'] <= t['navR'] + 1 and not t['clip'] for t in tabs_fit) and len(tabs_fit) == 6, str(tabs_fit))
     page.click('#dex-categories .chip-season')
     time.sleep(0.2)
     R.check('[360] 지금 제철 필터 + 배지', page.locator('#view-dex .species-card').count() > 10 and page.locator('#view-dex .species-card[data-season="0"]').count() == 0)
@@ -1607,10 +1612,10 @@ def run_photo_decode_check(R, browser, base):
     r = requests.get(base + '/')
     html = r.text
     R.check('[cache] / HTML Cache-Control: no-cache', 'no-cache' in (r.headers.get('cache-control') or ''), r.headers.get('cache-control'))
-    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228g',
-            all(q in html for q in ['/styles.css?v=20261228g', '/app.js?v=20261228g', '/favicon.ico?v=20261228g',
-                                    '/favicon-32.png?v=20261228g', '/favicon-16.png?v=20261228g',
-                                    '/apple-touch-icon.png?v=20261228g', '/manifest.webmanifest?v=20261228g']))
+    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228h',
+            all(q in html for q in ['/styles.css?v=20261228h', '/app.js?v=20261228h', '/favicon.ico?v=20261228h',
+                                    '/favicon-32.png?v=20261228h', '/favicon-16.png?v=20261228h',
+                                    '/apple-touch-icon.png?v=20261228h', '/manifest.webmanifest?v=20261228h']))
     for path in ['/styles.css', '/app.js', '/exif.js', '/silhouettes.js', '/vendor/heic-to.csp.js',
                  '/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                  '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']:
@@ -1662,7 +1667,7 @@ def run_photo_decode_check(R, browser, base):
                fit: getComputedStyle(img).objectFit };
     }""")
     R.check('[icon] 헤더 로고: 2번 아이콘 img 정상 로드 · 정사각(26×26) · 둥근 마스크(6px) · object-fit cover',
-            bool(mark) and 'icons/icon-192.png?v=20261228g' in mark['src'] and mark['complete'] and mark['nw'] > 0
+            bool(mark) and 'icons/icon-192.png?v=20261228h' in mark['src'] and mark['complete'] and mark['nw'] > 0
             and abs(mark['w'] - mark['h']) <= 1 and 24 <= mark['w'] <= 30 and mark['radius'] == '6px' and mark['fit'] == 'cover', str(mark))
 
     # #/add 기본 화면: 라벨 정리 · 미등록 반복 배지 제거 · 넘침 없음
@@ -2214,9 +2219,89 @@ def run_ai_identify_check(R, browser, base, mock):
 
 
 def run_add_redesign_check(R, browser, base, mock):
-    print('\n═══ 조과 등록 데스크톱 2열 균형 리디자인 점검 ═══')
+    print('\n═══ 조과 등록 단일 중앙 컬럼(빈 여백 0) 점검 ═══')
     uname = f'qa_add_{int(time.time()) % 100000}'
     cookie = api_cookie(base, uname, 'addpass12', '등록리뉴얼')
+
+    GEOM_JS = """() => {
+      const form = document.querySelector('#catch-form');
+      const fr = form.getBoundingClientRect();
+      const layout = document.querySelector('.add-layout');
+      const cs = getComputedStyle(layout);
+      const cards = Array.from(document.querySelectorAll('.add-card')).map(c => {
+        const r = c.getBoundingClientRect();
+        const st = getComputedStyle(c);
+        return { head: ((c.querySelector('.add-card-head .section-label') || {}).textContent || '').trim(),
+                 l: Math.round(r.left), r: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height),
+                 top: Math.round(r.top + window.scrollY), bottom: Math.round(r.bottom + window.scrollY),
+                 pos: st.position, overflow: c.scrollHeight > c.clientHeight + 1 };
+      });
+      const heads = Array.from(document.querySelectorAll('.add-card-head .section-label')).map(e => e.textContent.trim());
+      const btn = document.querySelector('#catch-submit');
+      const br0 = btn ? btn.getBoundingClientRect() : null;
+      const summaryCard = document.querySelector('.add-summary-card');
+      const lastCard = document.querySelector('.add-layout > .add-card:last-child');
+      const lr = lastCard ? lastCard.getBoundingClientRect() : null;
+      const banner = document.querySelector('#legal-banner');
+      const bnr = banner && !banner.hidden ? banner.getBoundingClientRect() : null;
+      const stickyEls = Array.from(document.querySelectorAll('#view-add *')).filter(e => {
+        const p = getComputedStyle(e).position; return p === 'sticky' || p === 'fixed';
+      }).length;
+      const tip = document.querySelector('#ai-identify-tip');
+      let tipLines = 0;
+      if (tip && !tip.hidden) {
+        const lh = parseFloat(getComputedStyle(tip).lineHeight) || 20;
+        tipLines = Math.max(1, Math.round(tip.getBoundingClientRect().height / lh));
+      }
+      return {
+        vw: window.innerWidth, vh: window.innerHeight, scrollY: Math.round(window.scrollY),
+        docH: document.documentElement.scrollHeight,
+        form: { l: Math.round(fr.left), r: Math.round(fr.right), w: Math.round(fr.width), h: Math.round(fr.height) },
+        layoutDisplay: cs.display, layoutCols: cs.gridTemplateColumns.split(' ').filter(Boolean).length,
+        oldCols: document.querySelectorAll('.add-col-media, .add-col-fields, .add-col').length,
+        cards, heads, cardCount: cards.length,
+        btn: br0 ? { l: Math.round(br0.left), r: Math.round(br0.right), w: Math.round(br0.width),
+                     top: Math.round(br0.top), bottom: Math.round(br0.bottom),
+                     docBottom: Math.round(br0.bottom + window.scrollY),
+                     inLastCard: !!(summaryCard && lastCard && summaryCard === lastCard && summaryCard.contains(btn)) } : null,
+        lastCardBottom: lr ? Math.round(lr.bottom + window.scrollY) : 0,
+        banner: bnr ? { l: Math.round(bnr.left), r: Math.round(bnr.right) } : null,
+        stickyEls, scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
+        aiTipVisible: tip && !tip.hidden, aiHidden: document.querySelector('#ai-identify').hidden,
+        tipLines, aiWrapCompact: document.querySelector('.ai-card-wrap').classList.contains('is-tip-only'),
+        nativeCtrl: document.querySelectorAll('#view-add select, #view-add datalist, #view-add input[type="datetime-local"], #view-add input[type="date"], #view-add input[type="time"]').length,
+        contentHeadSeq: heads,
+      };
+    }"""
+
+    def single_col_ok(g, max_w):
+        if not g['cards']:
+            return False
+        l0, r0 = g['cards'][0]['l'], g['cards'][0]['r']
+        same = all(abs(c['l'] - l0) <= 1 and abs(c['r'] - r0) <= 1 for c in g['cards'])
+        if g['banner']:
+            same = same and abs(g['banner']['l'] - l0) <= 1 and abs(g['banner']['r'] - r0) <= 1
+        centered = abs(g['form']['l'] - (g['vw'] - g['form']['r'])) <= 1
+        return (g['form']['w'] <= max_w + 1 and same and centered
+                and g['stickyEls'] == 0 and all(c['pos'] != 'sticky' and not c['overflow'] for c in g['cards'])
+                and g['scrollW'] <= g['clientW'] + 1 and g['layoutCols'] == 1)
+
+    EXPECT_HEADS = ['사진', 'AI 어종 판별', '수역 · 어종', '촬영 일시 · 크기', '채비 · 포인트 · 메모', '등록 요약']
+
+    def scroll_probe(pg, tag):
+        res = []
+        pg.evaluate('() => window.scrollTo(0, 0)')
+        time.sleep(0.12)
+        g_top = pg.evaluate(GEOM_JS)
+        max_y = pg.evaluate('() => Math.max(0, document.documentElement.scrollHeight - window.innerHeight)')
+        for label, y in [('top', 0), ('mid', max_y // 2), ('bottom', max_y)]:
+            pg.evaluate('(y) => window.scrollTo(0, y)', y)
+            time.sleep(0.12)
+            g = pg.evaluate(GEOM_JS)
+            ok = single_col_ok(g, 680 if g['vw'] >= 900 else 400) and abs(g['scrollY'] - y) <= 2
+            res.append((label, ok, g))
+        return g_top, res
+
     ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
     ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
     page = ctx.new_page()
@@ -2227,58 +2312,55 @@ def run_add_redesign_check(R, browser, base, mock):
     page.wait_for_selector('#species-results .species-result', timeout=10000)
     time.sleep(0.3)
 
-    geom = page.evaluate("""() => {
-      const q = (s) => { const el = document.querySelector(s); return el ? el.getBoundingClientRect() : null; };
-      const form = q('#catch-form');
-      const layout = document.querySelector('.add-layout');
-      const mediaEl = document.querySelector('.add-col-media');
-      const media = q('.add-col-media'), fields = q('.add-col-fields');
-      const cs = getComputedStyle(layout);
-      const mediaCards = Array.from(document.querySelectorAll('.add-col-media .add-card')).map(c => ({
-        head: ((c.querySelector('.add-card-head .section-label') || {}).textContent || '').trim(),
-        h: Math.round(c.getBoundingClientRect().height), w: Math.round(c.getBoundingClientRect().width),
-        top: Math.round(c.getBoundingClientRect().top), bottom: Math.round(c.getBoundingClientRect().bottom) }));
-      const heads = Array.from(document.querySelectorAll('.add-card-head .section-label')).map(e => e.textContent.trim());
-      const btn = q('#catch-submit');
-      return { display: cs.display, cols: cs.gridTemplateColumns.split(' ').filter(Boolean).length,
-               mediaRight: Math.round(media.right), fieldsLeft: Math.round(fields.left),
-               mediaTop: Math.round(media.top), mediaBottom: Math.round(media.bottom), mediaW: Math.round(media.width),
-               fieldsTop: Math.round(fields.top), fieldsBottom: Math.round(fields.bottom),
-               sticky: getComputedStyle(mediaEl).position, heads, cards: document.querySelectorAll('.add-card').length,
-               mediaCards, submitInMedia: !!document.querySelector('.add-col-media #catch-submit'),
-               submitBottom: btn ? Math.round(btn.bottom) : 9999, submitW: btn ? Math.round(btn.width) : 0,
-               formW: Math.round(form.width), gap: Math.round(fields.left - media.right),
-               aiTipVisible: !document.querySelector('#ai-identify-tip').hidden,
-               aiHidden: document.querySelector('#ai-identify').hidden,
-               overflowMedia: document.querySelector('.add-col-media').scrollHeight > document.querySelector('.add-col-media').clientHeight + 1 };
-    }""")
-    R.check('[add-desktop] 2열 그리드(좌 사진·AI·등록 요약 / 우 입력) · 좌측 sticky · 카드 6개 · 섹션 헤더 순서',
-            geom['display'] == 'grid' and geom['cols'] == 2 and geom['mediaRight'] <= geom['fieldsLeft']
-            and geom['sticky'] == 'sticky' and geom['cards'] == 6
-            and geom['heads'] == ['사진', 'AI 어종 판별', '등록 요약', '수역 · 어종', '촬영 일시 · 크기', '채비 · 포인트 · 메모']
-            and 900 <= geom['formW'] <= 1080, str(geom)[:400])
-    R.check('[add-desktop] 좌측 컬럼 = 사진(01) → AI 어종 판별(AI) → 등록 요약(CTA) 3카드 · 같은 폭 · 순서 · 우측과 24px 호흡',
-            20 <= geom['gap'] <= 28
-            and [c['head'] for c in geom['mediaCards']] == ['사진', 'AI 어종 판별', '등록 요약']
-            and len({c['w'] for c in geom['mediaCards']}) == 1 and geom['mediaCards'][0]['w'] >= 400
-            and geom['mediaCards'][0]['top'] < geom['mediaCards'][1]['top'] < geom['mediaCards'][2]['top'], str(geom['mediaCards']))
-    R.check('[add-desktop] 왼쪽 빈 사막 제거 — 좌측 컬럼 높이 600px 이상 · 우측 컬럼 높이의 절반 이상 · 좌측 내부 스크롤 없음',
-            (geom['mediaBottom'] - geom['mediaTop']) >= 600
-            and (geom['mediaBottom'] - geom['mediaTop']) >= (geom['fieldsBottom'] - geom['fieldsTop']) * 0.5
-            and geom['overflowMedia'] is False, str({k: geom[k] for k in ['mediaTop', 'mediaBottom', 'fieldsTop', 'fieldsBottom', 'overflowMedia']}))
-    R.check('[add-desktop] 1440×900 첫 화면 안에 메인 CTA(도감에 등록하기) 노출 · 좌측 요약 카드 버튼 1개',
-            geom['submitInMedia'] and geom['submitBottom'] <= 900 and geom['submitW'] >= 300,
-            f"submitBottom={geom['submitBottom']} submitW={geom['submitW']}")
-    R.check('[add-desktop] 사진 선택 전 — AI 카드에 팁 안내 문구 · #ai-identify 숨김 · 요약 기본값(바다·선택 전)',
-            geom['aiTipVisible'] and geom['aiHidden']
-            and '사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.' in page.inner_text('#ai-identify-tip')
-            and '바다' in page.inner_text('#add-summary') and '선택 전' in page.inner_text('#add-summary'), page.inner_text('#add-summary'))
-    check_no_overflow(R, page, '1440 조과 등록(초기)')
+    g0 = page.evaluate(GEOM_JS)
+    R.check('[add-desktop] 1440×900 단일 중앙 컬럼 — .add-form 정확히 680px · 좌우 여백 완전 대칭 · 1열 · 구 2열 컬럼 DOM 0건',
+            g0['form']['w'] == 680 and abs(g0['form']['l'] - (g0['vw'] - g0['form']['r'])) <= 1
+            and g0['layoutCols'] == 1 and g0['oldCols'] == 0 and g0['cardCount'] == 6,
+            str({'form': g0['form'], 'vw': g0['vw'], 'cols': g0['layoutCols'], 'oldCols': g0['oldCols'], 'cards': g0['cardCount']}))
+    R.check('[add-desktop] 섹션 순서 = 01 사진 → AI 어종 판별 → 02 수역·어종 → 03 촬영 일시·크기 → 04 채비·포인트·메모 → 하단 등록 요약',
+            g0['heads'] == EXPECT_HEADS
+            and all(g0['cards'][i]['top'] < g0['cards'][i + 1]['top'] for i in range(len(g0['cards']) - 1)),
+            str(g0['heads']))
+    R.check('[add-desktop] 모든 카드가 같은 좌우 경계(컬럼 폭 680) · sticky 0 · 내부 스크롤 0 · 가로 넘침 0',
+            single_col_ok(g0, 680) and all(c['w'] == 680 for c in g0['cards']), str(g0['cards'])[:400])
+    R.check('[add-desktop] 사진 카드 컴팩트(높이 320px 이하) · 사진 선택 전 AI 카드는 콤팩트 1줄 안내(is-tip-only · 팁 1줄 · #ai-identify 숨김)',
+            g0['cards'][0]['h'] <= 320 and g0['cards'][1]['h'] <= 110 and g0['aiWrapCompact'] and g0['aiTipVisible'] and g0['aiHidden']
+            and g0['tipLines'] == 1
+            and '사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.' in page.inner_text('#ai-identify-tip'),
+            str({'photoH': g0['cards'][0]['h'], 'aiH': g0['cards'][1]['h'], 'compact': g0['aiWrapCompact'], 'lines': g0['tipLines']}))
+    R.check('[add-desktop] 하단 등록 요약 카드 + 풀폭 메인 CTA — 마지막 카드가 등록 요약, CTA 가 카드 안쪽 폭을 꽉 채움(642px) · 자연 문서 흐름',
+            g0['btn'] and g0['btn']['inLastCard'] and g0['btn']['w'] >= 680 - 44
+            and g0['btn']['docBottom'] <= g0['lastCardBottom'] and g0['cards'][-1]['head'] == '등록 요약',
+            str(g0['btn']))
+    R.check('[add-desktop] 초기 요약 기본값(바다 · 선택 전) · 네이티브 컨트롤 0건',
+            '바다' in page.inner_text('#add-summary') and '선택 전' in page.inner_text('#add-summary') and g0['nativeCtrl'] == 0,
+            page.inner_text('#add-summary'))
+
+    # 스크롤 맨 위 / 중간 / 맨 아래 — 어느 위치에서도 한쪽만 빈 여백 0
+    g_top, probes = scroll_probe(page, '1440')
+    R.check('[add-desktop] 스크롤 맨 위/중간/맨 아래 모두 컬럼 좌우 대칭 · 모든 카드 동일 폭 · 한쪽 빈 여백 0 · sticky 0',
+            all(ok for _, ok, _ in probes),
+            str([(lbl, ok, g['scrollY'], g['form']['l'], g['vw'] - g['form']['r']) for lbl, ok, g in probes]))
+
+    page.evaluate('() => window.scrollTo(0, 0)')
     wait_until(lambda: page.locator('.toast').count() == 0, 4)
     time.sleep(0.2)
-    page.screenshot(path=str(SHOTS / 'desktop-add-balanced.png'))
-    shot0 = png_info(SHOTS / 'desktop-add-balanced.png')
-    R.check('[add-desktop] 스크린샷 desktop-add-balanced.png (1440×900)', shot0 and shot0.get('w') == 1440 and shot0.get('h') == 900, str(shot0))
+    page.screenshot(path=str(SHOTS / 'desktop-add-top.png'))
+    shot_top = png_info(SHOTS / 'desktop-add-top.png')
+    R.check('[add-desktop] 스크린샷 desktop-add-top.png (1440×900 · 맨 위)',
+            shot_top and shot_top.get('w') == 1440 and shot_top.get('h') == 900, str(shot_top))
+
+    page.evaluate('() => window.scrollTo(0, document.documentElement.scrollHeight)')
+    time.sleep(0.25)
+    g_bot = page.evaluate(GEOM_JS)
+    page.screenshot(path=str(SHOTS / 'desktop-add-bottom.png'))
+    shot_bot = png_info(SHOTS / 'desktop-add-bottom.png')
+    R.check('[add-desktop] 스크린샷 desktop-add-bottom.png (1440×900 · 스크롤 맨 아래) — 하단 요약 카드·풀폭 CTA 가 화면 안에 노출',
+            shot_bot and shot_bot.get('w') == 1440 and shot_bot.get('h') == 900
+            and g_bot['scrollY'] > 1000 and 0 <= g_bot['btn']['top'] and g_bot['btn']['bottom'] <= 900
+            and '도감에 등록하기' in page.inner_text('#catch-submit'),
+            str({'scrollY': g_bot['scrollY'], 'btn': g_bot['btn']}))
+    page.evaluate('() => window.scrollTo(0, 0)')
 
     # 실시간 등록 요약 — 어종 선택 · 체장 · 무게 · 포인트 입력 즉시 반영
     page.locator('#species-results .species-result').first.click()
@@ -2291,6 +2373,11 @@ def run_add_redesign_check(R, browser, base, mock):
     R.check('[add-desktop] 어종 선택 후 AI 카드(팁) 유지 + 후보 카드 없음 + 금어기/금지체장 배너 표시',
             page.is_visible('#ai-identify-tip') and page.locator('#ai-identify .ai-cand').count() == 0
             and page.locator('#legal-banner:not([hidden])').count() == 1)
+    g_sel = page.evaluate(GEOM_JS)
+    R.check('[add-desktop] 어종 선택 후 법령 배너까지 컬럼 좌우 경계 일치(한쪽 빈 여백 0) · 배너가 컬럼 폭 680',
+            g_sel['banner'] and abs(g_sel['banner']['l'] - g_sel['cards'][0]['l']) <= 1
+            and abs(g_sel['banner']['r'] - g_sel['cards'][0]['r']) <= 1 and single_col_ok(g_sel, 680),
+            str({'banner': g_sel['banner'], 'card': g_sel['cards'][0]}))
 
     # 사진 업로드 → 로딩 → AI 후보 (기존 동작 회귀)
     mock.mode = 'slow'
@@ -2301,8 +2388,9 @@ def run_add_redesign_check(R, browser, base, mock):
             and page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
             and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056')
     R.check('[add-desktop] EXIF 촬영일시가 등록 요약에도 즉시 반영', '2026.12.20' in page.inner_text('#add-summary'), page.inner_text('#add-summary'))
-    R.check('[add-desktop] AI 후보 도착(is-done · 우럭 88%)',
-            wait_until(lambda: 'is-done' in (page.evaluate(AI_CLASS_JS) or '') and '우럭' in page.inner_text('#ai-identify'), 20),
+    R.check('[add-desktop] AI 후보 도착(is-done · 우럭 88%) + AI 카드 펼침(compact 해제)',
+            wait_until(lambda: 'is-done' in (page.evaluate(AI_CLASS_JS) or '') and '우럭' in page.inner_text('#ai-identify'), 20)
+            and 'is-tip-only' not in (page.get_attribute('.ai-card-wrap', 'class') or ''),
             page.inner_text('#ai-identify')[:100])
     mock.mode = 'ok'
     page.evaluate('() => window.scrollTo(0, 0)')
@@ -2310,10 +2398,54 @@ def run_add_redesign_check(R, browser, base, mock):
     time.sleep(0.2)
     page.screenshot(path=str(SHOTS / 'desktop-add-redesigned.png'))
     shot = png_info(SHOTS / 'desktop-add-redesigned.png')
-    R.check('[add-desktop] 스크린샷 desktop-add-redesigned.png (1440×900)', shot and shot.get('w') == 1440 and shot.get('h') == 900, str(shot))
+    R.check('[add-desktop] 스크린샷 desktop-add-redesigned.png (1440×900 · AI 후보 표시)',
+            shot and shot.get('w') == 1440 and shot.get('h') == 900, str(shot))
+    g_ai = page.evaluate(GEOM_JS)
+    R.check('[add-desktop] AI 결과·사진 미리보기 상태에서도 단일 컬럼 유지(가로 넘침 0 · sticky 0)',
+            single_col_ok(g_ai, 680) and g_ai['cards'][0]['h'] <= 560, str({'photoH': g_ai['cards'][0]['h']}))
     check_no_overflow(R, page, '1440 조과 등록(AI 결과)')
     R.check('[add-desktop] 콘솔 오류 0건 · pageerror 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
     ctx.close()
+
+    # 1920×1080 — 같은 680px 중앙 컬럼, 어느 스크롤 위치에서도 좌우 대칭
+    ctx2 = browser.new_context(viewport={'width': 1920, 'height': 1080}, locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx2.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    p1920 = ctx2.new_page()
+    st2 = {'console': [], 'pageerrors': []}
+    attach_listeners(p1920, st2)
+    p1920.goto(base + '/#/add', wait_until='networkidle')
+    p1920.wait_for_selector('#species-results .species-result', timeout=10000)
+    time.sleep(0.25)
+    g1920, probes1920 = scroll_probe(p1920, '1920')
+    R.check('[add-1920] 1920×1080 — 680px 중앙 컬럼(좌우 620px 대칭) · 상/중/하 스크롤 모두 빈 여백 0 · sticky 0',
+            g1920['form']['w'] == 680 and g1920['form']['l'] == 620 and g1920['vw'] - g1920['form']['r'] == 620
+            and all(ok for _, ok, _ in probes1920) and g1920['heads'] == EXPECT_HEADS,
+            str([(lbl, ok, g['form']['l'], g['vw'] - g['form']['r']) for lbl, ok, g in probes1920]))
+    R.check('[add-1920] 콘솔 오류 0건 · pageerror 0건', len(st2['console']) == 0 and len(st2['pageerrors']) == 0, str(st2['console'][:2] + st2['pageerrors'][:2]))
+    ctx2.close()
+
+    # 모바일 390×660 — 같은 단일 컬럼(여백 14px 대칭), 순서 동일, 상/중/하 빈 여백 0
+    ctx3 = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                               locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx3.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    m = ctx3.new_page()
+    st3 = {'console': [], 'pageerrors': []}
+    attach_listeners(m, st3)
+    m.goto(base + '/#/add', wait_until='networkidle')
+    m.wait_for_selector('#species-results .species-result', timeout=10000)
+    time.sleep(0.25)
+    gm, probes_m = scroll_probe(m, '390')
+    R.check('[add-mobile] 390×660 — 단일 컬럼(폭 362 · 좌우 14px 대칭) · 순서 동일 · 상/중/하 스크롤 빈 여백 0 · sticky 0',
+            gm['form']['w'] <= 363 and gm['form']['l'] == 14 and gm['vw'] - gm['form']['r'] == 14
+            and gm['heads'] == EXPECT_HEADS and single_col_ok(gm, 400)
+            and all(ok for _, ok, _ in probes_m) and gm['cards'][0]['h'] <= 230,
+            str({'form': gm['form'], 'heads': gm['heads'], 'photoH': gm['cards'][0]['h'], 'probes': [(l, ok) for l, ok, _ in probes_m]}))
+    R.check('[add-mobile] 하단 등록 요약 카드 + 풀폭 CTA 가 문서 맨 끝 · 네이티브 컨트롤 0건 · 콘솔 오류 0건',
+            gm['btn'] and gm['btn']['inLastCard'] and gm['btn']['w'] >= gm['cards'][-1]['w'] - 32
+            and gm['cards'][-1]['head'] == '등록 요약' and gm['nativeCtrl'] == 0
+            and len(st3['console']) == 0 and len(st3['pageerrors']) == 0,
+            str({'btn': gm['btn'], 'last': gm['cards'][-1]}))
+    ctx3.close()
 
 
 def run_theme_check(R, browser, base):
@@ -2356,7 +2488,7 @@ def run_theme_check(R, browser, base):
     html = requests.get(base + '/').text
     R.check('[theme] FOUC 방지: fdx_theme 인라인 스크립트가 </head> 안 · stylesheet 링크보다 먼저',
             html.index("localStorage.getItem('fdx_theme')") < html.index('</head>')
-            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261228g'), 'order')
+            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261228h'), 'order')
 
     # 로그인 후 도감에서 4개 스킨 전환
     uname = f'qa_theme_{int(time.time()) % 100000}'
@@ -2464,7 +2596,7 @@ def run_heic_exif_check(R, browser, base):
     }
     b64 = {k: base64.b64encode(v).decode() for k, v in files.items()}
     res = page.evaluate("""async (b64s) => {
-      const m = await import('/exif.js?v=20261228g');
+      const m = await import('/exif.js?v=20261228h');
       const out = {};
       for (const [k, s] of Object.entries(b64s)) {
         const bin = atob(s); const u8 = new Uint8Array(bin.length);
@@ -2505,26 +2637,35 @@ def run_raid_check(R, browser, base):
     ctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
                               locale='ko-KR', timezone_id='Asia/Seoul')
     ctx.add_cookies([{'name': 'fdx_session', 'value': host_cookie, 'url': base}])
+    try:
+        ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=base)
+    except Exception:
+        pass
     page = ctx.new_page()
     store = {'console': [], 'pageerrors': []}
     attach_listeners(page, store)
     dialogs = []
     page.on('dialog', lambda d: (dialogs.append(d.type + ':' + d.message), d.dismiss()))
 
-    # 1) 랭킹 탭 서브탭 → 레이드 목록(빈 상태)
+    # 1) 하단 '레이드' 단독 메뉴 → 레이드 목록(빈 상태) · 랭킹 내부 서브탭 제거 확인
     page.goto(base + '/#/rankings', wait_until='networkidle')
     page.wait_for_selector('#view-rankings .rank-tab', timeout=10000)
-    R.check('[raid] 랭킹 탭 상단 서브탭 = 전체 랭킹 | 레이드 (전체 랭킹 활성)',
-            [norm(t) for t in page.locator('#view-rankings .rank-subnav-item').all_inner_texts()] == ['전체 랭킹', '레이드']
-            and 'is-active' in (page.get_attribute('#view-rankings .rank-subnav-item[data-subnav="all"]', 'class') or '')
-            and 'is-active' not in (page.get_attribute('#view-rankings .rank-subnav-item[data-subnav="raids"]', 'class') or ''))
-    page.click('#view-rankings .rank-subnav-item[data-subnav="raids"]')
+    R.check('[raid] 랭킹 화면: 내부 서브탭 제거(중복 메뉴 0건) · 랭킹 탭 활성 · 레이드 뷰 숨김',
+            page.locator('.rank-subnav, .rank-subnav-item').count() == 0
+            and 'is-active' in (page.get_attribute('.bottom-tab[data-tab="rankings"]', 'class') or '')
+            and page.is_visible('#view-rankings') and not page.is_visible('#view-raids'))
+    R.check('[raid] 모바일 하단 6탭에 레이드 단독 메뉴 추가(도감·등록·기록·레이드·랭킹·통계)',
+            [norm(t) for t in page.locator('.bottom-tab').all_inner_texts()] == ['도감', '등록', '기록', '레이드', '랭킹', '통계'])
+    page.click('.bottom-tab[data-tab="raids"]')
     wait_until(lambda: page.url.endswith('#/raids') and page.locator('#raids-body .raid-empty, #raids-body .raid-card').count() > 0, 8)
-    R.check('[raid] 레이드 서브탭 클릭 → #/raids 이동 · 빈 상태 안내 + 상단 CTA 2버튼(+ 레이드 만들기 · 초대 코드로 참가)',
-            page.url.endswith('#/raids') and page.is_visible('#raid-create-btn') and page.is_visible('#raid-join-btn')
+    R.check('[raid] 하단 레이드 탭 클릭 → #/raids 이동 · #view-raids 노출 · 빈 상태 안내 + 상단 CTA 2버튼(+ 레이드 만들기 · 초대 코드로 참가)',
+            page.url.endswith('#/raids') and page.is_visible('#view-raids') and not page.is_visible('#view-rankings')
+            and page.is_visible('#raid-create-btn') and page.is_visible('#raid-join-btn')
             and '아직 참여 중인 레이드가 없습니다' in page.inner_text('#raids-body'))
-    R.check('[raid] 랭킹 서브탭 활성 = 레이드', 'is-active' in (page.get_attribute('#view-rankings .rank-subnav-item[data-subnav="raids"]', 'class') or ''))
-    R.check('[raid] 레이드 화면 네이티브 컨트롤 0건', page.evaluate("""() => document.querySelectorAll('#view-rankings select, #view-rankings datalist, #view-rankings input[type="datetime-local"], #view-rankings input[type="date"], #view-rankings input[type="time"]').length""") == 0)
+    R.check('[raid] 하단 레이드 탭 활성 + 레이드 화면 제목 "레이드"',
+            'is-active' in (page.get_attribute('.bottom-tab[data-tab="raids"]', 'class') or '')
+            and norm(page.inner_text('#view-raids .view-title')) == '레이드')
+    R.check('[raid] 레이드 화면 네이티브 컨트롤 0건', page.evaluate("""() => document.querySelectorAll('#view-raids select, #view-raids datalist, #view-raids input[type="datetime-local"], #view-raids input[type="date"], #view-raids input[type="time"]').length""") == 0)
     check_no_overflow(R, page, '390 레이드 목록(빈 상태)')
 
     # 2) 레이드 만들기 모달 — 커스텀 날짜·시간 피커 재사용
@@ -2560,11 +2701,52 @@ def run_raid_check(R, browser, base):
     R.check('[raid] 제목 비움 제출 → 인라인 오류(#rc-error) · native alert 0건',
             page.is_visible('#rc-error') and '제목을 입력' in page.inner_text('#rc-error') and len(dialogs) == 0)
     page.fill('#rc-title', '주말 시화방조제 우럭 대전')
+    # navigator.share 지원 시(모바일 브라우저) 공유하기 버튼 노출 확인 — 헤드리스 Chromium 은 미지원이라 스텁으로 검증
+    native_share = page.evaluate("() => typeof navigator.share")
+    page.evaluate("""() => { window.__fdxShared = null; try { Object.defineProperty(navigator, 'share', { value: async (d) => { window.__fdxShared = d; }, configurable: true }); } catch (e) {} }""")
     page.click('#rc-submit')
+    wait_until(lambda: page.locator('#raid-share-modal').count() == 1, 12)
+    share_code = norm(page.inner_text('#raid-share-code'))
+    share_link = page.input_value('#raid-share-link')
+    share_txt = page.inner_text('#raid-share-modal')
+    R.check('[raid] 만들기 제출 → 곧바로 초대 안내 모달(#raid-share-modal) · 방 상세로 자동 이동하지 않음 · 6자리 코드·초대 링크 전체 텍스트',
+            page.url.endswith('#/raids') and page.locator('.raid-hero').count() == 0
+            and bool(re.fullmatch(r'[A-Z0-9]{6}', share_code)) and share_link == f'{base}/#/raids/join/{share_code}'
+            and share_code in share_txt and '레이드를 만들었습니다' in share_txt and '주말 시화방조제 우럭 대전' in share_txt,
+            f'{share_code} {share_link}')
+    R.check('[raid] 초대 모달 버튼 — 초대 링크 복사 · 코드만 복사 · 공유하기(지원 시) · 레이드 방으로 들어가기',
+            page.is_visible('#raid-invite-copy-link') and page.is_visible('#raid-invite-copy-code')
+            and page.is_visible('#raid-invite-open') and page.is_visible('#raid-invite-share'),
+            f'native_share={native_share} shareBtn={page.locator("#raid-invite-share").count()}')
+    page.click('#raid-invite-share')
+    shared = page.evaluate('() => window.__fdxShared')
+    R.check('[raid] 공유하기 클릭 → navigator.share 호출(제목·코드 포함 문구·초대 링크 URL)',
+            bool(shared) and shared.get('url') == share_link and share_code in (shared.get('text') or '')
+            and '주말 시화방조제 우럭 대전' in (shared.get('title') or ''),
+            str(shared)[:200])
+    page.click('#raid-invite-copy-link')
+    R.check('[raid] 초대 모달 — 초대 링크 복사 클릭 → 토스트 안내',
+            wait_until(lambda: any('초대 링크' in t for t in page.locator('.toast').all_inner_texts()), 4),
+            str(page.locator('.toast').all_inner_texts()))
+    clip_link = None
+    try:
+        clip_link = page.evaluate("async () => { try { return await navigator.clipboard.readText(); } catch (e) { return ''; } }")
+    except Exception:
+        pass
+    page.click('#raid-invite-copy-code')
+    R.check('[raid] 초대 모달 — 코드만 복사 클릭 → 토스트 안내(코드 포함)',
+            wait_until(lambda: any(share_code in t and '복사' in t for t in page.locator('.toast').all_inner_texts()), 4),
+            str(page.locator('.toast').all_inner_texts()))
+    if clip_link:
+        R.check('[raid] 초대 모달 — 초대 링크 복사 시 클립보드에 전체 초대 링크 저장', clip_link == share_link, clip_link)
+    page.click('#raid-invite-open')
     wait_until(lambda: '#/raids/' in page.url and page.locator('.raid-hero').count() == 1, 12)
-    R.check('[raid] 만들기 제출 → #/raids/:id 방 상세 이동 · 생성 성공', page.locator('.raid-hero').count() == 1 and '/raids/' in page.url, page.url)
+    R.check('[raid] 레이드 방으로 들어가기 → #/raids/:id 방 상세 이동 · 생성 성공 · 하단 레이드 탭 활성',
+            page.locator('.raid-hero').count() == 1 and '/raids/' in page.url
+            and 'is-active' in (page.get_attribute('.bottom-tab[data-tab="raids"]', 'class') or ''), page.url)
     rid = int(page.url.split('#/raids/')[1].split('?')[0])
     code = norm(page.inner_text('#raid-code'))
+    R.check('[raid] 모달 초대 코드 = 방 상세 초대 코드 일치', code == share_code, f'{code} / {share_code}')
 
     # 3) 방 상세 — 요약 헤더 · 초대 코드 · 리더보드 3탭 · 방장 관리 · 빈 상태
     hero_txt = norm(page.inner_text('.raid-hero'))
@@ -2619,6 +2801,7 @@ def run_raid_check(R, browser, base):
     R.check('[raid] 피드·화면에 포인트명·메모·좌표 비노출', '비밀포인트' not in page.content() and '비밀메모' not in page.content())
 
     # 5) 초대 링크·코드 복사 → 토스트
+    wait_until(lambda: page.locator('.toast').count() == 0, 6)
     page.click('#raid-copy-link')
     R.check('[raid] 초대 링크 복사 클릭 → 토스트 안내', wait_until(lambda: any('초대 링크' in t for t in page.locator('.toast').all_inner_texts()), 4),
             str(page.locator('.toast').all_inner_texts()))
@@ -2648,6 +2831,9 @@ def run_raid_check(R, browser, base):
     R.check('[raid] 가입 후 자동으로 초대 확인 화면(#/raids/join/CODE) — 방 제목·코드·방장·기간·주력 기준·멤버 수',
             '/raids/join/' in mpage.url and '주말 시화방조제 우럭 대전' in inv_txt and code in inv_txt
             and '레이드방장' in inv_txt and '대물왕' in inv_txt and '1명' in inv_txt, inv_txt[:240])
+    R.check('[raid] 초대 확인 화면에서도 하단 레이드 탭 활성 · #view-raids · 상단 레이드 화면',
+            'is-active' in (mpage.get_attribute('.bottom-tab[data-tab="raids"]', 'class') or '')
+            and mpage.is_visible('#view-raids') and not mpage.is_visible('#view-rankings'))
     check_no_overflow(R, mpage, '390 초대 확인 화면')
     mpage.click('#raid-invite-join')
     wait_until(lambda: mpage.locator('.raid-hero').count() == 1 and '/join/' not in mpage.url, 10)
@@ -2800,9 +2986,64 @@ def run_raid_check(R, browser, base):
     page.screenshot(path=str(SHOTS / 'mobile-raids-list.png'))
     shot_l = png_info(SHOTS / 'mobile-raids-list.png')
     R.check('[raid] 스크린샷 mobile-raids-list.png (390×660)', shot_l and shot_l.get('w') == 390 and shot_l.get('h') == 660, str(shot_l))
+    page.screenshot(path=str(SHOTS / 'mobile-raid-nav.png'))
+    shot_nav = png_info(SHOTS / 'mobile-raid-nav.png')
+    R.check('[raid] 스크린샷 mobile-raid-nav.png (390×660 · 하단 6탭에 레이드 활성 노출)',
+            shot_nav and shot_nav.get('w') == 390 and shot_nav.get('h') == 660
+            and 'is-active' in (page.get_attribute('.bottom-tab[data-tab="raids"]', 'class') or ''), str(shot_nav))
     check_no_overflow(R, page, '390 레이드 목록')
     R.check('[raid] 목록 카드에 방 제목·기간·수역·멤버 수·내 순위·초대 코드 표시',
             '#제목' not in list_txt and re.search(r'[A-Z0-9]{6}', list_txt) is not None and '멤버' in list_txt and '내 순위' in list_txt)
+
+    # 진행 중 카드에만 '초대 링크' 버튼 — 1탭 복사 + 카드 이동과 분리(stopPropagation)
+    R.check('[raid] 목록 카드 — 진행 중 카드에만 초대 링크 버튼(1개) · 종료된 카드에는 없음',
+            page.locator('.raid-card:not(.is-ended) [data-raid-invite]').count() == 1
+            and page.locator('.raid-card.is-ended [data-raid-invite]').count() == 0
+            and norm(page.inner_text('.raid-card:not(.is-ended) [data-raid-invite]')) == '초대 링크')
+    new_code = r_new.json()['raid']['code']
+    page.evaluate('() => window.scrollTo(0, 0)')
+    wait_until(lambda: page.locator('.toast').count() == 0, 6)
+    page.locator('.raid-card:not(.is-ended) [data-raid-invite]').click()
+    R.check('[raid] 카드 초대 링크 버튼 클릭 → 카드 이동 없이(#/raids 유지) 토스트 안내',
+            wait_until(lambda: any('초대 링크' in t for t in page.locator('.toast').all_inner_texts()), 4)
+            and page.url.endswith('#/raids'), f'{page.url} {page.locator(".toast").all_inner_texts()}')
+    clip_card = None
+    try:
+        clip_card = page.evaluate("async () => { try { return await navigator.clipboard.readText(); } catch (e) { return ''; } }")
+    except Exception:
+        pass
+    if clip_card:
+        R.check('[raid] 카드 초대 링크 버튼 — 클립보드에 해당 레이드 초대 링크 저장',
+                clip_card == f'{base}/#/raids/join/{new_code}', f'{clip_card} vs {new_code}')
+
+    # 데스크톱 1440×900 — 상단 내비 레이드 단독 메뉴 + desktop-raid-nav.png
+    dctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
+    dctx.add_cookies([{'name': 'fdx_session', 'value': host_cookie, 'url': base}])
+    dpage = dctx.new_page()
+    dstore = {'console': [], 'pageerrors': []}
+    attach_listeners(dpage, dstore)
+    dpage.goto(base + '/#/rankings', wait_until='networkidle')
+    dpage.wait_for_selector('#view-rankings .rank-tab', timeout=10000)
+    R.check('[raid] 데스크톱 상단 6탭(레이드 포함) · 랭킹 화면 내부 서브탭 0건',
+            [norm(t) for t in dpage.locator('.top-tab').all_inner_texts()] == ['도감', '등록', '기록', '레이드', '랭킹', '통계']
+            and dpage.locator('.rank-subnav, .rank-subnav-item').count() == 0
+            and 'is-active' in (dpage.get_attribute('.top-tab[data-tab="rankings"]', 'class') or ''))
+    dpage.click('.top-tab[data-tab="raids"]')
+    wait_until(lambda: dpage.url.endswith('#/raids') and dpage.locator('#view-raids .raid-card').count() == 2, 8)
+    R.check('[raid] 데스크톱 상단 레이드 탭 클릭 → #/raids · #view-raids · 상단 레이드 활성(랭킹 비활성)',
+            dpage.is_visible('#view-raids') and 'is-active' in (dpage.get_attribute('.top-tab[data-tab="raids"]', 'class') or '')
+            and 'is-active' not in (dpage.get_attribute('.top-tab[data-tab="rankings"]', 'class') or ''))
+    wait_until(lambda: dpage.locator('.toast').count() == 0, 5)
+    time.sleep(0.25)
+    dpage.screenshot(path=str(SHOTS / 'desktop-raid-nav.png'))
+    shot_dnav = png_info(SHOTS / 'desktop-raid-nav.png')
+    R.check('[raid] 스크린샷 desktop-raid-nav.png (1440×900 · 상단 6탭 레이드 활성 + 카드 초대 링크 버튼)',
+            shot_dnav and shot_dnav.get('w') == 1440 and shot_dnav.get('h') == 900
+            and dpage.locator('#view-raids [data-raid-invite]').count() == 1, str(shot_dnav))
+    check_no_overflow(R, dpage, '1440 레이드 목록')
+    R.check('[raid] 데스크톱 레이드 목록 콘솔 오류 0건 · pageerror 0건',
+            len(dstore['console']) == 0 and len(dstore['pageerrors']) == 0, str(dstore['console'][:2] + dstore['pageerrors'][:2]))
+    dctx.close()
 
     # 13) 방장 삭제 — 종료된 방 상세에서 삭제 → 목록에 진행 중 1개만 남음
     page.locator('.raid-card.is-ended').first.click()
