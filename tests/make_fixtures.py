@@ -6,6 +6,7 @@ catch_heic.heic 은 libheif 예제 샘플(https://github.com/strukturag/libheif/
 
 실행: python3 tests/make_fixtures.py
 """
+import struct
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -63,6 +64,58 @@ def make_scene(w=1600, h=1200):
     return img.filter(ImageFilter.GaussianBlur(0.6))
 
 
+# ── HEIC(ISO BMFF) Exif 아이템 픽스처 — exif.js HEIC 파서 검증용 ──
+# 실제 HEIC 디코딩은 libheif 예제(catch_heic.heic)로 검증하고, 이 파일들은 컨테이너 구조만 갖춘
+# 합성 HEIC 로 Exif 아이템(iinf/infe + iloc + idat/mdat) 탐색을 검증한다.
+
+def _box(typ, payload):
+    return struct.pack('>I', 8 + len(payload)) + typ + payload
+
+
+def _tiff_exif_bytes(dt='2026:12:21 05:30:12', lat=(33.0, 29.0, 57.6), lon=(126.0, 31.0, 52.2)):
+    exif = Image.Exif()
+    exif[0x010F] = 'FishCam'
+    exif[0x0110] = 'FD-1'
+    exif[0x0132] = dt
+    exif[0x8769] = {0x9003: dt, 0x9004: dt}
+    exif[0x8825] = {1: 'N', 2: lat, 3: 'E', 4: lon}
+    raw = exif.tobytes()
+    return raw[6:] if raw.startswith(b'Exif\x00\x00') else raw
+
+
+def _heic_container(exif_item, method=0):
+    ftyp = _box(b'ftyp', b'heic' + struct.pack('>I', 0) + b'mif1heic')
+    infe = _box(b'infe', b'\x02\x00\x00\x00' + struct.pack('>HH', 1, 0) + b'Exif' + b'\x00')
+    iinf = _box(b'iinf', b'\x00\x00\x00\x00' + struct.pack('>H', 1) + infe)
+
+    def make_meta(extent_offset):
+        iloc_payload = b'\x01\x00\x00\x00' + bytes([0x44, 0x00]) + struct.pack('>H', 1)
+        iloc_payload += struct.pack('>HHH', 1, method, 0) + struct.pack('>H', 1)
+        iloc_payload += struct.pack('>II', extent_offset, len(exif_item))
+        children = iinf + _box(b'iloc', iloc_payload)
+        if method == 1:
+            children += _box(b'idat', exif_item)
+        return _box(b'meta', b'\x00\x00\x00\x00' + children)
+
+    if method == 1:
+        return ftyp + make_meta(0)
+    meta0 = make_meta(0)
+    data_off = len(ftyp) + len(meta0) + 8  # mdat 헤더 8바이트 뒤
+    return ftyp + make_meta(data_off) + _box(b'mdat', exif_item)
+
+
+def make_heic_exif_fixtures(out=None):
+    out = out or OUT
+    tiff = _tiff_exif_bytes()
+    item = struct.pack('>I', 0) + tiff  # exif_tiff_header_offset(4) + TIFF
+    (out / 'catch_heic_exif.heic').write_bytes(_heic_container(item, method=0))
+    (out / 'catch_heic_exif_idat.heic').write_bytes(_heic_container(item, method=1))
+    (out / 'catch_heic_broken.heic').write_bytes(
+        _box(b'ftyp', b'heic' + struct.pack('>I', 0) + b'mif1heic')
+        + _box(b'meta', b'\x00\x00\x00\x00' + _box(b'iinf', b'\x00\x00\x00\x00\x00\x00'))
+    )
+
+
 def main():
     img = make_scene()
     exif = Image.Exif()
@@ -89,6 +142,7 @@ def main():
     r2, g2, b2 = big.split()
     b2 = b2.point(lambda v: min(255, v + 40))
     Image.merge('RGB', (r2, g2, b2)).save(OUT / 'catch_large_6_8mb.jpg', quality=89)
+    make_heic_exif_fixtures(OUT)
     print('fixtures written to', OUT)
 
 

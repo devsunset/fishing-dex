@@ -11,6 +11,7 @@
 """
 import base64
 import io
+import os
 import re
 import struct
 import sys
@@ -23,6 +24,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _server import ROOT, DevServer, reset_db  # noqa: E402
+from _gemini_mock import GeminiMock  # noqa: E402
 
 SHOTS = Path('/workspace/downloads/fishing-dex')
 EXTRAS = SHOTS / 'extras'
@@ -131,12 +133,12 @@ def run_source_checks(R):
     R.check('[source] index.html 에 favicon.svg 참조 없음', 'favicon.svg' not in html and not (ROOT / 'public' / 'favicon.svg').exists())
     R.check('[source] index.html 새 아이콘 링크 5종 + manifest + theme-color #0E1B26 + 헤더 아이콘 img',
             all(k in html for k in [
-                '/favicon.ico?v=20261228e', '/favicon-32.png?v=20261228e', '/favicon-16.png?v=20261228e',
-                '/apple-touch-icon.png?v=20261228e', '/manifest.webmanifest?v=20261228e',
+                '/favicon.ico?v=20261228f', '/favicon-32.png?v=20261228f', '/favicon-16.png?v=20261228f',
+                '/apple-touch-icon.png?v=20261228f', '/manifest.webmanifest?v=20261228f',
                 '<meta name="theme-color" content="#0E1B26">',
-                '<img src="/icons/icon-192.png?v=20261228e"',
+                '<img src="/icons/icon-192.png?v=20261228f"',
             ]))
-    R.check('[source] 버전 20261228e 통일 (20261228c·d 잔존 0건)', '20261228c' not in src and '20261228d' not in src and '?v=20261228e' in html)
+    R.check('[source] 버전 20261228f 통일 (c·d·e 잔존 0건)', all(v not in src for v in ['20261228c', '20261228d', '20261228e']) and '?v=20261228f' in html)
     R.check('[source] 사진 단일 메모리 읽기: handlePhotoFile file.arrayBuffer() 1회 → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in js
             and 'await readExifFromFile(exifBlob)' in js
@@ -159,6 +161,23 @@ def run_source_checks(R):
     R.check('[source] 매직 바이트 HEIC 우선: ftyp heic/mif1/heix 헤더면 image/jpeg 여도 무조건 HEIC 변환',
             "const magicHeic = !!(sniff && sniff.kind === 'heic');" in js
             and 'const isHeic = magicHeic || HEIC_MIME_RE.test(type) || HEIC_EXT_RE.test(name);' in js)
+    css = (ROOT / 'public' / 'styles.css').read_text(encoding='utf-8')
+    exif_js = (ROOT / 'public' / 'exif.js').read_text(encoding='utf-8')
+    R.check('[source] 스킨 4종: html[data-theme] 토큰 + fdx_theme + 인라인 초기화(head) + 로그인 버튼 + 프로필 그리드',
+            all(k in css for k in ['html[data-theme="ivory"]', 'html[data-theme="dark"]', 'html[data-theme="ocean"]', '--page: #0F1318', '--page: #0B1822'])
+            and all(k in js for k in ['fdx_theme', 'applyTheme', 'cycleTheme', 'data-theme-opt', 'theme-grid'])
+            and "localStorage.getItem('fdx_theme')" in html and 'id="login-theme-btn"' in html
+            and html.index("localStorage.getItem('fdx_theme')") < html.index('</head>'))
+    R.check('[source] AI 판별 카드: startAiIdentify · 후보 탭 자동선택 · 다시 판별 · 새 어종 버튼 · 로딩 스켈레톤',
+            all(k in js for k in ['startAiIdentify', 'renderAiIdentifyCard', 'ai-spinner', 'ai-skeleton', 'data-ai-cand',
+                                  'data-ai-action="retry"', 'data-ai-action="new-species"', "api('/api/identify'", 'ai-cand-conf'])
+            and all(k in css for k in ['.ai-card', '.ai-cand', '.ai-skeleton', '.ai-new-species']))
+    R.check('[source] 스킨 대비: 하드코딩 #fff 글자 위험 제거(btn-primary·chip active·toast 등 시맨틱 토큰) + 조과 등록 2열',
+            all(k in css for k in ['--primary-bg:', '--on-ink:', '--on-accent:', '.add-layout', '.add-card', '.add-step'])
+            and 'color: #fff; font-weight: 600; }' not in css.replace('.chip.is-active { background: var(--ink); color: var(--on-ink);', ''))
+    R.check('[source] HEIC EXIF: exif.js 가 ISO BMFF(meta·iinf·infe Exif·iloc·idat) 와 idat/file offset 을 탐색',
+            all(k in exif_js for k in ['parseHeicExif', 'findExifItemId', 'findItemLocation', 'isHeicHeader', 'exif_tiff_header_offset', "'infe'"])
+            and "b.type === 'idat'" in exif_js and 'if (!convertedFromHeic)' not in js)
 
 
 def png_info(path):
@@ -324,7 +343,7 @@ def run_desktop_flow(R, browser, base):
     # 새 앱 아이콘(2번) · 파비콘 · manifest · 헤더 로고
     icon_paths = ['/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                   '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']
-    icon_res = {p: requests.get(f'{base}{p}?v=20261228e', timeout=10) for p in icon_paths}
+    icon_res = {p: requests.get(f'{base}{p}?v=20261228f', timeout=10) for p in icon_paths}
     R.check('[desktop] 새 아이콘·파비콘·manifest HTTP 200 (7종)', all(r.status_code == 200 for r in icon_res.values()),
             str({p: r.status_code for p, r in icon_res.items()}))
     R.check('[desktop] PNG 크기 검증(512/192/180/32/16) + ICO 멀티(16·32)',
@@ -344,7 +363,7 @@ def run_desktop_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: r.width, h: r.height, nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[desktop] 헤더 로고 = 2번 아이콘 img(28×28) 정상 로드',
-            logo and 'icons/icon-192.png?v=20261228e' in logo['src'] and logo['complete'] and logo['nw'] > 0
+            logo and 'icons/icon-192.png?v=20261228f' in logo['src'] and logo['complete'] and logo['nw'] > 0
             and round(logo['w']) == 28 and round(logo['h']) == 28, str(logo))
     check_no_overflow(R, page, 'desktop 도감 바다')
     R.check('[desktop] 도감 헤드: 바다 90 활성 탭 + 수집률 0 / 90', '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'))
@@ -1131,7 +1150,7 @@ def run_mobile_flow(R, browser, base):
       const r = i.getBoundingClientRect();
       return { src: i.getAttribute('src'), w: Math.round(r.width), h: Math.round(r.height), nw: i.naturalWidth, complete: i.complete }; }""")
     R.check('[mobile-390] 헤더 로고 = 2번 아이콘 img(26×26) 정상 로드',
-            logo_m and 'icons/icon-192.png?v=20261228e' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
+            logo_m and 'icons/icon-192.png?v=20261228f' in logo_m['src'] and logo_m['complete'] and logo_m['nw'] > 0
             and logo_m['w'] == 26 and logo_m['h'] == 26, str(logo_m))
     check_no_overflow(R, page, '390 도감 바다')
     fold = page.evaluate("""() => {
@@ -1575,10 +1594,10 @@ def run_photo_decode_check(R, browser, base):
     r = requests.get(base + '/')
     html = r.text
     R.check('[cache] / HTML Cache-Control: no-cache', 'no-cache' in (r.headers.get('cache-control') or ''), r.headers.get('cache-control'))
-    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228e',
-            all(q in html for q in ['/styles.css?v=20261228e', '/app.js?v=20261228e', '/favicon.ico?v=20261228e',
-                                    '/favicon-32.png?v=20261228e', '/favicon-16.png?v=20261228e',
-                                    '/apple-touch-icon.png?v=20261228e', '/manifest.webmanifest?v=20261228e']))
+    R.check('[cache] index.html: styles.css·app.js·새 아이콘·manifest 에 ?v=20261228f',
+            all(q in html for q in ['/styles.css?v=20261228f', '/app.js?v=20261228f', '/favicon.ico?v=20261228f',
+                                    '/favicon-32.png?v=20261228f', '/favicon-16.png?v=20261228f',
+                                    '/apple-touch-icon.png?v=20261228f', '/manifest.webmanifest?v=20261228f']))
     for path in ['/styles.css', '/app.js', '/exif.js', '/silhouettes.js', '/vendor/heic-to.csp.js',
                  '/favicon.ico', '/favicon-32.png', '/favicon-16.png', '/apple-touch-icon.png',
                  '/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest']:
@@ -1588,8 +1607,9 @@ def run_photo_decode_check(R, browser, base):
     cc_html = requests.get(base + '/index.html').headers.get('cache-control') or ''
     R.check('[cache] /index.html → no-cache', 'no-cache' in cc_html, cc_html)
     csp = r.headers.get('content-security-policy') or ''
-    R.check('[cache] CSP: script-src self 유지(unsafe-eval 없음) + worker-src self blob (HEIC 변환 워커)',
-            "script-src 'self';" in csp and "worker-src 'self' blob:" in csp and 'unsafe-eval' not in csp, csp)
+    R.check('[cache] CSP: script-src self + 인라인 스킨 스크립트 sha256 해시(unsafe-inline·unsafe-eval 없음) + worker-src self blob',
+            "script-src 'self' 'sha256-" in csp and "worker-src 'self' blob:" in csp
+            and 'unsafe-eval' not in csp and "script-src 'self' 'unsafe-inline'" not in csp, csp)
     ico = requests.get(base + '/favicon.ico')
     ico_img = Image.open(io.BytesIO(ico.content))
     svg_r = requests.get(base + '/favicon.svg')
@@ -1629,7 +1649,7 @@ def run_photo_decode_check(R, browser, base):
                fit: getComputedStyle(img).objectFit };
     }""")
     R.check('[icon] 헤더 로고: 2번 아이콘 img 정상 로드 · 정사각(26×26) · 둥근 마스크(6px) · object-fit cover',
-            bool(mark) and 'icons/icon-192.png?v=20261228e' in mark['src'] and mark['complete'] and mark['nw'] > 0
+            bool(mark) and 'icons/icon-192.png?v=20261228f' in mark['src'] and mark['complete'] and mark['nw'] > 0
             and abs(mark['w'] - mark['h']) <= 1 and 24 <= mark['w'] <= 30 and mark['radius'] == '6px' and mark['fit'] == 'cover', str(mark))
 
     # #/add 기본 화면: 라벨 정리 · 미등록 반복 배지 제거 · 넘침 없음
@@ -1948,6 +1968,474 @@ def run_delete_recalc_check(R, browser, base):
     ctx.close()
 
 
+
+# ═══════════════════════════════════════════════════════════════════
+#  2026-12-28f — AI 어종 판별 · 조과 등록 2열 리디자인 · 화면 스킨 4종
+# ═══════════════════════════════════════════════════════════════════
+
+THEME_EXPECT = {
+    'light': {'page': 'rgb(255, 255, 255)', 'card': 'rgb(255, 255, 255)', 'meta': '#FFFFFF', 'label': '라이트'},
+    'ivory': {'page': 'rgb(250, 246, 238)', 'card': 'rgb(250, 246, 238)', 'meta': '#FAF6EE', 'label': '아이보리'},
+    'dark': {'page': 'rgb(15, 19, 24)', 'card': 'rgb(23, 29, 37)', 'meta': '#0F1318', 'label': '다크'},
+    'ocean': {'page': 'rgb(11, 24, 34)', 'card': 'rgb(16, 35, 49)', 'meta': '#0B1822', 'label': '딥 오션'},
+}
+
+AI_CLASS_JS = """() => { const c = document.querySelector('#ai-identify .ai-card'); return c ? c.className : ''; }"""
+
+CONTRAST_JS = r"""() => {
+  function parse(c) {
+    const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null;
+    const p = m[1].split(',').map(s => parseFloat(s.trim()));
+    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+  }
+  function lum(c) {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+  function blend(fg, bg) {
+    const a = fg.a;
+    return { r: fg.r * a + bg.r * (1 - a), g: fg.g * a + bg.g * (1 - a), b: fg.b * a + bg.b * (1 - a), a: 1 };
+  }
+  function bgOf(el) {
+    const layers = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const cs = getComputedStyle(cur);
+      const c = parse(cs.backgroundColor);
+      if (c && c.a > 0.01) {
+        if (c.a >= 0.99) { let base = c; for (const l of layers.reverse()) base = blend(l, base); return base; }
+        layers.push(c);
+      }
+      cur = cur.parentElement;
+    }
+    let base = parse(getComputedStyle(document.body).backgroundColor) || { r: 255, g: 255, b: 255, a: 1 };
+    if (base.a < 0.99) base = { r: 255, g: 255, b: 255, a: 1 };
+    for (const l of layers.reverse()) base = blend(l, base);
+    return base;
+  }
+  function ratio(a, b) { const l1 = lum(a), l2 = lum(b); const hi = Math.max(l1, l2), lo = Math.min(l1, l2); return (hi + 0.05) / (lo + 0.05); }
+  const out = [];
+  for (const el of document.querySelectorAll('body *')) {
+    if (el.closest('[hidden], .visually-hidden, svg, script, style, noscript')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    let own = '';
+    for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) { own = n.textContent.trim().slice(0, 24); break; }
+    if (!own) continue;
+    if (parseFloat(cs.opacity) < 0.3) continue;
+    const fg0 = parse(cs.color); if (!fg0) continue;
+    const bg = bgOf(el);
+    const fg = fg0.a < 0.99 ? blend(fg0, bg) : fg0;
+    const cr = ratio(fg, bg);
+    if (cr < 2.0) out.push({ t: own, cls: (el.className && String(el.className).slice(0, 40)) || el.tagName, cr: Math.round(cr * 100) / 100, fg: cs.color });
+  }
+  out.sort((a, b) => a.cr - b.cr);
+  return out.slice(0, 8);
+}"""
+
+KEY_CONTRAST_JS = r"""(sels) => {
+  function parse(c) { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(',').map(s => parseFloat(s.trim())); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; }
+  function lum(c) { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); }
+  function bgOf(el) { let cur = el; while (cur && cur.nodeType === 1) { const c = parse(getComputedStyle(cur).backgroundColor); if (c && c.a >= 0.99) return c; cur = cur.parentElement; } const b = parse(getComputedStyle(document.body).backgroundColor); return b || { r: 255, g: 255, b: 255, a: 1 }; }
+  function ratio(a, b) { const l1 = lum(a), l2 = lum(b); const hi = Math.max(l1, l2), lo = Math.min(l1, l2); return (hi + 0.05) / (lo + 0.05); }
+  const res = {};
+  for (const sel of sels) {
+    const el = document.querySelector(sel);
+    if (!el) { res[sel] = null; continue; }
+    const cs = getComputedStyle(el);
+    const fg = parse(cs.color); const bg = bgOf(el);
+    res[sel] = Math.round(ratio(fg, bg) * 100) / 100;
+  }
+  return res;
+}"""
+
+
+def api_cookie(base, username, password, nickname):
+    s = requests.Session()
+    r = s.post(f'{base}/api/auth/register', json={'username': username, 'password': password, 'display_name': nickname}, timeout=30)
+    assert r.status_code == 201, r.text[:200]
+    return s.cookies.get('fdx_session')
+
+
+def theme_state(page):
+    return page.evaluate("""() => ({
+      theme: document.documentElement.dataset.theme,
+      stored: localStorage.getItem('fdx_theme'),
+      meta: (document.querySelector('meta[name="theme-color"]') || {}).content,
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      loginBg: document.querySelector('#login-view') ? getComputedStyle(document.querySelector('#login-view')).backgroundColor : '',
+      label: (document.querySelector('#login-theme-label') || {}).textContent,
+    })""")
+
+
+def run_ai_identify_check(R, browser, base, mock):
+    print('\n═══ AI 어종 판별 (#/add) 점검 ═══')
+    uname = f'qa_ai_{int(time.time()) % 100000}'
+    cookie = api_cookie(base, uname, 'aipass12', 'AI낚시')
+    ctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                              locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    page.goto(base + '/#/add', wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=12000)
+    page.wait_for_selector('#species-results .species-result', timeout=10000)
+
+    # 1) 민물을 골라 둔 상태에서 사진 업로드 → 로딩 → 후보 → 탭 시 바다/어종 자동 전환
+    page.click('#catch-form .water-btn[data-water="fresh"]')
+    R.check('[ai] 업로드 전 민물 선택 → 민물 45종', wait_until(lambda: page.locator('#species-results .species-result').count() == 45, 5))
+    mock.mode = 'slow'
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_plain.jpg'))
+    page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
+    R.check('[ai] 압축 완료 → AI 카드 로딩 스피너 + 스켈레톤 3줄 + "사진을 분석하는 중"',
+            wait_until(lambda: 'is-loading' in (page.evaluate(AI_CLASS_JS) or ''), 5)
+            and page.locator('#ai-identify .ai-spinner').count() == 1
+            and page.locator('#ai-identify .ai-skeleton i').count() == 3
+            and '사진을 분석하는 중' in page.inner_text('#ai-identify'),
+            page.inner_text('#ai-identify')[:100])
+    R.check('[ai] AI 후보 도착 → is-done 카드', wait_until(lambda: 'is-done' in (page.evaluate(AI_CLASS_JS) or ''), 20), page.evaluate(AI_CLASS_JS))
+    mock.mode = 'ok'
+    cands = page.evaluate("""() => Array.from(document.querySelectorAll('#ai-identify .ai-cand')).map(b => ({
+      id: b.dataset.aiCand, name: b.querySelector('.ai-cand-name').textContent.trim(),
+      water: b.querySelector('.ai-cand-water').textContent.trim(), conf: b.querySelector('.ai-cand-conf').textContent.trim(),
+      reason: (b.querySelector('.ai-cand-reason') || { textContent: '' }).textContent.trim() }))""")
+    R.check('[ai] 후보 2개(환각 9999 제거 · conf 내림차순) · 우럭 88% 바다 · 광어 41% · 이유 한 줄',
+            len(cands) == 2 and cands[0]['id'] == '2' and cands[0]['name'] == '우럭' and cands[0]['conf'] == '88%'
+            and cands[0]['water'] == '바다' and '등지느러미' in cands[0]['reason']
+            and cands[1]['name'] == '광어' and cands[1]['conf'] == '41%', str(cands))
+    check_no_overflow(R, page, '390 AI 판별 카드')
+
+    # 모바일 등록 폼 배치: 체장·무게 2열 / 위도·경도 같은 줄 + 현재 위치 아래 / 네이티브 컨트롤 0건
+    row = page.evaluate("""() => {
+      const q = (s) => document.querySelector(s).getBoundingClientRect();
+      const len = q('#f-length'), wt = q('#f-weight');
+      const la = q('#f-lat'), ln = q('#f-lng'), geo = q('#geo-btn');
+      return { lenTop: Math.round(len.top), wtTop: Math.round(wt.top), lenLeft: Math.round(len.left), wtLeft: Math.round(wt.left),
+               latTop: Math.round(la.top), lngTop: Math.round(ln.top), geoTop: Math.round(geo.top), latLeft: Math.round(la.left), lngLeft: Math.round(ln.left),
+               ctrl: document.querySelectorAll('#view-add select, #view-add datalist, #view-add input[type="datetime-local"], #view-add input[type="date"], #view-add input[type="time"]').length };
+    }""")
+    R.check('[add-mobile] 체장·무게 2열 같은 줄 · 위도·경도 같은 줄 + 현재 위치 버튼 아래 줄 · 네이티브 컨트롤 0건',
+            row['lenTop'] == row['wtTop'] and row['lenLeft'] < row['wtLeft']
+            and row['latTop'] == row['lngTop'] and row['latLeft'] < row['lngLeft']
+            and row['geoTop'] > row['latTop'] and row['ctrl'] == 0, str(row))
+
+    # 스크린샷: mobile-ai-identify.png (390×660)
+    page.evaluate("""() => { const el = document.querySelector('#ai-identify'); const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top - 72), behavior: 'instant' }); }""")
+    wait_until(lambda: page.locator('.toast').count() == 0, 4)
+    time.sleep(0.2)
+    page.screenshot(path=str(SHOTS / 'mobile-ai-identify.png'))
+    shot = png_info(SHOTS / 'mobile-ai-identify.png')
+    R.check('[ai] 스크린샷 mobile-ai-identify.png (390×660)', shot and shot.get('w') == 390 and shot.get('h') == 660, str(shot))
+
+    # 후보 탭 → 바다/민물 자동 전환 + 어종 자동 선택
+    page.click('#ai-identify .ai-cand[data-ai-cand="2"]')
+    R.check('[ai] 후보 탭 → 우럭 자동 선택 + 민물→바다 자동 전환 + 금지체장 배너',
+            wait_until(lambda: '우럭' in norm(page.inner_text('#selected-species'))
+                       and 'is-active' in (page.get_attribute('#catch-form .water-btn[data-water="sea"]', 'class') or '')
+                       and 'is-active' not in (page.get_attribute('#catch-form .water-btn[data-water="fresh"]', 'class') or '')
+                       and '우럭은 23cm 이하' in page.inner_text('#legal-banner'), 5),
+            page.get_attribute('#catch-form .water-btn[data-water="sea"]', 'class') or '')
+    R.check('[ai] 선택된 후보 카드 is-active + aria-selected true',
+            'is-active' in (page.get_attribute('#ai-identify .ai-cand[data-ai-cand="2"]', 'class') or '')
+            and page.get_attribute('#ai-identify .ai-cand[data-ai-cand="2"]', 'aria-selected') == 'true')
+
+    # 다시 판별: 물고기 없음
+    mock.mode = 'not_fish'
+    page.click('#ai-identify [data-ai-action="retry"]')
+    R.check('[ai] 다시 판별(물고기 없음) → 담백한 안내 + 후보 0 + 선택 유지',
+            wait_until(lambda: 'is-done' in (page.evaluate(AI_CLASS_JS) or '') and '찾지 못했어요' in page.inner_text('#ai-identify'), 12)
+            and page.locator('#ai-identify .ai-cand').count() == 0
+            and '우럭' in norm(page.inner_text('#selected-species')), page.inner_text('#ai-identify')[:120])
+
+    # 도감 밖 어종 → 원터치 새 어종 추가
+    mock.mode = 'not_in_dex'
+    page.click('#ai-identify [data-ai-action="retry"]')
+    R.check('[ai] 도감 밖 어종 → "도감 135종 밖" + ‘돗돔’ 새 어종으로 추가 버튼',
+            wait_until(lambda: '도감 135종 밖' in page.inner_text('#ai-identify'), 12)
+            and page.locator('#ai-identify .ai-new-species').count() == 1
+            and '돗돔' in page.inner_text('#ai-identify .ai-new-species'), page.inner_text('#ai-identify')[:120])
+    page.click('#ai-identify .ai-new-species')
+    page.wait_for_selector('#modal-root .species-modal', timeout=4000)
+    R.check('[ai] 새 어종 원터치 버튼 → 새 어종 모달 + 어종명 "돗돔" 프리필',
+            page.input_value('#ns-name') == '돗돔', page.input_value('#ns-name'))
+    page.click('#ns-cancel')
+    wait_until(lambda: not page.is_visible('#modal-root .species-modal'), 3)
+
+    # 후보 + 도감 밖 어종 동시
+    mock.mode = 'ok_with_extra'
+    page.click('#ai-identify [data-ai-action="retry"]')
+    R.check('[ai] 후보 + 도감 밖 어종 동시 → 후보 1개 + 새 어종 링크',
+            wait_until(lambda: page.locator('#ai-identify .ai-cand').count() == 1 and page.locator('#ai-identify .ai-new-link').count() == 1, 12)
+            and '돗돔' in page.inner_text('#ai-identify .ai-new-link'), page.inner_text('#ai-identify')[:120])
+
+    # 429 한도 초과 → 담백한 안내 한 줄
+    mock.mode = 'quota'
+    page.click('#ai-identify [data-ai-action="retry"]')
+    R.check('[ai] 429 한도 초과 → 담백한 안내 한 줄 + 다시 판별 버튼 (빨간 폼 오류 아님)',
+            wait_until(lambda: 'is-error' in (page.evaluate(AI_CLASS_JS) or '')
+                       and '오늘 무료 AI 판별 한도를 잠시 초과했습니다' in page.inner_text('#ai-identify'), 12)
+            and page.locator('#ai-identify .ai-retry').count() == 1
+            and page.locator('#form-error:not([hidden])').count() == 0, page.inner_text('#ai-identify')[:120])
+
+    # 업스트림 오류 → 친절 안내, 키·원문 미노출
+    mock.mode = 'error'
+    page.click('#ai-identify [data-ai-action="retry"]')
+    R.check('[ai] 업스트림 오류 → 친절 안내(키·원문 미노출) + 다시 판별',
+            wait_until(lambda: 'AI 어종 판별에 연결하지 못했습니다' in page.inner_text('#ai-identify'), 12)
+            and 'SHOULD-NOT-LEAK' not in page.inner_text('#ai-identify') and 'test-gemini-key' not in page.content(),
+            page.inner_text('#ai-identify')[:120])
+    mock.mode = 'ok'
+
+    # 사진 빼기 → AI 카드 숨김
+    page.click('#photo-remove')
+    R.check('[ai] 사진 빼기 → AI 카드·미리보기 숨김',
+            wait_until(lambda: page.locator('#ai-identify').is_hidden() and page.locator('#photo-preview-box').is_hidden(), 4))
+
+    real, matched = split_console_errors(store, [('/api/identify', '429', 1), ('/api/identify', '502', 1)])
+    R.check('[ai] 콘솔 오류: 의도한 429·502 2건 외 0건 · pageerror 0건',
+            len(real) == 0 and len(store['pageerrors']) == 0, str(real[:3] + store['pageerrors'][:2]))
+    ctx.close()
+
+
+def run_add_redesign_check(R, browser, base, mock):
+    print('\n═══ 조과 등록 데스크톱 2열 리디자인 점검 ═══')
+    uname = f'qa_add_{int(time.time()) % 100000}'
+    cookie = api_cookie(base, uname, 'addpass12', '등록리뉴얼')
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    page.goto(base + '/#/add', wait_until='networkidle')
+    page.wait_for_selector('#catch-form', timeout=12000)
+    page.wait_for_selector('#species-results .species-result', timeout=10000)
+    geom = page.evaluate("""() => {
+      const form = document.querySelector('#catch-form');
+      const layout = document.querySelector('.add-layout');
+      const media = document.querySelector('.add-col-media').getBoundingClientRect();
+      const fields = document.querySelector('.add-col-fields').getBoundingClientRect();
+      const cs = getComputedStyle(layout);
+      const heads = Array.from(document.querySelectorAll('.add-card-head .section-label')).map(e => e.textContent.trim());
+      return { display: cs.display, cols: cs.gridTemplateColumns.split(' ').filter(Boolean).length,
+               mediaRight: Math.round(media.right), fieldsLeft: Math.round(fields.left),
+               sticky: getComputedStyle(document.querySelector('.add-col-media')).position,
+               heads, cards: document.querySelectorAll('.add-card').length,
+               formW: Math.round(form.getBoundingClientRect().width) };
+    }""")
+    R.check('[add-desktop] 2열 그리드(좌 사진·AI / 우 입력) · 좌측 sticky · 카드 4개 · 섹션 헤더 4종',
+            geom['display'] == 'grid' and geom['cols'] == 2 and geom['mediaRight'] <= geom['fieldsLeft']
+            and geom['sticky'] == 'sticky' and geom['cards'] == 4
+            and geom['heads'] == ['사진', '수역 · 어종', '촬영 일시 · 크기', '채비 · 포인트 · 메모']
+            and 900 <= geom['formW'] <= 1080, str(geom))
+    R.check('[add-desktop] 왼쪽 칼럼=사진·AI 카드, 오른쪽 칼럼=어종·일시·채비·등록 버튼',
+            page.locator('.add-col-media #photo-input').count() == 1 and page.locator('.add-col-media #ai-identify').count() == 1
+            and page.locator('.add-col-fields #species-search').count() == 1 and page.locator('.add-col-fields #f-caught-at').count() == 1
+            and page.locator('.add-col-fields #catch-submit').count() == 1)
+    check_no_overflow(R, page, '1440 조과 등록(초기)')
+    mock.mode = 'slow'
+    page.set_input_files('#photo-input', str(FIXTURES / 'catch_exif.jpg'))
+    page.wait_for_selector('#photo-preview-box:not([hidden])', timeout=10000)
+    R.check('[add-desktop] 사진 업로드 → 미리보기 아래 AI 카드 로딩 + EXIF 자동 입력(2026-12-20T06:45 · GPS)',
+            wait_until(lambda: page.locator('#ai-identify .ai-card.is-loading').count() == 1, 5)
+            and page.get_attribute('#f-caught-at', 'data-value') == '2026-12-20T06:45'
+            and page.input_value('#f-lat') == '37.353472' and page.input_value('#f-lng') == '126.775056')
+    R.check('[add-desktop] AI 후보 도착(is-done · 우럭 88%)',
+            wait_until(lambda: 'is-done' in (page.evaluate(AI_CLASS_JS) or '') and '우럭' in page.inner_text('#ai-identify'), 20),
+            page.inner_text('#ai-identify')[:100])
+    mock.mode = 'ok'
+    page.evaluate('() => window.scrollTo(0, 0)')
+    wait_until(lambda: page.locator('.toast').count() == 0, 4)
+    time.sleep(0.2)
+    page.screenshot(path=str(SHOTS / 'desktop-add-redesigned.png'))
+    shot = png_info(SHOTS / 'desktop-add-redesigned.png')
+    R.check('[add-desktop] 스크린샷 desktop-add-redesigned.png (1440×900)', shot and shot.get('w') == 1440 and shot.get('h') == 900, str(shot))
+    check_no_overflow(R, page, '1440 조과 등록(AI 결과)')
+    R.check('[add-desktop] 콘솔 오류 0건 · pageerror 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:2] + store['pageerrors'][:2]))
+    ctx.close()
+
+
+def run_theme_check(R, browser, base):
+    print('\n═══ 화면 스킨 4종 · 대비 · 유지 점검 ═══')
+    ctx = browser.new_context(viewport={'width': 390, 'height': 660}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                              locale='ko-KR', timezone_id='Asia/Seoul')
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    page.goto(base + '/', wait_until='networkidle')
+    page.wait_for_selector('#login-view:not([hidden])', timeout=8000)
+
+    st = theme_state(page)
+    R.check('[theme] 첫 방문 기본 스킨 = light · 테마 메타 #FFFFFF · 라벨 라이트',
+            st['theme'] == 'light' and st['meta'] == '#FFFFFF' and st['label'] == '라이트'
+            and st['bodyBg'] == THEME_EXPECT['light']['page'], str(st))
+    box = page.locator('#login-theme-btn').bounding_box()
+    R.check('[theme] 로그인 화면 우상단 스킨 버튼 표시(화면 안)',
+            bool(box) and box['x'] >= 0 and box['x'] + box['width'] <= 390 and box['y'] >= 0 and box['y'] + box['height'] <= 80, str(box))
+    seq_ok = True
+    seen = []
+    for want in ['ivory', 'dark', 'ocean', 'light']:
+        page.click('#login-theme-btn')
+        s2 = theme_state(page)
+        seen.append((s2['theme'], s2['label'], s2['meta'], s2['loginBg']))
+        if not (s2['theme'] == want and s2['stored'] == want and s2['label'] == THEME_EXPECT[want]['label']
+                and s2['meta'] == THEME_EXPECT[want]['meta'] and s2['loginBg'] == THEME_EXPECT[want]['page']
+                and s2['bodyBg'] == THEME_EXPECT[want]['page']):
+            seq_ok = False
+    R.check('[theme] 로그인 버튼 순환: 라이트→아이보리→다크→딥 오션→라이트 (라벨·meta·배경·localStorage)', seq_ok, str(seen))
+    check_no_overflow(R, page, '390 로그인(다크 순환 후)')
+
+    # 저장 유지 — 다크로 두고 새로고침
+    page.click('#login-theme-btn')  # ivory
+    page.click('#login-theme-btn')  # dark
+    page.reload(wait_until='domcontentloaded')
+    st2 = theme_state(page)
+    R.check('[theme] 새로고침 직후(DOMContentLoaded) 다크 유지 · 인라인 스크립트 선적용 · meta #0F1318',
+            st2['theme'] == 'dark' and st2['stored'] == 'dark' and st2['meta'] == '#0F1318', str(st2))
+    html = requests.get(base + '/').text
+    R.check('[theme] FOUC 방지: fdx_theme 인라인 스크립트가 </head> 안 · stylesheet 링크보다 먼저',
+            html.index("localStorage.getItem('fdx_theme')") < html.index('</head>')
+            and html.index("localStorage.getItem('fdx_theme')") < html.index('/styles.css?v=20261228f'), 'order')
+
+    # 로그인 후 도감에서 4개 스킨 전환
+    uname = f'qa_theme_{int(time.time()) % 100000}'
+    cookie = api_cookie(base, uname, 'themepass1', '스킨검증')
+    ctx.add_cookies([{'name': 'fdx_session', 'value': cookie, 'url': base}])
+    page.goto(base + '/#/dex', wait_until='networkidle')
+    page.reload(wait_until='networkidle')
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    wait_dex(page, 90)
+
+    def profile_open():
+        page.click('#profile-btn')
+        page.wait_for_selector('.profile-modal', timeout=5000)
+
+    for tid in ['light', 'ivory', 'dark', 'ocean']:
+        profile_open()
+        opts = page.locator('.profile-modal .theme-grid .theme-opt')
+        labels = [norm(opts.nth(i).locator('.theme-opt-label').inner_text()) for i in range(opts.count())]
+        R.check(f'[theme:{tid}] 프로필 모달 스킨 4칸 스와치(라이트·아이보리·다크·딥 오션)',
+                opts.count() == 4 and labels == ['라이트', '아이보리', '다크', '딥 오션']
+                and page.locator('.profile-modal .theme-swatch').count() == 4, str(labels))
+        page.click(f'.profile-modal [data-theme-opt="{tid}"]')
+        st3 = theme_state(page)
+        active_ok = (page.get_attribute(f'.profile-modal [data-theme-opt="{tid}"]', 'aria-checked') == 'true'
+                     and 'is-active' in (page.get_attribute(f'.profile-modal [data-theme-opt="{tid}"]', 'class') or ''))
+        card_bg = page.evaluate("""() => { const m = document.querySelector('.profile-modal'); return getComputedStyle(m).backgroundColor; }""")
+        R.check(f'[theme:{tid}] 스킨 적용: html[data-theme] · localStorage · meta({THEME_EXPECT[tid]["meta"]}) · 배경 {THEME_EXPECT[tid]["page"]} · 카드 {THEME_EXPECT[tid]["card"]} · 활성 스와치',
+                st3['theme'] == tid and st3['stored'] == tid and st3['meta'] == THEME_EXPECT[tid]['meta']
+                and st3['bodyBg'] == THEME_EXPECT[tid]['page'] and card_bg == THEME_EXPECT[tid]['card'] and active_ok,
+                f"{st3} card={card_bg} active={active_ok}")
+        page.click('#pf-close')
+        wait_until(lambda: not page.is_visible('.profile-modal'), 3)
+        wait_until(lambda: page.locator('.toast').count() == 0, 5)
+
+        # 도감 화면 가독성(대비) · 가로 넘침
+        low = page.evaluate(CONTRAST_JS)
+        R.check(f'[theme:{tid}] 도감 화면 글자 대비 2.0 미만 0건', len(low) == 0, str(low[:4]))
+        kc = page.evaluate(KEY_CONTRAST_JS, ['.species-name', '.dex-count', '.species-cat', '.view-title'])
+        kc = {k: v for k, v in kc.items() if v is not None}
+        R.check(f'[theme:{tid}] 핵심 텍스트(어종명·수집수·분류·제목) 대비 ≥ 4.0', kc and all(v >= 4.0 for v in kc.values()), str(kc))
+        check_no_overflow(R, page, f'390 도감 {tid}')
+
+        if tid in ('dark', 'ivory'):
+            page.evaluate('() => window.scrollTo(0, 0)')
+            time.sleep(0.2)
+            page.screenshot(path=str(SHOTS / f'mobile-theme-{tid}.png'))
+            shot = png_info(SHOTS / f'mobile-theme-{tid}.png')
+            R.check(f'[theme:{tid}] 스크린샷 mobile-theme-{tid}.png (390×660)', shot and shot.get('w') == 390 and shot.get('h') == 660, str(shot))
+
+        if tid == 'dark':
+            # 프로필 스킨 선택기 스크린샷
+            profile_open()
+            page.evaluate("() => { const m = document.querySelector('.profile-modal'); if (m) m.scrollTop = 0; }")
+            time.sleep(0.2)
+            page.screenshot(path=str(SHOTS / 'mobile-profile-theme.png'))
+            shot = png_info(SHOTS / 'mobile-profile-theme.png')
+            tg = page.evaluate("""() => { const g = document.querySelector('.profile-modal .theme-grid').getBoundingClientRect(); return { top: Math.round(g.top), bottom: Math.round(g.bottom), left: Math.round(g.left), right: Math.round(g.right) }; }""")
+            R.check('[theme:dark] 스크린샷 mobile-profile-theme.png (390×660) · 스킨 선택기 4칸이 화면 안에 보임',
+                    shot and shot.get('w') == 390 and shot.get('h') == 660 and tg['top'] >= 0 and tg['bottom'] <= 660
+                    and tg['left'] >= 0 and tg['right'] <= 390, f'{shot} {tg}')
+            page.click('#pf-close')
+            wait_until(lambda: not page.is_visible('.profile-modal'), 3)
+
+            # 다크 스킨에서 다른 화면들도 대비·넘침 확인
+            for tab, sel in [('records', '#view-records:not([hidden])'), ('rankings', '#rank-board'),
+                             ('stats', '#view-stats .stat-cards'), ('add', '#catch-form')]:
+                click_nav(page, tab, True)
+                page.wait_for_selector(sel, timeout=10000)
+                time.sleep(0.35)
+                low_t = page.evaluate(CONTRAST_JS)
+                R.check(f'[theme:dark] {tab} 화면 글자 대비 2.0 미만 0건', len(low_t) == 0, str(low_t[:4]))
+                check_no_overflow(R, page, f'390 {tab} dark')
+            click_nav(page, 'dex', True)
+            wait_dex(page, 90)
+
+    # 마지막 선택(딥 오션) 새로고침 유지 → 라이트로 복귀
+    page.reload(wait_until='domcontentloaded')
+    R.check('[theme] 딥 오션 새로고침 유지', theme_state(page)['theme'] == 'ocean', str(theme_state(page)))
+    page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
+    wait_dex(page, 90)
+    profile_open()
+    page.click('.profile-modal [data-theme-opt="light"]')
+    R.check('[theme] 라이트로 복귀', wait_until(lambda: theme_state(page)['theme'] == 'light', 3))
+    page.click('#pf-close')
+    R.check('[theme] 콘솔 오류 0건 · pageerror 0건', len(store['console']) == 0 and len(store['pageerrors']) == 0, str(store['console'][:3] + store['pageerrors'][:2]))
+    ctx.close()
+
+
+
+def run_heic_exif_check(R, browser, base):
+    """HEIC 원본의 EXIF(촬영일시·GPS) — exif.js ISO BMFF 파서 · 예외 안전성."""
+    print('\n═══ HEIC EXIF 파서 점검 ═══')
+    ctx = browser.new_context(viewport={'width': 390, 'height': 660}, locale='ko-KR', timezone_id='Asia/Seoul')
+    page = ctx.new_page()
+    store = {'console': [], 'pageerrors': []}
+    attach_listeners(page, store)
+    page.goto(base + '/', wait_until='domcontentloaded')
+    files = {
+        'exif': (FIXTURES / 'catch_heic_exif.heic').read_bytes(),
+        'idat': (FIXTURES / 'catch_heic_exif_idat.heic').read_bytes(),
+        'broken': (FIXTURES / 'catch_heic_broken.heic').read_bytes(),
+        'jpeg': (FIXTURES / 'catch_exif.jpg').read_bytes(),
+        'garbage': b'\x00\x00\x00\x18ftypheic' + bytes(range(64)) + b'\xff\xff\xff\xff',
+        'tiny': b'\x01\x02',
+    }
+    b64 = {k: base64.b64encode(v).decode() for k, v in files.items()}
+    res = page.evaluate("""async (b64s) => {
+      const m = await import('/exif.js?v=20261228f');
+      const out = {};
+      for (const [k, s] of Object.entries(b64s)) {
+        const bin = atob(s); const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        let sync = null; let asyncRes = null; let threw = null;
+        try { sync = m.parseExifBuffer(u8.buffer); } catch (e) { threw = String(e); }
+        try { asyncRes = await m.readExifFromFile(new Blob([u8], { type: 'image/heic' })); } catch (e) { threw = String(e); }
+        out[k] = { sync, asyncRes, threw };
+      }
+      return out;
+    }""", b64)
+    EXP = {'dateTime': '2026-12-21T05:30', 'lat': 33.499333, 'lng': 126.531167}
+    for key, label in [('exif', 'mdat 파일 오프셋'), ('idat', 'idat 내부 오프셋')]:
+        got = res[key]['asyncRes'] or {}
+        R.check(f'[heic-exif] HEIC Exif 아이템({label}) → 촬영일시 {EXP["dateTime"]} · GPS {EXP["lat"]}, {EXP["lng"]}',
+                res[key]['threw'] is None and got.get('found') is True and got.get('dateTime') == EXP['dateTime']
+                and got.get('lat') == EXP['lat'] and got.get('lng') == EXP['lng'], str(res[key])[:240])
+        R.check(f'[heic-exif] {key} — parseExifBuffer 동기 결과 = readExifFromFile 결과',
+                res[key]['sync'] == res[key]['asyncRes'], str(res[key])[:200])
+    for key in ['broken', 'garbage', 'tiny']:
+        R.check(f'[heic-exif] 손상/비정상 HEIC({key}) → 예외 없이 found:false 빈 결과',
+                res[key]['threw'] is None and res[key]['asyncRes'] and res[key]['asyncRes'].get('found') is False
+                and res[key]['asyncRes'].get('dateTime') is None, str(res[key])[:200])
+    jg = res['jpeg']['asyncRes'] or {}
+    R.check('[heic-exif] JPEG EXIF 회귀 없음 (2026-12-20T06:45 · 37.353472, 126.775056)',
+            jg.get('found') is True and jg.get('dateTime') == '2026-12-20T06:45' and jg.get('lat') == 37.353472 and jg.get('lng') == 126.775056, str(jg))
+    R.check('[heic-exif] pageerror 0건', len(store['pageerrors']) == 0, str(store['pageerrors'][:2]))
+    ctx.close()
+
+
 def main():
     port = 8789
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -1956,19 +2444,43 @@ def main():
     reset_db()
     R = Runner()
     run_source_checks(R)
-    with DevServer(port) as srv, sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        base = srv.base
-        try:
-            seed_rivals(base)
-            run_desktop_flow(R, browser, base)
-            run_custom_species_check(R, browser, base)
-            run_mobile_flow(R, browser, base)
-            run_narrow_check(R, browser, base)
-            run_photo_decode_check(R, browser, base)
-            run_delete_recalc_check(R, browser, base)
-        finally:
-            browser.close()
+    mock = GeminiMock()
+    bindings = {'GEMINI_API_KEY': 'test-gemini-key-should-not-leak', 'GEMINI_API_BASE': mock.base, 'GEMINI_MODEL': 'mock-flash-1'}
+    try:
+        with DevServer(port, bindings=bindings) as srv, sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            base = srv.base
+            only = [x.strip() for x in os.environ.get('FDX_QA_ONLY', '').split(',') if x.strip()]
+            def want(name):
+                return (not only) or (name in only)
+            try:
+                if want('seed'):
+                    seed_rivals(base)
+                if want('desktop'):
+                    run_desktop_flow(R, browser, base)
+                if want('custom'):
+                    run_custom_species_check(R, browser, base)
+                if want('mobile'):
+                    run_mobile_flow(R, browser, base)
+                if want('narrow'):
+                    run_narrow_check(R, browser, base)
+                if want('photo'):
+                    run_photo_decode_check(R, browser, base)
+                if want('delete'):
+                    run_delete_recalc_check(R, browser, base)
+                mock.mode = 'ok'
+                if want('ai'):
+                    run_ai_identify_check(R, browser, base, mock)
+                if want('add'):
+                    run_add_redesign_check(R, browser, base, mock)
+                if want('theme'):
+                    run_theme_check(R, browser, base)
+                if want('heicexif'):
+                    run_heic_exif_check(R, browser, base)
+            finally:
+                browser.close()
+    finally:
+        mock.close()
 
     print('\n────────────────────────────────────────')
     print(f'브라우저 QA 결과: {R.passed} PASS / {len(R.failed)} FAIL')

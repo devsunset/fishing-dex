@@ -3,7 +3,7 @@
   Referrer-Policy: same-origin
   X-Frame-Options: DENY
   Permissions-Policy: geolocation=(self), camera=(self)
-  Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-jP07EVEJ06lvkwkB7ZntmcB9nn9oo1vw4RUa4iVL2N0='; worker-src 'self' blob:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
 # HTML 은 항상 재검증(no-cache) — 배포 즉시 새 자산 쿼리(?v=)를 받도록
 /
