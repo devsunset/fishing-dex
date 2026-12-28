@@ -133,4 +133,30 @@ class GeminiMock:
             return self._wrap('이건 JSON 이 아닙니다')
         if mode == 'fenced_json':
             return self._wrap('```json\n' + OK_TEXT + '\n```')
+        if mode == 'exclude_retry':
+            # '다시 판별' 목업 — 제외된 우럭(2)·광어(1)을 섞어 보내도 서버가 걸러 새 후보 불락(3)만 남겨야 한다
+            return self._wrap(json.dumps({
+                'detected_fish': True,
+                'candidates': [
+                    {'species_id': 2, 'name_ko': '우럭', 'water_type': 'sea', 'confidence': 70,
+                     'reason': '제외한 후보 1'},
+                    {'species_id': 1, 'name_ko': '광어', 'water_type': 'sea', 'confidence': 55,
+                     'reason': '제외한 후보 2'},
+                    {'species_id': 3, 'name_ko': '불락', 'water_type': 'sea', 'confidence': 48,
+                     'reason': '겨울 밤 방파제 집어등 아래'},
+                ],
+                'not_in_dex_name': None,
+            }, ensure_ascii=False))
+        if mode == 'exclude_all':
+            # 제외 대상만 응답 — 서버 후처리 필터 후 후보 0개
+            return self._wrap(json.dumps({
+                'detected_fish': True,
+                'candidates': [
+                    {'species_id': 2, 'name_ko': '우럭', 'water_type': 'sea', 'confidence': 80,
+                     'reason': '제외 대상'},
+                    {'species_id': 1, 'name_ko': '광어', 'water_type': 'sea', 'confidence': 60,
+                     'reason': '제외 대상'},
+                ],
+                'not_in_dex_name': None,
+            }, ensure_ascii=False))
         return self._wrap(OK_TEXT)

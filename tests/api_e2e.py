@@ -145,13 +145,13 @@ def run_all(R, B):
     r = anon.get(f'{B}/app.js')
     R.check('app.js 200 (rankings + share card)', r.status_code == 200 and 'renderSilhouette' in r.text
             and 'mountRankings' in r.text and 'buildShareCardCanvas' in r.text)
-    app_js_e = anon.get(f'{B}/app.js?v=20261228h')
+    app_js_e = anon.get(f'{B}/app.js?v=20261228i')
     app_js = app_js_e.text
-    R.check('app.js?v=20261228h 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
+    R.check('app.js?v=20261228i 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
     html_root = anon.get(f'{B}/').text
-    R.check('index.html ?v=20261228h 통일 (styles/app/아이콘/manifest)',
-            all(q in html_root for q in ['/styles.css?v=20261228h', '/app.js?v=20261228h', '/favicon.ico?v=20261228h',
-                                         '/apple-touch-icon.png?v=20261228h', '/manifest.webmanifest?v=20261228h']),
+    R.check('index.html ?v=20261228i 통일 (styles/app/아이콘/manifest)',
+            all(q in html_root for q in ['/styles.css?v=20261228i', '/app.js?v=20261228i', '/favicon.ico?v=20261228i',
+                                         '/apple-touch-icon.png?v=20261228i', '/manifest.webmanifest?v=20261228i']),
             html_root[:120])
     R.check('app.js 회귀: 단일 메모리 읽기(file.arrayBuffer 1회) → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in app_js
@@ -1547,8 +1547,8 @@ def run_raid_checks(R, B):
             and H.get(f'{B}/api/catches/{HC1}').status_code == 200)
 
     # (14) 소스/정적 검증 — 레이드 UI · 커스텀 컨트롤 0건
-    js = requests.get(f'{B}/app.js?v=20261228h').text
-    css = requests.get(f'{B}/styles.css?v=20261228h').text
+    js = requests.get(f'{B}/app.js?v=20261228i').text
+    css = requests.get(f'{B}/styles.css?v=20261228i').text
     html = requests.get(f'{B}/').text
     R.check('raid: 프런트 소스에 레이드 라우트·화면·결과 카드·API 연계 · 상/하단 레이드 단독 메뉴 포함',
             all(k in js for k in ['mountRaids', 'mountRaidDetail', 'mountRaidJoin', 'openRaidCreateModal', 'openRaidJoinModal',
@@ -1560,8 +1560,8 @@ def run_raid_checks(R, B):
             and html.count('data-tab="raids"') == 2 and 'rankSubnav' not in js and '.rank-subnav' not in css)
     R.check('raid: 네이티브 컨트롤 0건 규칙 유지 (<select·datetime-local·date·time·datalist·alert/confirm/prompt)',
             all(p not in (html + '\n' + js) for p in ['<select', 'type="datetime-local"', 'type="date"', 'type="time"', '<datalist', 'alert(', 'confirm(', 'prompt(']))
-    R.check('raid: index.html 캐시 버스팅 ?v=20261228h · 이전 g 잔존 0건',
-            '/app.js?v=20261228h' in html and '/styles.css?v=20261228h' in html and '20261228g' not in html)
+    R.check('raid: index.html 캐시 버스팅 ?v=20261228i · 이전 g 잔존 0건',
+            '/app.js?v=20261228i' in html and '/styles.css?v=20261228i' in html and '20261228g' not in html and '20261228h' not in html)
 
 
 def run_identify_checks(R, port_a=8792, port_b=8793):
@@ -1600,13 +1600,13 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
 
         # 정적: 스킨 · AI 카드 · 2열 등록 · CSP 해시
         html = requests.get(f'{B}/').text
-        css = requests.get(f'{B}/styles.css?v=20261228h').text
-        js = requests.get(f'{B}/app.js?v=20261228h').text
-        exif_js = requests.get(f'{B}/exif.js?v=20261228h').text
+        css = requests.get(f'{B}/styles.css?v=20261228i').text
+        js = requests.get(f'{B}/app.js?v=20261228i').text
+        exif_js = requests.get(f'{B}/exif.js?v=20261228i').text
         csp = requests.get(f'{B}/').headers.get('content-security-policy', '')
-        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261228h',
+        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261228i',
                 "localStorage.getItem('fdx_theme')" in html and 'id="login-theme-btn"' in html
-                and '/styles.css?v=20261228h' in html and '/app.js?v=20261228h' in html and '20261228g' not in html)
+                and '/styles.css?v=20261228i' in html and '/app.js?v=20261228i' in html and '20261228g' not in html and '20261228h' not in html)
         R.check('theme: CSP script-src 에 인라인 테마 스크립트 sha256 해시 포함',
                 "script-src 'self' 'sha256-" in csp, csp[:160])
         R.check('theme: CSS 스킨 4종 토큰(light·ivory·dark·ocean 배경/포인트)',
@@ -1627,6 +1627,27 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
                 and 'if (!convertedFromHeic)' not in js)
         R.check('exif: exif.js HEIC 컨테이너(meta/iinf/infe Exif/iloc/idat) 파서 포함',
                 all(k in exif_js for k in ['parseHeicExif', "'Exif'", "b.type === 'meta'", "b.type === 'iloc'", "b.type === 'idat'", 'isHeicHeader']))
+        R.check('numeric: type="number" 0건 · 4필드 type=text+inputmode=decimal · 실시간 정제(input·paste·compositionend·beforeinput)·blur 정리',
+                'type="number"' not in (html + '\n' + js)
+                and all(f'id="{fid}" class="input num" type="text" inputmode="decimal" autocomplete="off"' in js
+                        for fid in ['f-length', 'f-weight', 'f-lat', 'f-lng'])
+                and all(k in js for k in ['function sanitizeDecimalInput', 'function parseDecimalInput', 'function attachDecimalInput',
+                                          "addEventListener('beforeinput'", "addEventListener('compositionend'", "addEventListener('paste'",
+                                          'function sanitizeRaidCode', 'allowNegative', 'maxDecimals'])
+                and all(f'id="{fid}-error" class="field-error"' in js for fid in ['f-length', 'f-weight', 'f-lat', 'f-lng']))
+        R.check('ai-toggle: 자동 판별 ON/OFF(fdx_ai_auto) · OFF 수동 버튼 · 다시 판별 제외(exclude_ids/exclude_names · 제외 초기화)',
+                all(k in js for k in ['fdx_ai_auto', 'isAiAutoEnabled', 'id="ai-auto-toggle"', 'ai-auto-switch',
+                                      "status: 'paused'", '자동 판별이 꺼져 있습니다', 'AI로 판별하기',
+                                      'aiExcludedIds', 'aiExcludedNames', 'collectAiExcludedFromResult',
+                                      "fd.append('exclude_ids'", "fd.append('exclude_names'", 'data-ai-action="reset-excluded"',
+                                      '제외 초기화', '제외한 후보:'])
+                and all(k in css for k in ['.ai-auto-switch', '.ai-excluded', '.ai-excluded-reset']))
+        R.check('coords: 데스크톱 ≥520px 1줄 grid(1fr 1fr auto · align-items stretch) · 모바일 <520px 2행 유지',
+                all(k in css for k in ['@media (min-width: 520px)',
+                                       '.add-form .coords-block { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: stretch; }',
+                                       '.add-form .coords-inputs { grid-column: 1 / 3; grid-row: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }',
+                                       '.add-form .coords-row { grid-column: 3; grid-row: 1; display: flex; align-items: stretch; }'])
+                and 'aria-label="현재 위치 가져오기">현재 위치</button>' in js)
 
     # ── 서버 B: 목업 Gemini 연결 ───────────────────────────────────────
     mock = GeminiMock()
@@ -1684,6 +1705,63 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
                     and (gc.get('responseSchema') or {}).get('properties', {}).get('candidates', {}).get('type') == 'array'
                     and 'not_in_dex_name' in (gc.get('responseSchema') or {}).get('properties', {})
                     and 'detected_fish' in (gc.get('responseSchema') or {}).get('required', []), str(gc)[:160])
+
+            # (1b) 다시 판별 제외 — exclude_ids/exclude_names 프롬프트 반영 + 서버 후처리 100% 필터
+            mock.requests.clear()
+            r = call_identify('exclude_retry', files={'file': ('catch.jpg', jpg, 'image/jpeg')},
+                              data={'water': 'sea', 'exclude_ids': json.dumps([2, 1])})
+            j = r.json() if r.status_code == 200 else {}
+            req = mock.requests[-1] if mock.requests else {}
+            body_x = req.get('body') or {}
+            pt_x = ((body_x.get('contents') or [{}])[0].get('parts') or [{}])[0].get('text', '')
+            R.check('identify: exclude_ids=[2,1] multipart → 프롬프트에 "이미 다음 후보들은 아니라고 확인했습니다: (우럭·광어)" + 재추천 금지 지시',
+                    r.status_code == 200
+                    and '9. 사용자가 이미 다음 후보들은 아니라고 확인했습니다: ' in pt_x
+                    and '. 이 어종들은 절대 다시 추천하지 말고, 도감 내 다른 가능성이 높은 어종 최대 3개를 새로 추천해 주세요.' in pt_x
+                    and set((_re.search(r'9\. 사용자가 이미 다음 후보들은 아니라고 확인했습니다: ([^.]+)\.', pt_x) or [None, ''])[1].split(', ')) == {'우럭', '광어'},
+                    f'{r.status_code} {pt_x[:700]}')
+            R.check('identify: Gemini 가 제외 후보(우럭 70 · 광어 55)를 섞어 보내도 서버 후처리로 100% 제거 → 새 후보 볼락(3)만 반환',
+                    [c['species_id'] for c in (j.get('candidates') or [])] == [3]
+                    and j['candidates'][0]['name_ko'] == '볼락' and j['candidates'][0]['confidence'] == 48,
+                    str(j.get('candidates')))
+            R.check('identify: 제외 응답에도 제외 id·환각 id·키 원문 누출 0건',
+                    all(c['species_id'] not in (2, 1, 9999) for c in (j.get('candidates') or []))
+                    and KEY not in r.text and 'SHOULD-NOT-LEAK' not in r.text, r.text[:160])
+
+            # exclude_names 만으로도 제외(도감 이름 → id 변환) · JSON 본문 exclude_ids 배열
+            mock.requests.clear()
+            r = call_identify('exclude_retry', files={'file': ('a.jpg', jpg, 'image/jpeg')},
+                              data={'exclude_names': json.dumps(['우럭', '광어'], ensure_ascii=False)})
+            j = r.json() if r.status_code == 200 else {}
+            req = mock.requests[-1] if mock.requests else {}
+            pt_n = ((((req.get('body') or {}).get('contents') or [{}])[0].get('parts') or [{}])[0].get('text', ''))
+            R.check('identify: exclude_names(["우럭","광어"]) 만으로도 프롬프트 반영 + 후보 필터 → 볼락만',
+                    r.status_code == 200 and '우럭, 광어' in pt_n and [c['species_id'] for c in (j.get('candidates') or [])] == [3],
+                    f'{r.status_code} {j.get("candidates")}')
+            mock.requests.clear()
+            r = call_identify('exclude_retry', json={'imageBase64': jpg_b64, 'mimeType': 'image/jpeg', 'exclude_ids': [2, 1]})
+            j = r.json() if r.status_code == 200 else {}
+            R.check('identify: JSON 본문 exclude_ids 배열 → 동일하게 볼락만 반환',
+                    r.status_code == 200 and [c['species_id'] for c in (j.get('candidates') or [])] == [3], str(j)[:160])
+
+            # 전부 제외되면 후보 0 · not_in_dex null (제외 id 를 되살리지 않음)
+            r = call_identify('exclude_all', files={'file': ('a.jpg', jpg, 'image/jpeg')}, data={'exclude_ids': '[2,1]'})
+            j = r.json() if r.status_code == 200 else {}
+            R.check('identify: 응답 후보 전부가 제외 대상이면 candidates [] · not_in_dex_name null',
+                    r.status_code == 200 and j.get('candidates') == [] and j.get('not_in_dex_name') is None, str(j)[:200])
+
+            # 잘못된 exclude_ids 값은 무시(500 아님 · 기존 동작 유지) · 도감 밖 id/0/음수 혼입 무시
+            r = call_identify('ok', files={'file': ('a.jpg', jpg, 'image/jpeg')},
+                              data={'exclude_ids': 'abc, -3', 'exclude_names': ''})
+            j = r.json() if r.status_code == 200 else {}
+            R.check('identify: 잘못된 exclude_ids("abc,-3") 는 무시 — 200 · 기존 후보 [2,1] 유지',
+                    r.status_code == 200 and [c['species_id'] for c in (j.get('candidates') or [])] == [2, 1],
+                    f'{r.status_code} {j.get("candidates")}')
+            r = call_identify('ok', files={'file': ('a.jpg', jpg, 'image/jpeg')}, data={'exclude_ids': '[2, 9999, 0, -1]'})
+            j = r.json() if r.status_code == 200 else {}
+            R.check('identify: exclude_ids=[2,9999,0,-1] → 우럭만 제거 · 광어 유지',
+                    r.status_code == 200 and [c['species_id'] for c in (j.get('candidates') or [])] == [1],
+                    str(j.get('candidates')))
 
             # (2) JSON imageBase64 + water=fresh + png
             mock.requests.clear()
