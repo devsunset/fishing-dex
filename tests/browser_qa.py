@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """fishing-dex 실브라우저(Playwright Chromium) QA — 멀티유저 · 랭킹 · 인증 카드.
 
-데스크톱 1440×900 · 모바일 390×844 · 좁은 모바일 360×740 에서
+데스크톱 1440×900 · 모바일 390×660(실제 안드로이드 크롬 가시 높이) · 좁은 모바일 360×620 에서
 회원가입/로그인(탭·눈 아이콘·인라인 오류) → 도감(지금 제철·제철/금어기 배지·난이도 점·시즌 요약·랭킹 링크)
 → 어종 드로어 → 조과 등록(사진 EXIF·금어기 경고) → 결과 모달/기록 카드 인증 카드 PNG(1080×1350)
 → 기록 필터·수정·삭제 → 랭킹(수집왕/대물왕/조과왕·어종별 대물·포디엄·내 순위·비공개 전환)
@@ -265,23 +265,27 @@ def run_desktop_flow(R, browser, base):
     R.check('[desktop] 데스크톱: 상단 내비 표시 / 하단 내비 숨김', page.is_visible('.top-nav') and not page.is_visible('.bottom-nav'))
     R.check('[desktop] 바다 90종 카드 렌더', wait_dex(page, 90))
     check_no_overflow(R, page, 'desktop 도감 바다')
-    R.check('[desktop] 히어로 타이틀(바다 어종 도감) + 수집률 0/90', norm(page.inner_text('#dex-hero-title')) == '바다 어종 도감' and '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'))
+    R.check('[desktop] 도감 헤드: 바다 90 활성 탭 + 수집률 0 / 90', '바다' in norm(page.inner_text('#view-dex .water-btn.is-active')) and '0' in page.inner_text('#dex-summary-num') and '90' in page.inner_text('#dex-summary-num'))
 
     # 2) 도감 고도화: 시즌 요약 · 랭킹 링크 · 지금 제철 · 제철/금어기 배지 · 난이도 점
     season_line = norm(page.inner_text('#dex-season-line'))
     season_cards = page.locator('#view-dex .species-card[data-season="1"]').count()
     banned_cards = page.locator('#view-dex .species-card[data-banned="1"]').count()
-    R.check('[desktop] 히어로 시즌 한 줄 요약(12월 제철 어종 N종 · 금어기 주의 M종)',
-            '12월' in season_line and '제철 어종' in season_line and f'{season_cards}종' in season_line and '금어기 주의' in season_line and f'{banned_cards}종' in season_line,
+    R.check('[desktop] 시즌 요약(12월 제철 N종 · 금어기 M종)',
+            '12월' in season_line and '제철' in season_line and f'{season_cards}종' in season_line and '금어기' in season_line and f'{banned_cards}종' in season_line,
             f'{season_line} / season_cards={season_cards} banned={banned_cards}')
     R.check('[desktop] 12월 제철 배지 카드 존재 + 12월 금어기 배지 카드 존재', season_cards > 10 and banned_cards >= 2, f'{season_cards}/{banned_cards}')
     rank_link = norm(page.inner_text('#dex-rank-link'))
     R.check('[desktop] 히어로 랭킹 요약 링크(수집왕 도전 → / #/rankings)', '수집왕' in rank_link and rank_link.endswith('→') and page.get_attribute('#dex-rank-link', 'href') == '#/rankings', rank_link)
-    R.check('[desktop] 모든 카드에 난이도/희귀도 3점 표시', page.locator('#view-dex .species-card .sp-tier').count() == 90
-            and all(len(norm(t)) == 3 and set(norm(t)) <= {'●', '○'} for t in page.locator('#view-dex .species-card .sp-tier').all_inner_texts()))
-    gwang_tier = norm(page.locator('#view-dex .species-card[data-slug="gwang-eo"] .sp-tier').inner_text())
-    td_tier = norm(page.locator('#view-dex .species-card[data-slug="cham-da-rang-eo"] .sp-tier').inner_text())
-    R.check('[desktop] 난이도 매핑: 광어 ●○○ · 참다랑어 ●●●', gwang_tier == '●○○' and td_tier == '●●●', f'광어={gwang_tier} 참다랑어={td_tier}')
+    R.check('[desktop] 카드 간결화: No./미등록 라벨/난이도 점 없음 + 어종명·분류만', page.locator('#view-dex .species-card .species-no').count() == 0
+            and page.locator('#view-dex .species-card .species-flag').count() == 0
+            and page.locator('#view-dex .species-card .sp-tier').count() == 0
+            and norm(page.locator('#view-dex .species-card[data-slug="gwang-eo"] .species-name').inner_text()) == '광어'
+            and '가자미' in page.locator('#view-dex .species-card[data-slug="gwang-eo"] .species-cat').inner_text())
+    R.check('[desktop] 미등록 카드에는 기록 줄 없음(미등록 문구 반복 제거)', page.locator('#view-dex .species-card .species-meta').count() == 0)
+    body_text = page.inner_text('body')
+    R.check('[desktop] 장식 영문 아이브로우 제거(FISHING ARCHIVE/COLLECTION/FIELD GUIDE 없음)',
+            not any(k in body_text for k in ['FISHING ARCHIVE', 'COLLECTION', 'FIELD GUIDE', 'LEADERBOARD', 'CATCH LOG', 'FIELD NOTES']))
     jwi_card = page.locator('#view-dex .species-card[data-slug="jwi-noraemi"]')
     gwang_card = page.locator('#view-dex .species-card[data-slug="gwang-eo"]')
     R.check('[desktop] 쥐노래미(12월 금어기) 건지 배지 "금어기"', jwi_card.locator('.sp-tag.is-banned').count() == 1 and norm(jwi_card.locator('.sp-tag.is-banned').inner_text()) == '금어기')
@@ -312,14 +316,14 @@ def run_desktop_flow(R, browser, base):
     page.locator('#dex-categories .chip', has_text='돔류').first.click()
     R.check('[desktop] 카테고리 돔류 → 5종', wait_until(lambda: page.locator('#view-dex .species-card').count() == 5, 5)
             and set(card_names(page)) == {'참돔', '감성돔', '돌돔', '벵에돔', '자리돔'})
-    page.locator('#dex-categories .chip', has_text='전체').first.click()
+    page.locator('#dex-categories .chip[data-category="돔류"]').first.click()
     wait_dex(page, 90)
 
     # 민물 전환
     page.click('#view-dex .water-btn[data-water="fresh"]')
-    R.check('[desktop] 민물 탭 → 45종 + 민물 히어로', wait_dex(page, 45) and norm(page.inner_text('#dex-hero-title')) == '민물 어종 도감')
+    R.check('[desktop] 민물 탭 → 45종 + 민물 활성 탭', wait_dex(page, 45) and '민물' in norm(page.inner_text('#view-dex .water-btn.is-active')))
     fresh_line = norm(page.inner_text('#dex-season-line'))
-    R.check('[desktop] 민물 시즌 요약도 갱신', '12월' in fresh_line and '제철 어종' in fresh_line, fresh_line)
+    R.check('[desktop] 민물 시즌 요약도 갱신', '12월' in fresh_line and '제철' in fresh_line, fresh_line)
     page.click('#view-dex .water-btn[data-water="sea"]')
     wait_dex(page, 90)
 
@@ -468,8 +472,8 @@ def run_desktop_flow(R, browser, base):
     R.check('[desktop] 랭킹 3보드 탭(수집왕·대물왕·조과왕)', [norm(t) for t in page.locator('#view-rankings .rank-tab').all_inner_texts()] == ['수집왕', '대물왕', '조과왕'])
     R.check('[desktop] 수집왕 포디엄 3장 로드', wait_until(lambda: page.locator('#rank-board .podium-card').count() == 3, 8))
     podium = page.locator('#rank-board .podium-card')
-    R.check('[desktop] 수집왕 포디엄 01/02/03 = 남해도사(6종)·제주바다(5종)·민물고수(4종)',
-            [norm(podium.nth(i).locator('.podium-place').inner_text()) for i in range(3)] == ['01', '02', '03']
+    R.check('[desktop] 수집왕 포디엄 1위/2위/3위 = 남해도사(6종)·제주바다(5종)·민물고수(4종)',
+            [norm(podium.nth(i).locator('.podium-place').inner_text()) for i in range(3)] == ['1위', '2위', '3위']
             and [norm(podium.nth(i).locator('.podium-name').inner_text()) for i in range(3)] == ['남해도사', '제주바다', '민물고수']
             and [compact(podium.nth(i).locator('.podium-value').inner_text()) for i in range(3)] == ['6종', '5종', '4종'],
             [compact(podium.nth(i).inner_text()) for i in range(3)])
@@ -485,14 +489,14 @@ def run_desktop_flow(R, browser, base):
             norm(me_card.inner_text()))
     R.check('[desktop] 랭킹 캡션', '잡은 어종 수' in norm(page.inner_text('#rank-caption')))
 
-    # 수역 필터 (바다) → 민물고수 제외 3명, 내 계정이 3위 포디엄(MY RECORD)
+    # 수역 필터 (바다) → 민물고수 제외 3명, 내 계정이 3위 포디엄(내 기록)
     page.click('#rank-water .chip[data-water="sea"]')
     R.check('[desktop] 수집왕 바다 필터 → 민물고수 제외, 3명 포디엄(3위 내 계정 강태공 2종)',
             wait_until(lambda: page.locator('#rank-board .podium-card').count() == 3
                        and norm(page.locator('#rank-board .podium-card.silver .podium-name').inner_text()) == '제주바다'
                        and norm(page.locator('#rank-board .podium-card.bronze .podium-name').inner_text()) == '강태공'
                        and 'is-me' in page.locator('#rank-board .podium-card.bronze').get_attribute('class')
-                       and 'MY RECORD' in page.locator('#rank-board .podium-card.bronze').inner_text()
+                       and '내 기록' in page.locator('#rank-board .podium-card.bronze').inner_text()
                        and '민물고수' not in page.inner_text('#rank-board'), 8)
             and page.locator('#rank-board .rank-row').count() == 0, compact(page.inner_text('#rank-board'))[:220])
     page.click('#rank-water .chip[data-water="all"]')
@@ -529,11 +533,11 @@ def run_desktop_flow(R, browser, base):
     page.select_option('#rank-species', label='광어')
     ok_gw = wait_until(lambda: '광어 개인 최고 체장(PB) 순' in norm(page.inner_text('#rank-caption'))
                        and norm(page.locator('#rank-board .podium-card.gold .podium-name').inner_text()) == '남해도사', 8)
-    R.check('[desktop] 어종별 대물(광어): 1위 남해도사 58.0 · 2위 제주바다 52.0 · 3위 내 계정 강태공 45.5(MY RECORD)',
+    R.check('[desktop] 어종별 대물(광어): 1위 남해도사 58.0 · 2위 제주바다 52.0 · 3위 내 계정 강태공 45.5(내 기록)',
             ok_gw and '58.0' in norm(page.locator('#rank-board .podium-card.gold').inner_text())
             and '52.0' in norm(page.locator('#rank-board .podium-card.silver').inner_text())
             and 'is-me' in page.locator('#rank-board .podium-card.bronze').get_attribute('class')
-            and 'MY RECORD' in page.locator('#rank-board .podium-card.bronze').inner_text()
+            and '내 기록' in page.locator('#rank-board .podium-card.bronze').inner_text()
             and page.locator('#rank-board .rank-row').count() == 0,
             norm(page.inner_text('#rank-board'))[:240])
     R.check('[desktop] 광어 대물 3위 포디엄에 내 순위 카드 TOP 3 배지', 'TOP 3' in page.inner_text('#rank-me'))
@@ -709,9 +713,9 @@ def run_custom_species_check(R, browser, base):
     page.click('#ns-submit')
     page.wait_for_selector('#modal-root #ns-form', state='detached', timeout=8000)
     card = page.locator('#view-dex .species-card', has_text='QA보라돌돔')
-    R.check('[custom] 도감에 새 어종 카드(직접 추가 · No. 136 · 난이도 점)', wait_until(lambda: card.count() == 1, 8)
-            and '직접 추가' in card.first.inner_text() and 'No. 136' in card.first.inner_text()
-            and card.first.locator('.sp-tier').count() == 1, card.first.inner_text() if card.count() else 'no card')
+    R.check('[custom] 도감에 새 어종 카드(직접 추가 표시)', wait_until(lambda: card.count() == 1, 8)
+            and '직접 추가' in card.first.inner_text()
+            and norm(card.first.locator('.species-name').inner_text()) == 'QA보라돌돔', card.first.inner_text() if card.count() else 'no card')
     R.check('[custom] 새 어종 추가 후 요약 0 / 91종', '91' in page.inner_text('#dex-summary-num'), page.inner_text('#dex-summary-num'))
     R.check('[custom] 검색어 초기화 + 커스텀 분류 칩', page.input_value('#dex-search') == '' and page.locator('#dex-categories .chip', has_text='아열대·손님고기').count() == 1)
     check_no_overflow(R, page, 'custom 도감')
@@ -739,8 +743,8 @@ def run_custom_species_check(R, browser, base):
     page.wait_for_selector('#view-dex:not([hidden])', timeout=8000)
     R.check('[custom] 도감에서 보기 → 민물 탭 자동 전환', wait_until(lambda: 'accent-fresh' in page.get_attribute('#view-dex', 'class'), 6))
     fresh_card = page.locator('#view-dex .species-card', has_text='QA손님고기')
-    R.check('[custom] 민물 도감 등록 카드: No. 137 · PB 22.5cm · 1마리', wait_until(lambda: fresh_card.count() == 1, 8)
-            and 'No. 137' in fresh_card.first.inner_text() and 'PB 22.5cm' in fresh_card.first.inner_text()
+    R.check('[custom] 민물 도감 등록 카드: PB 22.5cm · 1마리 (No. 없이 간결하게)', wait_until(lambda: fresh_card.count() == 1, 8)
+            and 'No.' not in fresh_card.first.inner_text() and 'PB 22.5cm' in fresh_card.first.inner_text()
             and '1마리' in fresh_card.first.inner_text() and 'is-caught' in fresh_card.first.get_attribute('class'),
             fresh_card.first.inner_text() if fresh_card.count() else 'no card')
     check_no_overflow(R, page, 'custom 민물 도감')
@@ -775,7 +779,7 @@ def run_mobile_flow(R, browser, base):
     print('\n═══ mobile-390 흐름 시작 ═══')
     mobile = True
     ctx = browser.new_context(
-        viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+        viewport={'width': 390, 'height': 660}, device_scale_factor=2, is_mobile=True, has_touch=True,
         locale='ko-KR', timezone_id='Asia/Seoul',
         geolocation={'latitude': 37.5665, 'longitude': 126.9780}, permissions=['geolocation'],
     )
@@ -813,6 +817,21 @@ def run_mobile_flow(R, browser, base):
     R.check('[mobile-390] 하단 5탭 균등 배치 · 글자 잘림 0건', all(t['left'] >= t['navL'] - 1 and t['right'] <= t['navR'] + 1 and not t['clip'] for t in tabs_fit), str(tabs_fit))
     R.check('[mobile-390] 바다 90종 렌더', wait_dex(page, 90))
     check_no_overflow(R, page, '390 도감 바다')
+    fold = page.evaluate("""() => {
+      const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+      const head = document.querySelector('.dex-head').getBoundingClientRect();
+      const topbar = document.querySelector('.topbar').getBoundingClientRect();
+      const grid = document.querySelector('#dex-grid').getBoundingClientRect();
+      const cards = Array.from(document.querySelectorAll('#view-dex .species-card')).slice(0, 4).map(c => {
+        const b = c.getBoundingClientRect();
+        return { slug: c.dataset.slug, top: Math.round(b.top), bottom: Math.round(b.bottom) };
+      });
+      return { vh: window.innerHeight, scrollY: window.scrollY, navTop: Math.round(nav.top), topbar: Math.round(topbar.height), head: Math.round(head.height), gridTop: Math.round(grid.top), cards };
+    }""")
+    R.check('[mobile-390] 첫 화면(스크롤 0)에 광어·우럭 1행 온전히 노출 (bottom ≤ 660-58)',
+            fold['vh'] == 660 and fold['scrollY'] == 0 and [c['slug'] for c in fold['cards'][:2]] == ['gwang-eo', 'u-reok']
+            and all(c['bottom'] <= 660 - 58 and c['bottom'] <= fold['navTop'] for c in fold['cards'][:2]), str(fold))
+    R.check('[mobile-390] 슬림 헤더(앱바 ≤52 · 도감 헤드 ≤50) — 히어로 0px 낭비', fold['topbar'] <= 52 and fold['head'] <= 50, str(fold))
     season_line = norm(page.inner_text('#dex-season-line'))
     season_cards = page.locator('#view-dex .species-card[data-season="1"]').count()
     R.check('[mobile-390] 시즌 요약 + 제철/금어기 배지', '12월' in season_line and f'{season_cards}종' in season_line and season_cards > 10
@@ -984,9 +1003,27 @@ def run_mobile_flow(R, browser, base):
     page.evaluate('() => window.scrollTo(0, 0)')
     wait_until(lambda: page.locator('.toast').count() == 0, 4)
     time.sleep(0.25)
-    page.screenshot(path=str(SHOTS / 'mobile-dex-sea.png'))
+    page.screenshot(path=str(SHOTS / 'mobile-dex-sea-above-fold.png'))
     page.screenshot(path=str(EXTRAS / 'mobile-dex-sea-full.png'), full_page=True)
     check_no_overflow(R, page, '390 도감 최종')
+
+    # 모바일 민물 첫 화면(390×660)
+    page.click('#view-dex .water-btn[data-water="fresh"]')
+    wait_dex(page, 45)
+    page.evaluate('() => window.scrollTo(0, 0)')
+    time.sleep(0.25)
+    fold_fresh = page.evaluate("""() => {
+      const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+      const cards = Array.from(document.querySelectorAll('#view-dex .species-card')).slice(0, 2).map(c => { const b = c.getBoundingClientRect(); return { slug: c.dataset.slug, bottom: Math.round(b.bottom) }; });
+      return { vh: window.innerHeight, navTop: Math.round(nav.top), cards };
+    }""")
+    R.check('[mobile-390] 민물 첫 화면에 붕어·잉어 1행 온전히 노출',
+            fold_fresh['vh'] == 660 and [c['slug'] for c in fold_fresh['cards']] == ['bungeo', 'ing-eo']
+            and all(c['bottom'] <= 660 - 58 for c in fold_fresh['cards']), str(fold_fresh))
+    page.screenshot(path=str(SHOTS / 'mobile-dex-fresh-above-fold.png'))
+    page.click('#view-dex .water-btn[data-water="sea"]')
+    wait_dex(page, 90)
+    check_no_overflow(R, page, '390 도감 민물 첫 화면')
 
     real, matched = split_console_errors(store, [])
     R.check('[mobile-390] 콘솔 오류 0건', len(real) == 0, str(real[:3]))
@@ -995,8 +1032,8 @@ def run_mobile_flow(R, browser, base):
 
 
 def run_narrow_check(R, browser, base):
-    print('\n═══ 360×740 좁은 모바일 점검 ═══')
-    ctx = browser.new_context(viewport={'width': 360, 'height': 740}, device_scale_factor=2,
+    print('\n═══ 360×620 좁은 모바일 점검 ═══')
+    ctx = browser.new_context(viewport={'width': 360, 'height': 620}, device_scale_factor=2,
                               is_mobile=True, has_touch=True, locale='ko-KR', timezone_id='Asia/Seoul')
     page = ctx.new_page()
     store = {'console': [], 'pageerrors': []}
@@ -1013,6 +1050,14 @@ def run_narrow_check(R, browser, base):
     page.wait_for_selector('#app-shell:not([hidden])', timeout=10000)
     wait_dex(page, 90)
     check_no_overflow(R, page, '360 도감 바다')
+    fold360 = page.evaluate("""() => {
+      const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+      const cards = Array.from(document.querySelectorAll('#view-dex .species-card')).slice(0, 2).map(c => { const b = c.getBoundingClientRect(); return { slug: c.dataset.slug, bottom: Math.round(b.bottom) }; });
+      return { vh: window.innerHeight, navTop: Math.round(nav.top), cards };
+    }""")
+    R.check('[360] 첫 화면(스크롤 0)에 광어·우럭 1행 온전히 노출 (bottom ≤ 620-58)',
+            fold360['vh'] == 620 and [c['slug'] for c in fold360['cards']] == ['gwang-eo', 'u-reok']
+            and all(c['bottom'] <= 620 - 58 for c in fold360['cards']), str(fold360))
     tabs_fit = page.evaluate("""() => {
       const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
       return Array.from(document.querySelectorAll('.bottom-tab')).map(t => {

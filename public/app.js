@@ -470,10 +470,14 @@ function updateDexRankLink() {
   const el = $('#dex-rank-link');
   if (!el) return;
   const me = state.rankSummary;
-  if (!me) { el.textContent = '수집왕 랭킹 →'; return; }
-  if (!me.show_in_ranking) { el.textContent = '수집왕 랭킹 비공개 · 설정 →'; return; }
-  if (me.rank != null) { el.textContent = `수집왕 ${me.rank}위 · ${formatRankValue(me.value, '종')} →`; }
-  else { el.textContent = '수집왕 랭킹 도전 →'; }
+  let full = '수집왕 랭킹 →';
+  let short = '랭킹 →';
+  if (me) {
+    if (!me.show_in_ranking) { full = '수집왕 랭킹 비공개 · 설정 →'; short = '랭킹 설정 →'; }
+    else if (me.rank != null) { full = `수집왕 ${me.rank}위 · ${formatRankValue(me.value, '종')} →`; short = `수집왕 ${me.rank}위 →`; }
+    else { full = '수집왕 랭킹 도전 →'; short = '랭킹 도전 →'; }
+  }
+  el.innerHTML = `<span class="rl-full">${esc(full)}</span><span class="rl-short">${esc(short)}</span>`;
 }
 
 async function enterApp() {
@@ -697,37 +701,24 @@ const HERO_COPY = {
 function mountDex() {
   const view = $('#view-dex');
   view.innerHTML = `
-    <section class="dex-hero" aria-label="도감 히어로">
-      <div class="hero-bg hero-bg-sea" aria-hidden="true">${heroPatternSvg('sea')}</div>
-      <div class="hero-bg hero-bg-fresh" aria-hidden="true">${heroPatternSvg('fresh')}</div>
-      <div class="hero-inner">
-        <div class="hero-main">
-          <p class="hero-kicker">FISHING ARCHIVE <span class="hero-rule" aria-hidden="true"></span></p>
-          <h1 class="hero-title" id="dex-hero-title"></h1>
-          <p class="hero-sub" id="dex-hero-sub"></p>
-          <p class="hero-season" id="dex-season-line"></p>
+    <div class="dex-head">
+      <div class="dex-head-inner">
+        <div class="water-switch" role="tablist" aria-label="바다/민물 전환">
+          <button type="button" class="water-btn" data-water="sea" role="tab">바다 <span class="w-count num" id="wc-sea"></span></button>
+          <button type="button" class="water-btn" data-water="fresh" role="tab">민물 <span class="w-count num" id="wc-fresh"></span></button>
         </div>
-        <div class="hero-tally" aria-label="수집 현황">
-          <span class="tally-label">COLLECTION · 수집률</span>
-          <div class="tally-row">
-            <span class="summary-big num" id="dex-summary-num"></span>
-            <span class="summary-pct num" id="dex-summary-pct"></span>
+        <div class="dex-head-right">
+          <div class="dex-stat" aria-label="수집 현황">
+            <div class="dex-stat-row">
+              <span class="dex-count num" id="dex-summary-num"></span>
+              <span class="dex-pct num" id="dex-summary-pct"></span>
+            </div>
+            <div class="progress dex-progress" id="dex-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="progress-fill" id="dex-progress-fill"></span></div>
           </div>
-          <div class="progress hero-progress" id="dex-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="progress-fill" id="dex-progress-fill"></span></div>
-          <span class="summary-sub" id="dex-summary-sub"></span>
-          <a class="hero-rank-link" id="dex-rank-link" href="#/rankings">수집왕 랭킹 →</a>
+          <a class="dex-rank-link" id="dex-rank-link" href="#/rankings">랭킹 →</a>
         </div>
       </div>
-      <div class="hero-tabs">
-        <div class="hero-tabs-inner">
-          <div class="water-switch" role="tablist" aria-label="바다/민물 전환">
-            <button type="button" class="water-btn" data-water="sea" role="tab">바다 <span class="w-count num" id="wc-sea"></span></button>
-            <button type="button" class="water-btn" data-water="fresh" role="tab">민물 <span class="w-count num" id="wc-fresh"></span></button>
-          </div>
-          <span class="hero-issue" aria-hidden="true">FIELD GUIDE · VOL. 01</span>
-        </div>
-      </div>
-    </section>
+    </div>
 
     <div class="wrap dex-wrap">
       <div class="dex-controls">
@@ -742,14 +733,12 @@ function mountDex() {
             <button type="button" class="chip" data-status="caught">잡은 어종</button>
             <button type="button" class="chip" data-status="uncaught">미등록</button>
           </div>
+          <button type="button" class="dex-add-btn" id="dex-add-custom" data-new-species aria-label="새 어종 직접 추가"><span class="add-full">+ 어종 추가</span><span class="add-short">+ 추가</span></button>
         </div>
         <div class="category-row" id="dex-categories" role="group" aria-label="카테고리 필터"></div>
-        <div class="dex-count-row">
+        <div class="dex-meta-row">
+          <p class="dex-season" id="dex-season-line"></p>
           <p class="result-count" id="dex-count"></p>
-          <div class="dex-count-actions">
-            <span class="dex-legend" aria-hidden="true"><i class="sw is-caught"></i>등록<i class="sw is-uncaught"></i>미등록</span>
-            <button type="button" class="btn-custom-add" id="dex-add-custom" data-new-species>+ 새 어종 직접 추가</button>
-          </div>
         </div>
       </div>
 
@@ -794,7 +783,19 @@ function mountDex() {
       updateDexView();
       return;
     }
-    state.dex.category = btn.dataset.category || '';
+    if (btn.dataset.status) {
+      if (btn.dataset.reset) {
+        state.dex.status = 'all';
+        state.dex.category = '';
+        state.dex.seasonOnly = false;
+      } else {
+        state.dex.status = btn.dataset.status;
+      }
+      updateDexView();
+      return;
+    }
+    const cat = btn.dataset.category || '';
+    state.dex.category = state.dex.category === cat ? '' : cat;
     updateDexView();
   });
 
@@ -831,50 +832,25 @@ function updateDexView() {
   view.classList.toggle('accent-sea', water === 'sea');
   view.classList.toggle('accent-fresh', water === 'fresh');
 
-  const copy = HERO_COPY[water];
-  const titleEl = $('#dex-hero-title', view);
-  const subEl = $('#dex-hero-sub', view);
-  if (titleEl) titleEl.textContent = copy.title;
-  if (subEl) subEl.textContent = copy.sub;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', water === 'fresh' ? '#183B2E' : '#0D2F45');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', water === 'fresh' ? '#1B6148' : '#0B5A7A');
 
   const sum = state.summary || { sea: { total: 90, caught: 0 }, fresh: { total: 45, caught: 0 } };
   const cur = sum[water] || { total: 0, caught: 0 };
-  const other = water === 'sea' ? sum.fresh : sum.sea;
-  const otherKey = water === 'sea' ? 'fresh' : 'sea';
 
   $$('.water-btn', view).forEach((b) => {
     const active = b.dataset.water === water;
     b.classList.toggle('is-active', active);
     b.setAttribute('aria-selected', active ? 'true' : 'false');
   });
-  $('#wc-sea', view).textContent = `${sum.sea.total}종`;
-  $('#wc-fresh', view).textContent = `${sum.fresh.total}종`;
+  $('#wc-sea', view).textContent = `${sum.sea.total}`;
+  $('#wc-fresh', view).textContent = `${sum.fresh.total}`;
 
   const pct = cur.total ? Math.round((cur.caught / cur.total) * 100) : 0;
-  $('#dex-summary-num', view).innerHTML = `${cur.caught}<small> / ${cur.total}종</small>`;
+  $('#dex-summary-num', view).textContent = `${cur.caught} / ${cur.total}`;
   $('#dex-summary-pct', view).textContent = `${pct}%`;
-  $('#dex-summary-sub', view).textContent = `${WATER_LABEL[water]} 수집 · ${WATER_LABEL[otherKey]} ${other.caught}/${other.total}`;
   const prog = $('#dex-progress', view);
   prog.setAttribute('aria-valuenow', String(pct));
   $('#dex-progress-fill', view).style.width = `${pct}%`;
-
-  // category chips + 지금 제철 토글
-  const cats = (state.categories && state.categories[water]) || [];
-  const catWrap = $('#dex-categories', view);
-  catWrap.innerHTML = [
-    `<button type="button" class="chip chip-sm chip-season ${state.dex.seasonOnly ? 'is-active' : ''}" data-season-toggle="1" aria-pressed="${state.dex.seasonOnly ? 'true' : 'false'}"><i class="season-dot" aria-hidden="true"></i>지금 제철</button>`,
-    `<button type="button" class="chip chip-sm ${state.dex.category === '' ? 'is-active' : ''}" data-category="">전체</button>`,
-  ]
-    .concat(cats.map((c) => `<button type="button" class="chip chip-sm ${state.dex.category === c ? 'is-active' : ''}" data-category="${esc(c)}">${esc(c)}</button>`))
-    .join('');
-
-  // status chips
-  $$('#dex-status .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.status === state.dex.status));
-
-  // clear button visibility
-  const clear = $('#dex-search-clear', view);
-  if (clear) clear.hidden = !state.dex.q;
 
   // 현재 시즌 요약(현재 탭 수역 기준) + 랭킹 링크
   const month = currentKstMonth();
@@ -883,8 +859,28 @@ function updateDexView() {
   const bannedCount = waterAll.filter((s) => isBannedNow(s)).length;
   const seasonEl = $('#dex-season-line', view);
   if (seasonEl) {
-    seasonEl.innerHTML = `<b>${month}월</b> 제철 어종 <b>${seasonCount}종</b><span class="hs-sep" aria-hidden="true">·</span> 금어기 주의 <b class="is-ban">${bannedCount}종</b>`;
+    seasonEl.innerHTML = `<b>${month}월</b> 제철 <b>${seasonCount}종</b><span class="dot" aria-hidden="true">·</span>금어기 <b class="is-ban">${bannedCount}종</b>`;
   }
+
+  // 칩 줄: 모바일은 상태 칩(전체/잡은 어종/미등록)과 카테고리 칩을 한 줄로 통합, 데스크톱은 상태 세그먼트를 상단에 둔다
+  const cats = (state.categories && state.categories[water]) || [];
+  const catWrap = $('#dex-categories', view);
+  const statusIdle = state.dex.status === 'all' && !state.dex.category && !state.dex.seasonOnly;
+  catWrap.innerHTML = [
+    `<button type="button" class="chip chip-sm only-narrow ${statusIdle ? 'is-active' : ''}" data-status="all" data-reset="1">전체</button>`,
+    `<button type="button" class="chip chip-sm chip-season ${state.dex.seasonOnly ? 'is-active' : ''}" data-season-toggle="1" aria-pressed="${state.dex.seasonOnly ? 'true' : 'false'}">지금 제철</button>`,
+    `<button type="button" class="chip chip-sm only-narrow ${state.dex.status === 'caught' ? 'is-active' : ''}" data-status="caught">잡은 어종</button>`,
+    `<button type="button" class="chip chip-sm only-narrow ${state.dex.status === 'uncaught' ? 'is-active' : ''}" data-status="uncaught">미등록</button>`,
+  ]
+    .concat(cats.map((c) => `<button type="button" class="chip chip-sm ${state.dex.category === c ? 'is-active' : ''}" data-category="${esc(c)}">${esc(c)}</button>`))
+    .join('');
+
+  // status chips (desktop segment)
+  $$('#dex-status .chip', view).forEach((c) => c.classList.toggle('is-active', c.dataset.status === state.dex.status));
+
+  // clear button visibility
+  const clear = $('#dex-search-clear', view);
+  if (clear) clear.hidden = !state.dex.q;
   updateDexRankLink();
 
   // filter
@@ -913,33 +909,27 @@ function updateDexView() {
     return;
   }
   empty.hidden = true;
-  // 도감 번호는 전역 순서(sort_order) 기준 — 바다 1~90, 민물 91~135, 직접 추가는 136부터
-  const numberBySlug = new Map(state.species.map((s, i) => [s.slug, i + 1]));
   grid.innerHTML = items.map((sp) => {
     const cls = `species-card ${sp.water_type} ${sp.caught ? 'is-caught' : 'is-uncaught'}`;
     const meta = sp.caught
       ? `${sp.pb_cm != null ? `PB ${fmtCm(sp.pb_cm)}cm · ` : ''}${sp.catch_count}마리`
-      : '미등록';
-    const no = String(numberBySlug.get(sp.slug) || '').padStart(2, '0');
-    const sub = [sp.category, sp.name_en].filter(Boolean).join(' · ');
-    const flag = sp.caught ? '' : '<span class="species-flag">미등록</span>';
-    const custom = sp.is_custom ? '<span class="species-custom">직접 추가</span>' : '';
+      : '';
+    const cat = [sp.category, sp.is_custom ? '직접 추가' : ''].filter(Boolean).join(' · ');
     const seasonNow = isInSeason(sp, month);
     const bannedNow = isBannedNow(sp);
-    const tier = sp.tier || 1;
-    const tags = [];
-    if (seasonNow) tags.push('<span class="sp-tag is-season">제철</span>');
-    if (bannedNow) tags.push('<span class="sp-tag is-banned">금어기</span>');
-    tags.push(`<span class="sp-tier" title="희귀도·난이도 ${tier}/3" aria-label="희귀도·난이도 ${tier}/3">${tierDots(tier)}</span>`);
+    const marks = [];
+    if (bannedNow) marks.push('<span class="sp-tag is-banned">금어기</span>');
+    if (seasonNow) marks.push('<span class="sp-tag is-season">제철</span>');
     return `
       <button type="button" class="${cls}" data-slug="${esc(sp.slug)}" aria-label="${esc(sp.name_ko)} 상세 보기" data-season="${seasonNow ? '1' : '0'}" data-banned="${bannedNow ? '1' : '0'}">
-        <div class="species-art">${flag}${custom}${speciesArtHtml(sp)}</div>
+        <div class="species-art">${speciesArtHtml(sp)}</div>
         <div class="species-info">
-          <span class="species-no num">No. ${no}</span>
-          <span class="species-name">${esc(sp.name_ko)}</span>
-          <span class="species-cat">${esc(sub)}</span>
-          <span class="species-tags">${tags.join('')}</span>
-          <span class="species-meta num">${esc(meta)}</span>
+          <div class="species-title-row">
+            <span class="species-name">${esc(sp.name_ko)}</span>
+            <span class="species-marks">${marks.join('')}</span>
+          </div>
+          <span class="species-cat">${esc(cat)}</span>
+          ${meta ? `<span class="species-meta num">${esc(meta)}</span>` : ''}
         </div>
       </button>`;
   }).join('');
@@ -1029,7 +1019,7 @@ function renderDrawer(sp) {
     </div>
     <div class="drawer-body">
       <div class="drawer-titleblock">
-        <p class="eyebrow">${WATER_LABEL[sp.water_type]} · ${esc(sp.category)}${noText}${sp.is_custom ? ' · 직접 추가' : ''}</p>
+        <p class="eyebrow">${WATER_LABEL[sp.water_type]} · ${esc(sp.category)}${sp.is_custom ? ' · 직접 추가' : ''}</p>
         <h2 class="drawer-title">${esc(sp.name_ko)}<span class="drawer-en">${esc(sp.name_en || '')}</span></h2>
       </div>
       <p class="drawer-desc">${esc(sp.description || '')}</p>
@@ -1283,7 +1273,6 @@ function addViewSkeleton() {
   return `
   <form id="catch-form" class="form-card accent-${form.water}" novalidate>
     <div class="view-head">
-      <p class="view-eyebrow">CATCH LOG · ${isEdit ? 'EDIT ENTRY' : 'NEW ENTRY'}</p>
       <h1 class="view-title">${isEdit ? '기록 수정' : '조과 등록'}</h1>
       <p class="view-sub">${isEdit ? '내용을 고친 뒤 저장해 주세요.' : '사진을 고르면 촬영일시·위치를 자동으로 채워 드립니다.'}</p>
     </div>
@@ -1898,7 +1887,6 @@ async function mountRecords() {
   view.innerHTML = `
     <div class="wrap">
     <div class="view-head">
-      <p class="view-eyebrow">CATCH LOG · ARCHIVE</p>
       <h1 class="view-title">기록</h1>
       <p class="view-sub" id="records-summary">불러오는 중…</p>
     </div>
@@ -2038,13 +2026,13 @@ async function onRecordAction(e) {
 
 async function mountStats() {
   const view = $('#view-stats');
-  view.innerHTML = '<div class="wrap"><div class="view-head"><p class="view-eyebrow">FIELD NOTES · STATISTICS</p><h1 class="view-title">통계</h1><p class="view-sub">불러오는 중…</p></div></div>';
+  view.innerHTML = '<div class="wrap"><div class="view-head"><h1 class="view-title">통계</h1><p class="view-sub">불러오는 중…</p></div></div>';
   let data;
   try {
     data = await api('/api/stats');
     state.statsDirty = false;
   } catch (err) {
-    view.innerHTML = `<div class="wrap"><div class="view-head"><p class="view-eyebrow">FIELD NOTES · STATISTICS</p><h1 class="view-title">통계</h1></div>
+    view.innerHTML = `<div class="wrap"><div class="view-head"><h1 class="view-title">통계</h1></div>
       <div class="empty-state"><strong>통계를 불러오지 못했습니다</strong>${esc(err.message)}</div></div>`;
     return;
   }
@@ -2097,7 +2085,6 @@ function renderStats(data) {
   view.innerHTML = `
     <div class="wrap">
     <div class="view-head">
-      <p class="view-eyebrow">FIELD NOTES · STATISTICS</p>
       <h1 class="view-title">통계</h1>
       <p class="view-sub">지금까지의 기록 요약</p>
     </div>
@@ -2182,7 +2169,6 @@ function openNewSpeciesModal({ defaultWater = 'sea', defaultCategory = '', onCre
     <form class="modal-card species-modal" id="ns-form" role="dialog" aria-modal="true" aria-label="새 어종 직접 추가" novalidate>
       <div class="ns-head">
         <div>
-          <p class="ns-kicker">ADD SPECIES</p>
           <h2 class="ns-title">새 어종 직접 추가</h2>
           <p class="ns-sub">도감에 없는 희귀종·손님고기를 내 도감에 더합니다.</p>
         </div>
@@ -2401,65 +2387,45 @@ async function buildShareCardCanvas(m) {
   const ctx = canvas.getContext('2d');
 
   const isSea = m.water_type !== 'fresh';
-  const deep = isSea ? '#0D2F45' : '#183B2E';
-  const mid = isSea ? '#164863' : '#245442';
-  const washA = isSea ? '#E6F0F4' : '#E9F0E0';
-  const washB = isSea ? '#86ACBF' : '#97B594';
+  const ACCENT = isSea ? '#0B5A7A' : '#1B6148';
   const FONT = '"Pretendard Variable", Pretendard, sans-serif';
-  const INK = '#141B22';
-  const MUTED = '#5C646A';
-  const LINE = '#D9D2C2';
-  const GOLD_INK = '#9A6414';
-  const CORAL_DARK = '#A8431F';
-  const CREAM = '#F4F0E6';
+  const INK = '#111318';
+  const MUTED = '#6B7280';
+  const LINE = '#E8EAEE';
+  const SURFACE = '#F4F5F7';
   const setSpacing = (v) => { if ('letterSpacing' in ctx) ctx.letterSpacing = v; };
 
-  // 종이 질감 × 종이 바탕
-  ctx.fillStyle = CREAM;
+  // 흰 바탕
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(20,27,34,.035)';
-  for (let gy = 22; gy < H; gy += 28) {
-    for (let gx = 22; gx < W; gx += 28) {
-      ctx.beginPath();
-      ctx.arc(gx, gy, 1.25, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  // 프레임
-  ctx.strokeStyle = isSea ? 'rgba(13,47,69,.30)' : 'rgba(24,59,46,.30)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(30, 30, W - 60, H - 60);
 
-  // 마스트헤드
+  // 헤더
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  ctx.fillStyle = CORAL_DARK;
-  ctx.font = `800 22px ${FONT}`;
-  setSpacing('6px');
-  ctx.fillText('FISHING ARCHIVE', 72, 100);
-  setSpacing('0px');
   ctx.fillStyle = INK;
-  ctx.font = `900 42px ${FONT}`;
-  ctx.fillText('낚시도감', 70, 150);
+  ctx.font = `800 32px ${FONT}`;
+  ctx.fillText('낚시도감', 64, 98);
 
   const d = dateParts(m.caught_at);
   ctx.textAlign = 'right';
   ctx.fillStyle = MUTED;
-  ctx.font = `650 24px ${FONT}`;
-  ctx.fillText(d.date || '', W - 72, 104);
-  ctx.fillStyle = deep;
-  ctx.font = `800 19px ${FONT}`;
-  setSpacing('3px');
-  ctx.fillText('CATCH CARD · VOL.01', W - 72, 142);
-  setSpacing('0px');
+  ctx.font = `500 24px ${FONT}`;
+  ctx.fillText(d.date || '', W - 64, 96);
   ctx.textAlign = 'left';
 
-  // 히어로 아트 (사진 없으면 컬러 일러스트)
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(64, 128);
+  ctx.lineTo(W - 64, 128);
+  ctx.stroke();
+
+  // 아트 영역 (사진 없으면 연회색 바탕 위 컬러 일러스트)
   const hx = 64;
-  const hy = 188;
+  const hy = 160;
   const hw = 952;
-  const hh = 612;
-  const hr = 26;
+  const hh = 610;
+  const hr = 20;
   ctx.save();
   roundRectPath(ctx, hx, hy, hw, hh, hr);
   ctx.clip();
@@ -2472,165 +2438,114 @@ async function buildShareCardCanvas(m) {
     } catch { /* fallback illustration */ }
   }
   if (!drewPhoto) {
-    const g = ctx.createRadialGradient(hx + hw * 0.26, hy + hh * 0.2, 40, hx + hw * 0.45, hy + hh * 0.55, hw * 0.85);
-    g.addColorStop(0, washA);
-    g.addColorStop(0.55, washB);
-    g.addColorStop(1, mid);
-    ctx.fillStyle = g;
+    ctx.fillStyle = SURFACE;
     ctx.fillRect(hx, hy, hw, hh);
-    ctx.strokeStyle = 'rgba(255,255,255,.26)';
-    ctx.lineWidth = 2;
-    for (const r of [170, 240, 310]) {
-      ctx.beginPath();
-      ctx.arc(hx + hw * 0.78, hy + hh * 0.3, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
     try {
       const svg = renderSilhouette(m.silhouette_key, m.species_slug).replace('<svg ', '<svg width="900" height="450" ');
       const img = await loadCanvasImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
-      ctx.save();
-      ctx.fillStyle = 'rgba(13,24,32,.15)';
-      ctx.beginPath();
-      ctx.ellipse(hx + hw / 2, hy + hh * 0.82, 330, 24, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      ctx.drawImage(img, hx + (hw - 880) / 2, hy + 82, 880, 440);
+      ctx.drawImage(img, hx + (hw - 840) / 2, hy + 95, 840, 420);
     } catch { /* ignore */ }
-  } else {
-    const og = ctx.createLinearGradient(0, hy + hh - 230, 0, hy + hh);
-    og.addColorStop(0, 'rgba(0,0,0,0)');
-    og.addColorStop(1, 'rgba(6,18,26,.55)');
-    ctx.fillStyle = og;
-    ctx.fillRect(hx, hy + hh - 230, hw, 230);
   }
   ctx.restore();
-  ctx.strokeStyle = 'rgba(20,27,34,.14)';
-  ctx.lineWidth = 2;
-  roundRectPath(ctx, hx, hy, hw, hh, hr);
-  ctx.stroke();
 
-  // PB / 첫 포획 스탬프
+  // PB / 첫 포획 배지 (한국어)
   if (m.is_pb || m.first_catch) {
     const firstOnly = m.first_catch && !m.is_pb;
-    const topLabel = firstOnly ? 'FIRST CATCH' : 'PERSONAL BEST';
-    const subLabel = firstOnly ? '첫 포획' : (m.first_catch ? '첫 포획 · PB' : 'PB');
-    const bw = 280;
-    const bh = 94;
-    ctx.save();
-    ctx.translate(hx + hw - 34, hy + 34);
-    ctx.rotate((-4 * Math.PI) / 180);
-    ctx.fillStyle = 'rgba(9,25,35,.80)';
-    roundRectPath(ctx, -bw, 0, bw, bh, 14);
+    const label = firstOnly ? '첫 포획' : (m.first_catch ? '첫 포획 · PB' : '개인 최고 기록');
+    ctx.font = `700 28px ${FONT}`;
+    const tw = ctx.measureText(label).width;
+    const bw = tw + 48;
+    const bh = 58;
+    const bx = hx + hw - 24 - bw;
+    const by = hy + 24;
+    ctx.fillStyle = 'rgba(17, 19, 24, .88)';
+    roundRectPath(ctx, bx, by, bw, bh, 10);
     ctx.fill();
-    ctx.strokeStyle = firstOnly ? '#E07A4B' : '#E3B45C';
-    ctx.lineWidth = 4;
-    roundRectPath(ctx, -bw, 0, bw, bh, 14);
-    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'center';
-    ctx.fillStyle = firstOnly ? '#F6C2A8' : '#E3B45C';
-    ctx.font = `900 30px ${FONT}`;
-    setSpacing('3px');
-    ctx.fillText(topLabel, -bw / 2 + 1, 42);
-    setSpacing('1px');
-    ctx.font = `750 20px ${FONT}`;
-    ctx.fillStyle = '#FFF6E4';
-    ctx.fillText(subLabel, -bw / 2 + 1, 71);
-    setSpacing('0px');
-    ctx.restore();
+    ctx.fillText(label, bx + bw / 2, by + 39);
     ctx.textAlign = 'left';
   }
 
-  // 어종명 + 영문명
-  ctx.textAlign = 'left';
-  ctx.fillStyle = isSea ? CORAL_DARK : '#2F6A54';
-  ctx.font = `800 23px ${FONT}`;
-  setSpacing('2px');
-  ctx.fillText(`${WATER_LABEL[m.water_type] || '바다'} · ${m.category || ''}`, 72, 862);
-  setSpacing('0px');
+  // 어종명 · 분류
+  ctx.fillStyle = MUTED;
+  ctx.font = `600 24px ${FONT}`;
+  ctx.fillText(`${WATER_LABEL[m.water_type] || '바다'} · ${m.category || ''}`, 64, 836);
 
-  fitFontSize(ctx, m.species_name, 900, 104, 54, FONT, 470);
+  fitFontSize(ctx, m.species_name, 800, 96, 54, FONT, 500);
   ctx.fillStyle = INK;
-  ctx.fillText(m.species_name, 67, 974);
+  ctx.fillText(m.species_name, 62, 936);
 
   ctx.fillStyle = MUTED;
-  ctx.font = `600 27px ${FONT}`;
-  ctx.fillText(truncateToWidth(ctx, m.species_name_en || '', 450), 72, 1018);
+  ctx.font = `500 26px ${FONT}`;
+  ctx.fillText(truncateToWidth(ctx, m.species_name_en || '', 460), 64, 982);
 
   // 체장 (오른쪽 큰 숫자)
   ctx.textAlign = 'right';
   if (m.length_cm != null) {
     const lenStr = fmtCm(m.length_cm);
-    const lenSize = fitFontSize(ctx, lenStr, 900, 136, 84, FONT, 360);
-    ctx.fillStyle = GOLD_INK;
-    ctx.fillText(lenStr, 1008 - 70, 970);
-    ctx.font = `800 42px ${FONT}`;
+    fitFontSize(ctx, lenStr, 850, 128, 84, FONT, 330);
+    ctx.fillStyle = ACCENT;
+    ctx.fillText(lenStr, 950, 930);
+    ctx.font = `700 38px ${FONT}`;
     ctx.fillStyle = MUTED;
     ctx.textAlign = 'left';
-    ctx.fillText('cm', 1008 - 70 + 8, 970);
+    ctx.fillText('cm', 960, 930);
     ctx.textAlign = 'right';
+    ctx.font = `600 22px ${FONT}`;
+    ctx.fillText('체장', 1016, 982);
   } else {
     ctx.fillStyle = MUTED;
-    ctx.font = `800 46px ${FONT}`;
-    ctx.fillText('체장 미기록', 1008, 956);
-    ctx.textAlign = 'right';
+    ctx.font = `700 40px ${FONT}`;
+    ctx.fillText('체장 미기록', 1016, 924);
+    ctx.font = `600 22px ${FONT}`;
+    ctx.fillText('체장', 1016, 982);
   }
-  ctx.fillStyle = MUTED;
-  ctx.font = `700 19px ${FONT}`;
-  setSpacing('3px');
-  ctx.fillText('LENGTH · 체장', 1008, 1018);
-  setSpacing('0px');
   ctx.textAlign = 'left';
 
   // 구분선 + 사실 4칸 (2×2)
   ctx.strokeStyle = LINE;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(64, 1048);
-  ctx.lineTo(1016, 1048);
+  ctx.moveTo(64, 1040);
+  ctx.lineTo(1016, 1040);
   ctx.stroke();
 
   const facts = [
-    ['DATE · 날짜', `${d.date}${d.time ? ` ${d.time}` : ''}`.trim() || '—'],
-    ['WEIGHT · 무게', m.weight_kg != null ? `${fmtKg(m.weight_kg)} kg` : '—'],
-    ['SPOT · 포인트', m.spot_name || '—'],
-    ['BAIT · 미끼', m.bait || '—'],
+    ['날짜', `${d.date}${d.time ? ` ${d.time}` : ''}`.trim() || '—'],
+    ['무게', m.weight_kg != null ? `${fmtKg(m.weight_kg)} kg` : '—'],
+    ['포인트', m.spot_name || '—'],
+    ['미끼', m.bait || '—'],
   ];
-  const cols = [72, 556];
-  const rows = [1096, 1188];
+  const cols = [64, 556];
+  const rows = [1090, 1182];
   facts.forEach(([label, value], i) => {
     const x = cols[i % 2];
     const y = rows[Math.floor(i / 2)];
     ctx.textAlign = 'left';
     ctx.fillStyle = MUTED;
-    ctx.font = `750 17px ${FONT}`;
-    setSpacing('2px');
+    ctx.font = `600 20px ${FONT}`;
     ctx.fillText(label, x, y);
-    setSpacing('0px');
     ctx.fillStyle = INK;
-    ctx.font = `750 29px ${FONT}`;
-    ctx.fillText(truncateToWidth(ctx, String(value), 430), x, y + 38);
+    ctx.font = `700 30px ${FONT}`;
+    ctx.fillText(truncateToWidth(ctx, String(value), 430), x, y + 42);
   });
 
-  // 푸터 워터마크
+  // 푸터
   ctx.strokeStyle = LINE;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(64, 1264);
-  ctx.lineTo(1016, 1264);
+  ctx.moveTo(64, 1262);
+  ctx.lineTo(1016, 1262);
   ctx.stroke();
   ctx.textAlign = 'left';
-  ctx.fillStyle = deep;
-  ctx.font = `900 23px ${FONT}`;
-  setSpacing('2px');
-  ctx.fillText('FISHING ARCHIVE', 72, 1302);
-  const wmW = ctx.measureText('FISHING ARCHIVE').width;
-  setSpacing('0px');
-  ctx.font = `800 23px ${FONT}`;
-  ctx.fillText('· 낚시도감', 72 + wmW + 8, 1302);
+  ctx.fillStyle = INK;
+  ctx.font = `800 26px ${FONT}`;
+  ctx.fillText('낚시도감', 64, 1306);
   ctx.textAlign = 'right';
   ctx.fillStyle = MUTED;
-  ctx.font = `650 19px ${FONT}`;
-  ctx.fillText(m.angler ? `by ${m.angler} · fishing-dex.pages.dev` : 'fishing-dex.pages.dev', 1008, 1301);
+  ctx.font = `500 20px ${FONT}`;
+  ctx.fillText(m.angler ? `by ${m.angler} · fishing-dex.pages.dev` : 'fishing-dex.pages.dev', 1016, 1305);
   ctx.textAlign = 'left';
 
   return canvas;
@@ -2702,7 +2617,6 @@ async function mountRankings() {
   view.innerHTML = `
     <div class="wrap rankings-wrap">
       <div class="view-head rank-head">
-        <p class="view-eyebrow">LEADERBOARD · SEASON STANDINGS</p>
         <h1 class="view-title">랭킹</h1>
         <p class="view-sub">공개를 켠 낚시꾼들의 기록으로 겨루는 수집왕 · 대물왕 · 조과왕</p>
       </div>
@@ -2868,19 +2782,17 @@ function renderRankings(data) {
   const podium = top.slice(0, 3);
   const rest = top.slice(3);
   const medalName = ['gold', 'silver', 'bronze'];
-  const medalLabel = ['CHAMPION', 'RUNNER-UP', 'THIRD PLACE'];
   const podiumHtml = `<section class="podium" aria-label="상위 3위">
     ${podium.map((e, i) => `
       <article class="podium-card ${medalName[i]} ${e.is_me ? 'is-me' : ''}" data-rank="${e.rank}">
         <div class="podium-top">
-          <span class="podium-place num">${String(e.rank).padStart(2, '0')}</span>
-          <span class="podium-medal">${medalLabel[i]}</span>
+          <span class="podium-place num">${e.rank}위</span>
+          ${e.is_me ? '<span class="podium-me">내 기록</span>' : ''}
         </div>
         ${type === 'bigfish' ? `<div class="podium-art">${e.detail && e.detail.photo_url ? `<img src="${esc(e.detail.photo_url)}" alt="" loading="lazy">` : renderSilhouette((e.detail && e.detail.silhouette_key) || 'fusiform', (e.detail && e.detail.species_slug) || '')}</div>` : ''}
         <span class="podium-name">${esc(e.display_name)}</span>
         <span class="podium-value">${rankValueHtml(e, unit)}</span>
         <span class="podium-detail">${esc(rankDetailText(e, type, water))}</span>
-        ${e.is_me ? '<span class="podium-me">MY RECORD</span>' : ''}
       </article>`).join('')}
   </section>`;
 
