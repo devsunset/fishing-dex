@@ -19,12 +19,14 @@ Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, �
 | 탭 | 내용 |
 | --- | --- |
 | **도감** | 화이트 슬림 헤드 — **`바다 90` / `민물 45` 언더라인 탭**(바다 활성 `#0B5A7A` · 민물 활성 `#1B6148`) + 우측 `0 / 90` · `%` · 2px 진행 바 · **수집왕 랭킹 요약 링크**(`수집왕 4위 · 2종 →`). 검색창(연회색 면 입력) + **`+ 추가`**, 시즌 한 줄 요약(`12월 제철 33종 · 금어기 3종`), 상태·카테고리 칩(모바일은 `전체 · 지금 제철 · 잡은 어종 · 미등록` + 카테고리를 한 줄로 통합, 카테고리 칩 재탭으로 해제), 29CM/무신사식 **테두리 없는 4:3 연회색 썸네일 + 어종명·분류(+기록 시 `PB 28.5cm · 1마리`)** 카드 — 미등록은 저채도 일러스트, `제철`은 포인트 컬러 텍스트, `금어기`는 레드 텍스트만, 어종 상세 드로어(제철·희귀도 3점·금어기 `지금 금어기`·금지체장·내 PB·히스토리·`이 어종으로 등록`) |
-| **등록** | **데스크톱 2열 에디토리얼 레이아웃**(좌: 사진 + AI 어종 판별 카드 sticky / 우: 수역·어종 → 법령 배너 → 촬영 일시·크기 → 채비·포인트·좌표·메모 → 등록 CTA, 카드 헤더 `01`~`04`), 모바일은 섹션 카드로 쌓이는 레이아웃. 사진 선택/촬영 → **원본 File 을 맨 앞에서 `arrayBuffer()` 로 딱 1회만 메모리 복사**(안드로이드 `content://` 핸들 재사용·`NotReadableError` 방지, 스니핑·EXIF·HEIC 변환·디코드가 모두 복사본 사용) → **HEIC(삼성 고효율 사진) 자동 감지·JPG 변환**(MIME·확장자·매직바이트 3중 감지 — 헤더가 `ftyp heic/mif1/heix` 면 이름·MIME 이 `image/jpeg` 여도 무조건 HEIC 변환, HEIC일 때만 `heic-to` CSP 빌드 지연 로드, 실패 시 구체 안내) → 클라이언트 EXIF 촬영일시·GPS 자동 입력(**HEIC 원본 포함**) → **`AI 어종 판별` 카드**(로딩 스피너·스켈레톤 → 후보 카드 `우럭 · 88%` + 관찰 이유 한 줄 → 탭 한 번으로 바다/민물·어종 자동 선택, `다시 판별`, 도감 밖 어종이면 `‘X’ 새 어종으로 추가` 원터치, 429·오류·물고기 없음은 빨간 경고 대신 담백한 안내 한 줄 + 수동 선택 유지) → **다단계 디코드 폴백**(큰 사진≥2MB: 방향+`resizeWidth:1600`+`resizeQuality:'high'` → `resizeWidth:1600` → 방향 보정 → 일반 `createImageBitmap` → `Image` objectURL(`decode()` 시도) → `FileReader` dataURL → 앞뒤 모션포토 등 잡데이터·Ultra-HDR/MPF 실패 시 `FF D8~FF D9` 순수 JPEG 구간 슬라이스 후 재시도, 전부 실패 시 `원인:` 에 오류 코드·매직바이트 hex 8바이트 진단) → Canvas 리사이즈(긴 변 1200px·품질 0.82 WebP/JPEG·700KB 가드, `toBlob` 실패 시 `toDataURL`→Blob 폴백) → 바다/민물 → 어종 초성 검색/선택(+`새 어종 직접 추가`) → **금어기·금지체장 자동 경고 배너 + PB 힌트**(한국어 받침 조사: `쥐노래미는`·`우럭은`) → 체장·무게·미끼·포인트·좌표·메모 → 저장 시 서버가 첫 포획/신기록(+X.Xcm) 판정 → 결과 모달(**새 뱃지 획득 쇼케이스 · `인증 카드 저장` · `기록 수정` · `방금 기록 삭제`** 포함). *(처리(포획·방생) 선택 UI 는 2026-12-28c 제거 — 서버는 `disposition` 미전송 시 `kept` 로 하위호환 저장)* |
+| **등록** | **데스크톱 2열 균형 레이아웃**(좌측 sticky 컬럼: `01 사진` → `AI 어종 판별` → **`등록 요약` 카드 + 메인 CTA `도감에 등록하기`** — 수역·어종·촬영일시·체장·포인트·연계 레이드 실시간 반영 / 우측: 수역·어종(목록 `max-height: 280px`) → 법령 배너 → 촬영 일시·크기 → 채비·포인트·좌표·메모, 카드 헤더 `01`~`04`). 모바일(<960px)은 `사진 → AI 어종 판별 → 입력 → 등록 요약(CTA)` 순으로 풀려 쌓임. `#/add?raid=ID` 로 들어오면 상단에 **`레이드 연계: 방 제목 + 코드` 배너**가 뜨고 저장 시 **개인 도감 + 레이드에 동시 자동 반영**. 사진 선택/촬영 → **원본 File 을 맨 앞에서 `arrayBuffer()` 로 딱 1회만 메모리 복사**(안드로이드 `content://` 핸들 재사용·`NotReadableError` 방지, 스니핑·EXIF·HEIC 변환·디코드가 모두 복사본 사용) → **HEIC(삼성 고효율 사진) 자동 감지·JPG 변환**(MIME·확장자·매직바이트 3중 감지 — 헤더가 `ftyp heic/mif1/heix` 면 이름·MIME 이 `image/jpeg` 여도 무조건 HEIC 변환, HEIC일 때만 `heic-to` CSP 빌드 지연 로드, 실패 시 구체 안내) → 클라이언트 EXIF 촬영일시·GPS 자동 입력(**HEIC 원본 포함**) → **`AI 어종 판별` 카드**(로딩 스피너·스켈레톤 → 후보 카드 `우럭 · 88%` + 관찰 이유 한 줄 → 탭 한 번으로 바다/민물·어종 자동 선택, `다시 판별`, 도감 밖 어종이면 `‘X’ 새 어종으로 추가` 원터치, 429·오류·물고기 없음은 빨간 경고 대신 담백한 안내 한 줄 + 수동 선택 유지) → **다단계 디코드 폴백**(큰 사진≥2MB: 방향+`resizeWidth:1600`+`resizeQuality:'high'` → `resizeWidth:1600` → 방향 보정 → 일반 `createImageBitmap` → `Image` objectURL(`decode()` 시도) → `FileReader` dataURL → 앞뒤 모션포토 등 잡데이터·Ultra-HDR/MPF 실패 시 `FF D8~FF D9` 순수 JPEG 구간 슬라이스 후 재시도, 전부 실패 시 `원인:` 에 오류 코드·매직바이트 hex 8바이트 진단) → Canvas 리사이즈(긴 변 1200px·품질 0.82 WebP/JPEG·700KB 가드, `toBlob` 실패 시 `toDataURL`→Blob 폴백) → 바다/민물 → 어종 초성 검색/선택(+`새 어종 직접 추가`) → **금어기·금지체장 자동 경고 배너 + PB 힌트**(한국어 받침 조사: `쥐노래미는`·`우럭은`) → 체장·무게·미끼·포인트·좌표·메모 → 저장 시 서버가 첫 포획/신기록(+X.Xcm) 판정 → 결과 모달(**새 뱃지 획득 쇼케이스 · `인증 카드 저장` · `기록 수정` · `방금 기록 삭제`** 포함). *(처리(포획·방생) 선택 UI 는 2026-12-28c 제거 — 서버는 `disposition` 미전송 시 `kept` 로 하위호환 저장)* |
 | **기록** | 29CM 주문내역식 **헤어라인 인덱스 리스트**(4:3 썸네일, 체장 우측 `tabular-nums`, 바다/민물 필터 한 줄 + 포인트 필터), 사진·체장·PB·미끼·무게·메모, 외부 지도 링크(카카오맵/네이버지도/어항 지도), **모바일에서도 또렷한 `수정` / `삭제`(레드 #C0392B) 텍스트 버튼 · `인증 카드 저장`**, 삭제 확인 모달(어종명·체장·날짜) |
-| **랭킹** | 3보드 — **수집왕**(등록 어종 수, `전체/바다/민물`), **대물왕**(최고 체장 — 전체 또는 **어종별 PB 랭킹 드롭다운** `광어·감성돔·우럭·참돔·배스…`), **조과왕**(누적 마릿수, `전체/올해/이번 달` + 수역). **1~3위 오션(`#0B5A7A`)/실버/차콜 미니멀 포디엄 카드**(1~3위 타이포, 이름 옆 **보유 뱃지 수 `뱃지 N`**, 내 카드는 `내 기록` 표시), 4위~ 헤어라인 리스트 로우(`뱃지 N`, 내 계정 `is-me` 하이라이트), **내 순위 카드**(순위·수치·상위 %·참가 인원·뱃지 수), 공개 OFF 시 `랭킹 비공개 중` 안내, 빈 상태 CTA |
+| **랭킹** | 상단 **`전체 랭킹 | 레이드` 서브탭**. 3보드 — **수집왕**(등록 어종 수, `전체/바다/민물`), **대물왕**(최고 체장 — 전체 또는 **어종별 PB 랭킹 드롭다운** `광어·감성돔·우럭·참돔·배스…`), **조과왕**(누적 마릿수, `전체/올해/이번 달` + 수역). **1~3위 오션(`#0B5A7A`)/실버/차콜 미니멀 포디엄 카드**(1~3위 타이포, 이름 옆 **보유 뱃지 수 `뱃지 N`**, 내 카드는 `내 기록` 표시), 4위~ 헤어라인 리스트 로우(`뱃지 N`, 내 계정 `is-me` 하이라이트), **내 순위 카드**(순위·수치·상위 %·참가 인원·뱃지 수), 공개 OFF 시 `랭킹 비공개 중` 안내, 빈 상태 CTA |
+| **레이드** | 프라이빗 낚시 내기방 v1 — `#/raids` 목록(`+ 레이드 만들기` · `초대 코드로 참가`, `진행 중`/`종료됨` 카드: 제목·D-day·기간·수역·포인트·멤버 수·내 순위·조과/종수·초대 코드·방장 배지), `#/raids/join/CODE` 초대 확인 화면(로그인 전이면 로그인/가입 후 자동 이동), `#/raids/:id` 방 상세(요약 헤더 · **6자리 초대 코드 · 링크 복사/코드 복사/새로고침** · **`+ 이 레이드에 조과 등록`** · `다종왕 | 대물왕 | 조과왕` 실시간 리더보드(주력 기준 ★, 포디엄+로우, 내 순위) · 멤버 관리(방장 종료/삭제/강퇴, 멤버 나가기) · **조과 피드**(사진·닉네임·어종·체장·시간, 좌표·포인트명·메모 비노출) · **결과 인증 카드 PNG 1080×1350**). 레이드 만들기 기간 선택도 기존 커스텀 달력·시간 피커 재사용 |
 | **통계** | 상단 **핵심 KPI 4칸(수집 종 · 총 마릿수 · 최고 체장 · 획득 뱃지)** → **내 뱃지 진열장(`획득 N / 18`, 전체/획득/미획득 필터, 엠블럼 탭 상세 모달)** → 총 조과(바다/민물 비율) → 최근 12개월 월별 막대 → 최고 기록 TOP 5 → 자주 잡은 포인트/미끼 TOP 5 (본인 기준) |
 
 - **업적 뱃지 18종** (`migrations/0005_badges.sql` + `functions/_lib/badges.js` + `functions/api/badges.js` + `public/badges.js`) — `first_catch·dex_5·dex_10·dex_25·dex_50·dex_75·dex_100·dex_135·sea_10·sea_30·sea_50·fresh_5·fresh_15·fresh_30·big_50·big_100·catch_20·photo_5` (티어 `bronze/silver/gold/legend`). 별도 관리자 부여 없이 **기존 `catches`·`species` 기록에서 자동 계산**하고 조건을 처음 달성한 순간 `user_badges` 에 최초 획득 시각을 **1회만 기록**(`INSERT OR IGNORE` — 이미 달성한 기존 사용자도 조회·등록·랭킹 조회 시 자동 소급). **한 번 획득한 뱃지는 영구 보존**되고(기록을 지워도 이력 유지) `progress` 는 항상 현재 DB 기준으로 정확히 계산됩니다. 엠블럼은 이모지 없이 **티어별 프레임(원형 메달리온·육각형·방패·8각 광선) + 딥오션(바다)/포레스트(민물) 컬러의 전용 벡터 SVG** — 미획득은 그레이스케일 + 얇은 라인 + 진행률 바(`3 / 10`), 획득은 컬러 + 획득일 + 티어 라벨.
+- **레이드(프라이빗 낚시 내기방) v1** (`migrations/0006_raids.sql` + `functions/_lib/raids.js` + `functions/api/raids/*` + `public/app.js`·`styles.css`) — 6자리 초대 코드(`[A-Z0-9]{6}`, 영문·숫자 최소 1자씩, UNIQUE·충돌 시 재시도)로 친구끼리 모여 겨루는 방. 로그인 사용자만(미인증 401), **방 멤버만 상세 열람(비멤버 403)**, 방장 전용 종료/삭제/강퇴, 본인 나가기. 조과는 `raid_catches` 로 연결되며 `POST /api/catches` 에 `raid_id` 를 보내면 **한 번에 개인 도감 + 레이드에 자동 반영**, 조과 삭제 시 `ON DELETE CASCADE` 로 피드·리더보드 즉시 재계산. 리더보드는 `species`(다종왕=어종 수) / `bigfish`(대물왕=최대 체장) / `count`(조과왕=마릿수) 3기준을 요청 시점에 실시간 계산(동점 공동 순위, 수역 제한 레이드 지원).
 - **헤더 우측 프로필 버튼**(아바타 + 닉네임) → **프로필 모달**: **`화면 스킨` 4칸 컬러 스와치 선택기(라이트·아이보리·다크·딥 오션 — 누르면 즉시 전환·저장)**, **대표 획득 뱃지 최대 6개 미리보기 + `전체 뱃지 보기 →`(통계 뱃지 진열장으로 이동)**, 닉네임 변경, **랭킹 공개 ON/OFF 토글**, 비밀번호 변경, 내 아이디·가입일·총 기록·등록 어종·수집왕 순위 요약, 로그아웃
 - **로그인 / 회원가입 화면**: 좌측 연회색 브랜드 패널(`낚시도감` + 9종 일러스트 콜라주), **우상단 스킨 순환 버튼**("라이트"·"아이보리"·"다크"·"딥 오션"), 우측 **`로그인` / `회원가입` 언더라인 탭 전환**, 아이디·비밀번호·닉네임(선택) 폼, **비밀번호 보기 눈 아이콘**, 인라인 유효성 오류
 - **조과 인증 카드 PNG (Canvas 1080×1350)** — 결과 모달과 기록 카드의 `인증 카드 저장` 버튼으로 다운로드: 사용자 사진(없으면 컬러 일러스트) + 어종명 + 체장(cm) 크게 + 날짜·무게·포인트·미끼 + 흰 바탕 카드 + `첫 포획`/`개인 최고 기록` 배지 + `낚시도감` 워터마크 + `by 닉네임`
@@ -42,9 +44,10 @@ fishing-dex/
 │   ├── 0003_expand_species.sql    # is_custom 컬럼 + 135종 전체 시드
 │   ├── 0004_users_and_ranking.sql # users · catches.user_id · species.created_by · catch_photos.uploaded_by
 │   │                              # (+ 기존 데이터가 있을 때만 legacy owner 로 안전 귀속)
-│   └── 0005_badges.sql            # user_badges(user_id, badge_key, earned_at, PK) — 업적 뱃지 18종 자동 기록
+│   ├── 0005_badges.sql            # user_badges(user_id, badge_key, earned_at, PK) — 업적 뱃지 18종 자동 기록
+│   └── 0006_raids.sql            # raids · raid_members · raid_catches(조과 ON DELETE CASCADE) — 레이드 v1
 ├── functions/
-│   ├── _lib/                      # http · auth(PBKDF2+HMAC 세션) · users · species(초성·tier) · validate · catches · badges(18종 메트릭·동기화)
+│   ├── _lib/                      # http · auth(PBKDF2+HMAC 세션) · users · species(초성·tier) · validate · catches · badges(18종) · raids(코드·검증·3기준 리더보드)
 │   └── api/
 │       ├── _middleware.js         # 동일 출처(CSRF) 검사 + 세션 인증 → context.data.user
 │       ├── health.js              # GET (ai_identify · ai_model 포함)
@@ -59,8 +62,13 @@ fishing-dex/
 │       ├── auth/password.js       # POST 현재 비밀번호 검증 후 변경
 │       ├── species/index.js       # GET(기본+내 커스텀) · POST 새 어종(작성자 전용)
 │       ├── species/[slug].js      # GET 상세 · DELETE(내 커스텀만)
-│       ├── catches/index.js       # GET·POST (user_id = me 격리)
-│       ├── catches/[id].js        # GET / PUT·PATCH / DELETE (타인 ID 404)
+│       ├── catches/index.js       # GET·POST (user_id = me 격리, raid_id 선택 시 레이드 자동 연계)
+│       ├── catches/[id].js         # GET / PUT·PATCH / DELETE (타인 ID 404, 수역 변경 시 레이드 연결 자동 해제)
+│       ├── raids/index.js          # GET 내 레이드 목록 · POST 생성(6자리 코드·방장 자동 참가)
+│       ├── raids/join.js           # GET?code= 미리보기 · POST 참가(이미 멤버 200 idempotent·없는 코드 404·종료 409)
+│       ├── raids/[id]/index.js     # GET 멤버 전용 상세(3기준 보드·멤버·피드) · PATCH 방장(end·수정) · DELETE 방장
+│       ├── raids/[id]/catches.js   # POST 내 조과를 레이드에 연결(중복 200 idempotent)
+│       ├── raids/[id]/members/[userId].js  # DELETE 방장 강퇴 또는 본인 나가기
 │       ├── photos/index.js        # POST 업로드 (multipart · JSON data URL · raw image/*, uploaded_by)
 │       └── photos/[key].js        # GET(본인 · 공개 대표 PB 사진) · DELETE(본인·미연결만)
 ├── public/                        # 정적 프런트 (빌드 없음)
@@ -71,7 +79,7 @@ fishing-dex/
 │   └── fonts/PretendardVariable.woff2
 ├── scripts/build_seed.py · dev.sh
 ├── tests/
-│   ├── _server.py · _gemini_mock.py (목업 Gemini) · api_e2e.py (414 checks) · browser_qa.py (451 checks) · make_fixtures.py · fixtures/ (HEIC Exif 합성 픽스처 포함)
+│   ├── _server.py · _gemini_mock.py (목업 Gemini) · api_e2e.py (519 checks) · browser_qa.py (519 checks) · make_fixtures.py · fixtures/ (HEIC Exif 합성 픽스처 포함)
 ├── wrangler.toml · .dev.vars.example · .gitignore
 ```
 
@@ -82,7 +90,7 @@ fishing-dex/
 ```bash
 cd fishing-dex
 cp .dev.vars.example .dev.vars        # 없으면 scripts/dev.sh 가 복사
-bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0005) 후 http://127.0.0.1:8788
+bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0006) 후 http://127.0.0.1:8788
 ```
 
 - `.dev.vars` — `SESSION_SECRET`(32자 이상 임의 문자열)만 필수. (`ADMIN_PASSWORD` 는 더 이상 로그인에 쓰지 않습니다)
@@ -153,10 +161,28 @@ bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0005) 
 - **`badge_count`** — 사용자별 보유 뱃지 수(`user_badges`). 랭킹 조회 시 아직 `/api/badges` 를 호출하지 않은 사용자도 자동 소급 기록해 정확히 표시한다
 - `me` 는 30위 밖·기록 0·비공개 상태도 항상 포함: 비공개면 `in_ranking:false, rank:null` / 기록 없으면 `rank:null, value:0` / 순위권이면 `top_percent = ceil(rank / total × 100)`
 
+### 레이드 (프라이빗 낚시 내기방) — 전부 인증 필수(미인증 401)
+
+| Method | Path | 설명 |
+| --- | --- | --- |
+| GET | `/api/raids` | 내가 참여 중인 레이드 목록(진행 중 → 종료됨 순) — 방 정보 + `is_host · my_role · member_count · my_rank(주력 기준) · my_value · my_unit · my_catches · my_species · my_biggest_cm` |
+| POST | `/api/raids` | 새 레이드 생성 `{ title(1~40), spot_name?(≤40), water_type: all|sea|fresh, metric: species|bigfish|count, starts_at, ends_at }` → **201**. 6자리 코드(`[A-Z0-9]{6}`) 자동 생성(충돌 시 재시도·UNIQUE), 생성자 자동 `host` 참가. `YYYY-MM-DD` 만 보내면 시작 00:00 / 종료 23:59 로 정규화, `ends_at > starts_at` 필수(아니면 400 `field: ends_at`) |
+| GET | `/api/raids/join?code=XXXXXX` | 초대 확인 화면용 미리보기(방 제목·방장 이름·기간·멤버 수·`already_member`) — 멤버 명단·피드 없음. 형식 오류 400, 없는 코드 404 |
+| POST | `/api/raids/join` | `{ code }` 로 참가(대소문자 무관) → 신규 **201** · 이미 멤버 **200 idempotent**(`already_member:true`) · 없는 코드 **404** · 종료된 방 **409** |
+| GET | `/api/raids/:id` | **멤버 전용**(비멤버 403, 없는 방 404). `raid`(상태·ended·started·accepting·is_host) + `members`(역할·조과/종수·최고 체장) + **`boards.species|bigfish|count`**(`unit`, `entries[{ rank, user_id, display_name, is_me, value, unit, detail.rep }]`, `me{ rank, value, unit }` — 기록 0인 멤버는 보드 제외, 동점 공동 순위) + **`feed`**(최근 조과 60건: 사진·닉네임·어종·체장·무게·시간 — **좌표·포인트명·메모·채비 비노출**) |
+| POST | `/api/raids/:id/catches` | `{ catch_id }` 내 기존 조과를 레이드에 연결 — 신규 201 · 중복 200 `already_linked` · 남의 조과 404 · 수역 제한 위반 400 · 종료/기간 밖 409 · 비멤버 403 |
+| PATCH | `/api/raids/:id` | **방장 전용**(비방장 403). `{ action: 'end' }` 종료(`status='ended'`·`ended_at`, idempotent) 또는 `title · spot_name · water_type · metric · starts_at · ends_at` 수정 |
+| DELETE | `/api/raids/:id` | **방장 전용** 레이드 삭제(연결 목록만 제거, 개인 조과는 유지) |
+| DELETE | `/api/raids/:id/members/:userId` | 방장이 멤버 강퇴, 또는 멤버 본인이 나가기(연결된 레이드 조과도 제거·보드 재계산). 방장 본인은 나갈 수 없음(400 — 종료/삭제 이용) |
+
+- **`POST /api/catches` + `raid_id`** — 레이드를 보내면 저장 전에 멤버·기간·수역을 검증(비멤버 403 · 없는 방 404 · 시작 전/종료/기간 만료 409 · 수역 불일치 400)하고, 조과 저장과 동시에 `raid_catches` 에 자동 삽입 → 응답 `raid: { id, code, title, metric, linked: true }`. 조과 삭제 시 `ON DELETE CASCADE` 로 레이드에서 즉시 빠지고 보드가 재계산됩니다. 조과 수정으로 수역이 바뀌면 해당 수역 제한 레이드와의 연결만 자동 해제됩니다.
+- **권한/격리**: 레이드 응답에는 비밀번호 해시·아이디·좌표·포인트명·메모·채비를 포함하지 않습니다.
+
 ---
 
-## 6. 데이터 마이그레이션 (`0004_users_and_ranking.sql` · `0005_badges.sql`)
+## 6. 데이터 마이그레이션 (`0004_users_and_ranking.sql` · `0005_badges.sql` · `0006_raids.sql`)
 
+- **`0006_raids.sql`**: `raids`(code UNIQUE·water_type/metric CHECK·starts_at/ends_at·status·host_user_id·ended_at) · `raid_members(raid_id, user_id, role host|member, joined_at, PK(raid_id,user_id))` · `raid_catches(raid_id, catch_id, user_id, added_at, PK(raid_id,catch_id), FK catches(id) ON DELETE CASCADE)` + 인덱스. 기존 0001~0005 파일은 수정하지 않았습니다.
 - **`0005_badges.sql`**: `user_badges(user_id, badge_key, earned_at, PRIMARY KEY(user_id, badge_key))` + 인덱스. 기존 0001~0004 파일은 수정하지 않았습니다.
 - `users` 새 테이블 / `catches.user_id` 추가 / `species.created_by` 추가(기본 135종 NULL = 공용) / `catch_photos.uploaded_by` 추가 + 인덱스
 - **기존 데이터 안전 귀속**: 기존 `catches` 가 1건이라도 있으면 로그인 불가 placeholder(`password_hash='legacy:disabled'`, `show_in_ranking=0`, `role='admin'`)인 `owner` 계정을 만들어 기존 조과·커스텀 어종·사진을 유실 없이 귀속합니다. 기존 조과가 0건이면 `owner` 계정도 만들지 않습니다.
@@ -170,7 +196,7 @@ bash scripts/dev.sh                   # 로컬 D1 마이그레이션(0001~0005) 
 `wrangler` 로그인이 필요합니다(`CLOUDFLARE_API_TOKEN`).
 
 ```bash
-wrangler d1 migrations apply fishing-dex-db --remote     # 0004 적용
+wrangler d1 migrations apply fishing-dex-db --remote     # 미적용 마이그레이션(0006_raids 포함) 적용
 wrangler pages secret put SESSION_SECRET --project-name fishing-dex   # 없을 때만
 wrangler pages secret put GEMINI_API_KEY --project-name fishing-dex   # AI 어종 판별 (값은 표준입력으로만)
 wrangler pages deploy public --project-name fishing-dex --branch main
@@ -186,15 +212,15 @@ wrangler pages deploy public --project-name fishing-dex --branch main
 
 ```bash
 # 1) 백엔드 API 실제 호출 E2E (로컬 D1 초기화 → wrangler pages dev → 전 엔드포인트 호출 → 종료)
-python3 tests/api_e2e.py        # 414 PASS / 0 FAIL
+python3 tests/api_e2e.py        # 519 PASS / 0 FAIL
 
 # 2) 실브라우저 QA (Playwright Chromium, 1440×900 · 390×660 · 360×620)
-LD_LIBRARY_PATH=/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu python3 tests/browser_qa.py   # 451 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
-# 부분 실행: FDX_QA_ONLY=ai,add,theme,heicexif python3 tests/browser_qa.py
+LD_LIBRARY_PATH=/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu python3 tests/browser_qa.py   # 519 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
+# 부분 실행: FDX_QA_ONLY=ai,add,theme,raid,heicexif python3 tests/browser_qa.py
 ```
 
-- API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 400일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, **세션 슬라이딩 갱신(신규 400일 쿠키는 재발급 안 함 · 기존 30일 토큰은 `me` 호출 시 400일로 즉시 승격 · 남은 351일/349일 경계 · 없는 사용자/만료/위조 토큰은 갱신 안 함 · 승격 후 로그아웃 `Max-Age=0`)**, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, **업적 뱃지 18종(키·목표·티어·필드, 신규 사용자 0/18, 미인증 401, `newly_earned_badges` — 첫 조과 60cm+사진으로 2종 동시 획득, disposition 미전송 기본 kept, 135종 완주 → 18종 전부 획득·중복 없음, 반복 조회 earned_at 불변, 타인 격리, 랭킹 `badge_count`, 삭제 후 이력 보존·진행률 재계산)**, 로그아웃, 브루트포스 8회→429(IP 기준), **`POST /api/identify`(목업 Gemini 서버: 미인증 401 · 키 미설정 503 · 135종 프롬프트·JSON 스키마·inlineData 전송 확인 · 환각 id 제거/이름 교정/confidence clamp/reason 절단 · 물고기 없음/도감 밖 어종/차단 · 429/503/500/400 매핑과 키·원문 미노출 · 입력 검증 400/413/415 · 기본 모델 `gemini-3.5-flash-lite` + 503 시 `gemini-3.1-flash-lite` 폴백)**, **스킨 4종 CSS 토큰·CSP sha256 해시·AI 카드 소스 검증**
-- 브라우저 QA가 검증하는 것: **AI 어종 판별 카드(로딩 스피너·스켈레톤 → 후보 2개·환각 제거 → 탭 시 민물→바다 자동 전환+어종 자동 선택 → 다시 판별 물고기 없음 안내 → 도감 밖 어종 `돗돔` 새 어종 모달 프리필 → 후보+도감 밖 동시 → 429/업스트림 오류 담백 안내 → 사진 빼기 시 숨김)**, **조과 등록 데스크톱 2열(그리드 2열·sticky·카드 4개·헤더 4종)·모바일 배치(체장/무게·위도/경도 같은 줄·네이티브 컨트롤 0)**, **스킨 4종(로그인 순환 버튼·프로필 스와치 4칸·즉시 전환·`localStorage` 새로고침 유지·다크/아이보리/오션 배경·카드색·meta 검증·모든 화면 글자 대비 2.0 미만 0건·핵심 텍스트 대비 ≥4.0)**, **HEIC EXIF 파서(mdat/idat Exif 아이템 · 손상 HEIC 예외 없음 · JPEG 회귀)**, 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글·**모바일 390×660 로그인 폼 전체+버튼 스크롤 없이 노출**, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달 새 뱃지 획득 쇼케이스·`기록 수정`/`방금 기록 삭제` 링크**, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, **기록 헤어라인 리스트(포획/방생 UI·배지 없음, 모바일 수정/삭제 레드 버튼 ≥44px 노출)**, **통계 KPI 4칸 · 뱃지 진열장 18종(필터 전체/획득/미획득 · 상세 모달 · 전용 SVG 엠블럼)**, **삭제 재계산(기록 카드·드로어 히스토리·결과 모달 삭제 → PB·수집률·통계·랭킹 즉시 반영 + 뱃지 이력 영구 보존·진행률만 현재 DB 기준)**, **랭킹(포디엄·리스트 뱃지 수·골드/실버/브론즈·is-me·내 순위 카드·수역/어종별 대물/기간 필터·비공개 상태)**, 통계, 프로필 모달(대표 뱃지 미리보기·전체 뱃지 보기·닉네임 변경·랭킹 공개 OFF/ON·비밀번호 오류/변경·로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, **모바일 사진 디코드(JPEG·PNG·WebP·빈 MIME JPEG·4000×3000 대형 JPEG·실제 HEIC 변환)·가짜 HEIC 매직바이트 감지·손상 JPEG 진단 메시지·사진 없이 등록·캐시 버스팅(`?v=20261228f`)·`_headers` Cache-Control·**2번 앱 아이콘(파비콘 6종·manifest·헤더 로고 img)·어종 전체 목록(바다 90/민물 45)·커스텀 드롭다운(`#rec-spot`·검색 가능한 `#rank-species`)·커스텀 날짜·시간 피커·인라인 추천 칩(미끼/포인트/분류)·네이티브 select/datalist/datetime-local 0건**, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
+- API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 400일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, **세션 슬라이딩 갱신(신규 400일 쿠키는 재발급 안 함 · 기존 30일 토큰은 `me` 호출 시 400일로 즉시 승격 · 남은 351일/349일 경계 · 없는 사용자/만료/위조 토큰은 갱신 안 함 · 승격 후 로그아웃 `Max-Age=0`)**, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, **업적 뱃지 18종(키·목표·티어·필드, 신규 사용자 0/18, 미인증 401, `newly_earned_badges` — 첫 조과 60cm+사진으로 2종 동시 획득, disposition 미전송 기본 kept, 135종 완주 → 18종 전부 획득·중복 없음, 반복 조회 earned_at 불변, 타인 격리, 랭킹 `badge_count`, 삭제 후 이력 보존·진행률 재계산)**, 로그아웃, 브루트포스 8회→429(IP 기준), **`POST /api/identify`(목업 Gemini 서버: 미인증 401 · 키 미설정 503 · 135종 프롬프트·JSON 스키마·inlineData 전송 확인 · 환각 id 제거/이름 교정/confidence clamp/reason 절단 · 물고기 없음/도감 밖 어종/차단 · 429/503/500/400 매핑과 키·원문 미노출 · 입력 검증 400/413/415 · 기본 모델 `gemini-3.5-flash-lite` + 503 시 `gemini-3.1-flash-lite` 폴백)**, **스킨 4종 CSS 토큰·CSP sha256 해시·AI 카드 소스 검증**, **레이드(미인증 401 · 생성 검증 12종·코드 형식·11개 연속 UNIQUE · 미리보기 · 참가/중복 200/404/409 · 비멤버 403 격리 · `POST /api/catches`+`raid_id` 자동 연계 · 수역 제한 · 조과 삭제 CASCADE 재계산 · 3기준 리더보드·동점 공동 순위·me 순위 · 시작 전/기간 만료 409 · 방장 수정/종료/삭제·강퇴/나가기 · 좌표·포인트·메모 비노출 · 레이드 소스·네이티브 0건 검증)**
+- 브라우저 QA가 검증하는 것: **AI 어종 판별 카드(로딩 스피너·스켈레톤 → 후보 2개·환각 제거 → 탭 시 민물→바다 자동 전환+어종 자동 선택 → 다시 판별 물고기 없음 안내 → 도감 밖 어종 `돗돔` 새 어종 모달 프리필 → 후보+도감 밖 동시 → 429/업스트림 오류 담백 안내 → 사진 빼기 시 숨김)**, **조과 등록 데스크톱 2열 균형(그리드 2열·좌측 sticky 3카드=사진·AI 어종 판별·등록 요약(CTA)·카드 6개·헤더 6종·첫 화면 CTA 노출·빈 사막 제거·실시간 요약 반영)·모바일 배치(사진→AI→입력→요약 order · 체장/무게·위도/경도 같은 줄·네이티브 컨트롤 0)**, **레이드 v1(랭킹 서브탭·목록 빈 상태/진행 중/종료됨 카드·만들기 모달+커스텀 날짜 피커·초대 확인→가입 후 자동 이동→참가·방 상세 요약/코드/복사·3기준 보드 탭·실시간 새로고침·`#/add?raid=` 연계 등록→결과 모달→레이드 반영·강퇴/잠금/코드 모달 재참가/나가기·종료·결과 인증 카드 PNG 1080×1350 다운로드·다크 스킨 토큰·삭제·native alert/confirm 0건)**, **스킨 4종(로그인 순환 버튼·프로필 스와치 4칸·즉시 전환·`localStorage` 새로고침 유지·다크/아이보리/오션 배경·카드색·meta 검증·모든 화면 글자 대비 2.0 미만 0건·핵심 텍스트 대비 ≥4.0)**, **HEIC EXIF 파서(mdat/idat Exif 아이템 · 손상 HEIC 예외 없음 · JPEG 회귀)**, 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글·**모바일 390×660 로그인 폼 전체+버튼 스크롤 없이 노출**, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달 새 뱃지 획득 쇼케이스·`기록 수정`/`방금 기록 삭제` 링크**, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, **기록 헤어라인 리스트(포획/방생 UI·배지 없음, 모바일 수정/삭제 레드 버튼 ≥44px 노출)**, **통계 KPI 4칸 · 뱃지 진열장 18종(필터 전체/획득/미획득 · 상세 모달 · 전용 SVG 엠블럼)**, **삭제 재계산(기록 카드·드로어 히스토리·결과 모달 삭제 → PB·수집률·통계·랭킹 즉시 반영 + 뱃지 이력 영구 보존·진행률만 현재 DB 기준)**, **랭킹(포디엄·리스트 뱃지 수·골드/실버/브론즈·is-me·내 순위 카드·수역/어종별 대물/기간 필터·비공개 상태)**, 통계, 프로필 모달(대표 뱃지 미리보기·전체 뱃지 보기·닉네임 변경·랭킹 공개 OFF/ON·비밀번호 오류/변경·로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, **모바일 사진 디코드(JPEG·PNG·WebP·빈 MIME JPEG·4000×3000 대형 JPEG·실제 HEIC 변환)·가짜 HEIC 매직바이트 감지·손상 JPEG 진단 메시지·사진 없이 등록·캐시 버스팅(`?v=20261228g`)·`_headers` Cache-Control·**2번 앱 아이콘(파비콘 6종·manifest·헤더 로고 img)·어종 전체 목록(바다 90/민물 45)·커스텀 드롭다운(`#rec-spot`·검색 가능한 `#rank-species`)·커스텀 날짜·시간 피커·인라인 추천 칩(미끼/포인트/분류)·네이티브 select/datalist/datetime-local 0건**, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
 - 의도한 네트워크 오류(틀린 로그인 401, 비밀번호 변경 401, 중복 어종 409)만 분리 집계하고, 그 외 콘솔 오류·`pageerror`는 0건이어야 통과합니다.
 - 헤드리스 환경에서 Chromium 라이브러리가 필요하면 `LD_LIBRARY_PATH` 를 지정하세요. (예: `/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu`)
 
@@ -203,7 +229,11 @@ LD_LIBRARY_PATH=/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu python3
 | 파일 | 내용 |
 | --- | --- |
 | `mobile-ai-identify.png` | 390×660 AI 어종 판별 결과 후보 카드(우럭 88% · 광어 41% + 이유) |
-| `desktop-add-redesigned.png` | 1440×900 2열 조과 등록(좌 사진·AI 카드 / 우 입력) |
+| `desktop-add-balanced.png` | 1440×900 조과 등록 2열 균형(좌 사진·AI 어종 판별·등록 요약 CTA / 우 입력 — 첫 화면) |
+| `desktop-add-redesigned.png` | 1440×900 2열 조과 등록(AI 판별 후보 표시 상태) |
+| `mobile-raids-list.png` | 390×660 레이드 목록(진행 중·종료됨 카드 · 전체 랭킹/레이드 서브탭) |
+| `mobile-raid-detail.png` | 390×660 레이드 방 상세(요약·초대 코드·3기준 리더보드) |
+| `mobile-raid-dark.png` | 390×660 레이드 방 상세 — 다크 스킨 |
 | `mobile-theme-dark.png` · `mobile-theme-ivory.png` | 390×660 다크 스킨 · 아이보리 스킨 도감 |
 | `mobile-profile-theme.png` | 390×660 프로필 모달의 화면 스킨 4칸 선택기 |
 | `mobile-custom-datetime.png` | 390×660 커스텀 날짜·시간 피커(달력·시/분·지금·취소/적용) |
@@ -227,6 +257,7 @@ LD_LIBRARY_PATH=/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu python3
 - 세션은 HMAC-SHA256 서명 쿠키(**400일** — 브라우저가 허용하는 `Max-Age` 최대치, HttpOnly·SameSite=Lax, HTTPS에서 Secure)이며 `/api/auth/me` 접속 시 남은 기간이 350일 미만이면 자동으로 새 400일 쿠키로 슬라이딩 연장합니다. 단, 사용자가 브라우저 사이트 데이터/쿠키를 직접 삭제하거나 Safari ITP 처럼 서드파티/장기 쿠키를 제한하는 환경에서는 조기 만료될 수 있습니다. `uid` 로 DB 사용자를 재확인하며 로그아웃은 쿠키를 지우는 방식이라 브라우저 밖으로 유출된 기존 토큰은 만료 전까지 유효합니다 — 의심되면 `SESSION_SECRET` 을 교체하세요. 비밀번호 변경 시 기존 세션 토큰은 서명상 유효합니다(같은 uid).
 - 브루트포스: 로그인 실패 IP당 10분 8회 → 429. 회원가입에는 별도 rate limit 이 없습니다.
 - 랭킹은 `show_in_ranking=1` 사용자의 표시 이름과 집계 수치만 공개하며, 아이디(`username`)·좌표·포인트명·메모·비밀번호는 반환하지 않습니다. 포인트명은 랭킹 응답에 포함하지 않았습니다(옵션 미사용).
+- 레이드는 **6자리 초대 코드를 아는 로그인 사용자만** 참가·열람할 수 있습니다(비멤버 상세/연결 403). 레이드 응답에는 비밀번호 해시·아이디·좌표·포인트명·메모·채비를 포함하지 않으며, 조과 피드와 리더보드 대표 기록도 사진·어종·체장·무게·시각만 보여 줍니다. 방장은 종료·삭제·강퇴만, 멤버는 본인 나가기만 할 수 있습니다.
 - 타인의 사진은 랭킹 공개 사용자의 해당 어종 PB 사진만 볼 수 있습니다(비공개 전환 시 즉시 403). 사진 응답은 `Cache-Control: private`.
 - `_headers` 로 CSP(`default-src 'self'`, `script-src 'self' 'sha256-…'` — `<head>` 의 스킨 초기화 인라인 스크립트 1개만 해시로 허용 · `unsafe-inline`/`unsafe-eval` 없음 · HEIC 변환 워커용 `worker-src 'self' blob:`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin` 을 설정합니다. 외부 지도 링크는 새 탭(`rel="noopener noreferrer"`)으로 엽니다.
 - AI 어종 판별: 사용자가 고른 사진(1200px 압축본)만 Google Gemini API 로 전송하며 서버가 보관하지 않습니다. `GEMINI_API_KEY` 는 Cloudflare Pages Secret 으로만 저장하고 응답·로그·코드에 노출하지 않습니다.

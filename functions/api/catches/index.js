@@ -2,6 +2,7 @@ import { readJson, json, fail, round1 } from '../../_lib/http.js';
 import { parseCatchPayload } from '../../_lib/validate.js';
 import { catchRowToClient, CATCH_SELECT_BASE } from '../../_lib/catches.js';
 import { syncBadges } from '../../_lib/badges.js';
+import { raidBlockReason, WATER_LABEL } from '../../_lib/raids.js';
 
 // 조과는 항상 user_id = 로그인 사용자 로 완전 격리한다.
 export async function onRequestGet(context) {
@@ -73,6 +74,26 @@ export async function onRequestPost(context) {
       if (!ph || !owned) return fail(400, '사진 업로드를 확인할 수 없습니다. 다시 시도해 주세요.', { field: 'photo_key' });
     }
 
+    // (선택) raid_id — 레이드 멤버·진행 상태·수역 제한을 조과 저장 전에 검증한다.
+    let raid = null;
+    if (parsed.data.raid_id !== undefined && parsed.data.raid_id !== null && parsed.data.raid_id !== '') {
+      const raidId = Number(parsed.data.raid_id);
+      if (!Number.isInteger(raidId) || raidId <= 0) {
+        return fail(400, '레이드 정보가 올바르지 않습니다.', { field: 'raid_id' });
+      }
+      raid = await env.DB.prepare('SELECT * FROM raids WHERE id = ?').bind(raidId).first();
+      if (!raid) return fail(404, '레이드를 찾을 수 없습니다.', { field: 'raid_id' });
+      const membership = await env.DB.prepare(
+        'SELECT role FROM raid_members WHERE raid_id = ? AND user_id = ?'
+      ).bind(raidId, me.id).first();
+      if (!membership) return fail(403, '레이드 멤버만 조과를 등록할 수 있습니다.', { field: 'raid_id' });
+      const blocked = raidBlockReason(raid);
+      if (blocked) return fail(409, blocked, { field: 'raid_id' });
+      if (raid.water_type !== 'all' && species.water_type !== raid.water_type) {
+        return fail(400, `${WATER_LABEL[raid.water_type]} 레이드에는 ${WATER_LABEL[raid.water_type]} 어종만 등록할 수 있습니다.`, { field: 'species_id' });
+      }
+    }
+
     const prev = await env.DB.prepare(
       'SELECT COUNT(*) AS cnt, MAX(length_cm) AS pb FROM catches WHERE species_id = ? AND user_id = ?'
     ).bind(v.species_id, me.id).first();
@@ -92,6 +113,20 @@ export async function onRequestPost(context) {
     ).first();
     const newId = ins && ins.id;
 
+    // 한 번 등록으로 개인 도감 + 레이드 자동 연계 (raid_catches 삽입)
+    let raidInfo = null;
+    if (raid) {
+      try {
+        await env.DB.prepare(
+          'INSERT OR IGNORE INTO raid_catches (raid_id, catch_id, user_id, added_at) VALUES (?, ?, ?, ?)'
+        ).bind(Number(raid.id), newId, me.id, nowIso).run();
+        raidInfo = { id: Number(raid.id), code: raid.code, title: raid.title, metric: raid.metric, linked: true };
+      } catch (err) {
+        try { await env.DB.prepare('DELETE FROM catches WHERE id = ? AND user_id = ?').bind(newId, me.id).run(); } catch { /* ignore */ }
+        throw err;
+      }
+    }
+
     const row = await env.DB.prepare(`${CATCH_SELECT_BASE} WHERE c.id = ? AND c.user_id = ?`).bind(newId, me.id).first();
 
     const firstCatch = prevCount === 0;
@@ -110,6 +145,7 @@ export async function onRequestPost(context) {
     return json({
       ok: true,
       item: catchRowToClient(row),
+      raid: raidInfo,
       newly_earned_badges: newlyEarnedBadges,
       result: {
         first_catch: firstCatch,

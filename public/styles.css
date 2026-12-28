@@ -2096,19 +2096,33 @@ img { max-width: 100%; display: block; }
 .add-form .legal-banner { margin: 0; }
 .add-form .form-actions { padding-top: 2px; gap: 8px; }
 .add-form .add-actions .btn-lg { min-height: 54px; font-size: 16.5px; }
-.add-form .species-results { max-height: 300px; }
+.add-form .species-results { max-height: 280px; }
 .add-form .species-add-custom { margin-top: 0; }
 .add-form .species-results-hint + .species-results { margin-top: 5px; }
 .add-form .species-results:empty { display: none; }
 
 @media (min-width: 960px) {
-  .add-form { gap: 22px; }
+  .add-form { gap: 18px; }
+  .add-head { padding-bottom: 12px; }
   .add-layout { grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr); gap: 24px; }
-  .add-col-media { position: sticky; top: 78px; }
+  .add-col-media { position: sticky; top: 78px; max-height: calc(100dvh - 94px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 1px 2px 2px 0; gap: 12px; }
+  .add-col-media .add-card { padding: 16px 18px 16px; gap: 11px; }
+  .add-col-media .add-card-head { padding-bottom: 9px; }
   .add-col-fields { gap: 14px; }
   .add-card { padding: 20px 20px 20px; }
-  .add-form .photo-drop { min-height: 300px; }
-  .add-form .photo-preview img { max-height: 440px; }
+  .add-form .photo-drop { min-height: 196px; }
+  .add-form .photo-preview img { max-height: 300px; }
+  .add-summary .sum-row { padding: 6px 0; }
+  .add-summary .sum-row:last-child { padding-bottom: 2px; }
+}
+
+/* 모바일(<960px): 좌우 컬럼을 풀어 사진 → AI → 입력 → 등록 요약(CTA) 순으로 쌓는다 */
+@media (max-width: 959px) {
+  .add-col-media { display: contents; }
+  .add-col-media > .photo-card { order: 1; }
+  .add-col-media > .ai-card-wrap { order: 2; }
+  .add-col-fields { order: 3; }
+  .add-col-media > .add-summary-card { order: 4; }
 }
 
 @media (max-width: 720px) {
@@ -2130,4 +2144,195 @@ img { max-width: 100%; display: block; }
   .theme-swatch { height: 26px; }
   .ai-card { padding: 12px 12px 11px; }
   .ai-cand { padding: 9px 10px; }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   레이드(프라이빗 낚시 내기방) · 등록 요약 카드 · 랭킹 서브탭 — 2026-12-28g
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 랭킹·레이드 서브탭 */
+.rank-subnav { display: inline-flex; gap: 4px; padding: 3px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); }
+.rank-subnav-item { display: inline-flex; align-items: center; min-height: 34px; padding: 0 16px; border-radius: 999px; font-size: 13.5px; font-weight: 600; color: var(--muted); white-space: nowrap; transition: background-color .14s ease, color .14s ease; }
+.rank-subnav-item:hover { color: var(--ink); }
+.rank-subnav-item.is-active { background: var(--white); color: var(--ink); font-weight: 800; box-shadow: var(--shadow); }
+
+/* 조과 등록 — AI 팁 · 등록 요약 · 레이드 연계 배너 */
+.ai-tip { font-size: 13px; color: var(--muted); line-height: 1.55; }
+.add-summary { display: flex; flex-direction: column; margin: 0; }
+.sum-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+.sum-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+.sum-row dt { flex: none; color: var(--muted); font-weight: 600; font-size: 12px; }
+.sum-row dd { margin: 0; min-width: 0; text-align: right; color: var(--ink); font-weight: 700; overflow-wrap: anywhere; }
+.sum-empty { color: var(--faint); font-weight: 500; }
+.sum-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.sum-chip.sea { background: var(--sea-tint); color: var(--sea-deep); }
+.sum-chip.fresh { background: var(--fresh-tint); color: var(--fresh-deep); }
+.sum-raid-link { color: var(--accent-deep); text-decoration: underline; text-underline-offset: 2px; }
+.raid-link-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border-radius: 11px; background: var(--accent-tint); border: 1px solid var(--line); }
+.raid-link-banner.is-error { background: var(--warn-bg); border-color: var(--warn-line); }
+.rl-chip-label { font-size: 10.5px; font-weight: 800; letter-spacing: .04em; color: var(--accent-deep); }
+.raid-link-banner.is-error .rl-chip-label { color: var(--warn); }
+.rl-chip-title { font-size: 13.5px; font-weight: 800; color: var(--ink); }
+.rl-chip-code { font-size: 11.5px; font-weight: 800; color: var(--accent-deep); background: var(--white); padding: 1px 6px; border-radius: 5px; letter-spacing: .06em; }
+.rl-chip-note { flex-basis: 100%; font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+/* 결과 모달 레이드 안내 */
+.result-raid-note { padding: 9px 12px; border-radius: 10px; background: var(--accent-tint); color: var(--accent-deep); font-size: 12.5px; line-height: 1.5; }
+.result-raid-note .link-btn { color: var(--accent-deep); font-weight: 800; }
+
+/* 레이드 목록 */
+.raids-wrap { padding-bottom: 56px; }
+.raids-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 16px; margin: 2px 0 18px; }
+.raids-title { font-size: 22px; font-weight: 800; letter-spacing: -.03em; color: var(--ink); line-height: 1.2; }
+.raids-sub { margin-top: 5px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.raids-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.raids-actions .btn { min-height: 44px; padding: 0 16px; font-size: 14px; }
+
+.raid-section { margin-bottom: 26px; }
+.raid-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 11px; }
+.raid-section-title { font-size: 15px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
+.raid-section-title .num { font-size: 13px; font-weight: 700; color: var(--muted); }
+.raid-section-sub { font-size: 12px; color: var(--muted); }
+.raid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.raid-card {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--white);
+  transition: border-color .14s ease, box-shadow .14s ease, transform .14s ease;
+}
+.raid-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-hover); transform: translateY(-1px); }
+.raid-card.is-ended { background: var(--bg); }
+.raid-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.raid-metric-badge {
+  display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px;
+  border-radius: 7px; font-size: 11.5px; font-weight: 800; letter-spacing: .01em;
+  background: var(--accent-tint); color: var(--accent-deep);
+}
+.raid-metric-badge.metric-species { background: var(--sea-tint); color: var(--sea-deep); }
+.raid-metric-badge.metric-bigfish { background: var(--fresh-tint); color: var(--fresh-deep); }
+.raid-metric-badge.metric-count { background: var(--badge-soft-bg); color: var(--ink); }
+.raid-dday { font-size: 12px; font-weight: 800; color: var(--accent-deep); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.raid-dday.is-ended { color: var(--faint); }
+.raid-card-title { font-size: 17px; font-weight: 800; letter-spacing: -.025em; color: var(--ink); line-height: 1.3; overflow-wrap: anywhere; }
+.raid-card-meta { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.raid-meta-where { color: var(--muted); }
+.raid-card-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.raid-stat b { color: var(--ink); font-weight: 800; }
+.raid-card-code { margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--faint); letter-spacing: .05em; }
+.raid-host-chip { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; background: var(--primary-bg); color: var(--primary-fg); font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.raid-empty { margin: 10px 0 0; }
+
+/* 레이드 모달 (참가 · 만들기) */
+.raid-modal, .raid-create-modal { text-align: left; max-width: 440px; gap: 12px; padding: 22px 20px 18px; }
+.raid-modal-title { font-size: 20px; font-weight: 800; letter-spacing: -.03em; color: var(--ink); }
+.raid-modal-sub { font-size: 13px; color: var(--muted); line-height: 1.55; margin-top: -4px; }
+.raid-code-input { text-align: center; letter-spacing: .32em; font-size: 24px; font-weight: 800; text-transform: uppercase; padding-left: calc(15px + .32em); }
+.rc-water { gap: 4px !important; height: auto; }
+.rc-water .water-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: var(--muted); font-size: 13.5px; font-weight: 600; }
+.rc-water .water-btn.is-active { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-deep); font-weight: 800; }
+.rc-metric-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rc-metric-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--white); text-align: left; transition: border-color .14s ease, background-color .14s ease; }
+.rc-metric-opt:hover { border-color: var(--line-strong); }
+.rc-metric-opt.is-active { border-color: var(--accent); background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent); }
+.rc-metric-name { font-size: 14px; font-weight: 800; color: var(--ink); letter-spacing: -.02em; }
+.rc-metric-opt.is-active .rc-metric-name { color: var(--accent-deep); }
+.rc-metric-desc { font-size: 11px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.rc-period { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rc-period-col { display: flex; flex-direction: column; min-width: 0; }
+.rc-period-col .sub-label { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+.rc-period-col .cdrop-trigger { min-height: 46px; font-size: 13.5px; font-weight: 600; padding: 0 12px; }
+.rc-period-col .cdrop-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 초대 확인 화면 */
+.raid-invite-card { max-width: 520px; margin: 8px auto 0; padding: 24px 22px 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--white); display: flex; flex-direction: column; gap: 12px; }
+.raid-invite-title { font-size: 24px; font-weight: 800; letter-spacing: -.03em; color: var(--ink); line-height: 1.25; overflow-wrap: anywhere; }
+.raid-invite-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--accent-tint); }
+.raid-invite-code span { font-size: 12px; font-weight: 700; color: var(--accent-deep); }
+.raid-invite-code b { font-size: 26px; font-weight: 800; letter-spacing: .14em; color: var(--ink); }
+.raid-invite-meta { display: flex; flex-direction: column; margin: 0; }
+.raid-invite-meta > div { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+.raid-invite-meta > div:last-child { border-bottom: 0; }
+.raid-invite-meta dt { flex: none; color: var(--muted); font-weight: 600; }
+.raid-invite-meta dd { margin: 0; text-align: right; color: var(--ink); font-weight: 700; }
+.raid-muted { color: var(--muted); font-weight: 500; }
+.raid-invite-note { padding: 9px 12px; border-radius: 10px; background: var(--bg); color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
+.raid-invite-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.raid-invite-actions .btn { min-height: 46px; }
+
+/* 레이드 방 상세 */
+.raid-back { display: inline-flex; align-items: center; min-height: 32px; margin: -4px 0 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.raid-back:hover { color: var(--ink); }
+.raid-hero { border: 1px solid var(--line); border-radius: 18px; background: var(--white); padding: 20px 20px 16px; display: flex; flex-direction: column; gap: 14px; margin-bottom: 22px; }
+.raid-hero-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.raid-hero-titles { min-width: 0; flex: 1 1 300px; display: flex; flex-direction: column; gap: 7px; }
+.raid-hero-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.raid-status-chip { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 7px; background: var(--bg); color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.raid-status-chip.is-live { background: var(--fresh-tint); color: var(--fresh-deep); }
+.raid-status-chip.is-ended { background: var(--bg-2); color: var(--faint); }
+.raid-hero-title { font-size: 26px; font-weight: 800; letter-spacing: -.035em; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+.raid-hero-meta { font-size: 13px; color: var(--muted); line-height: 1.5; }
+.raid-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.raid-hero-actions .btn { min-height: 44px; padding: 0 16px; font-size: 14px; }
+.raid-closed-note { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.raid-invite-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 13px; border-top: 1px solid var(--line); }
+.raid-code-box { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 10px; background: var(--accent-tint); margin-right: auto; }
+.raid-code-box .rc-label { font-size: 11px; font-weight: 700; color: var(--accent-deep); }
+.raid-code-box b { font-size: 19px; font-weight: 800; letter-spacing: .14em; color: var(--ink); }
+.raid-invite-row .btn { min-height: 36px; }
+
+.raid-board-section, .raid-members-section, .raid-feed-section { margin-bottom: 24px; }
+.raid-board-section .rank-tabs { margin-bottom: 10px; }
+.raid-main-star { color: var(--accent); font-size: 12px; margin-left: 2px; }
+.raid-me-wrap { margin-bottom: 14px; }
+.raid-board-empty { border: 1px dashed var(--line-strong); border-radius: 14px; background: var(--bg); }
+.raid-board-empty .empty-action { margin-top: 12px; }
+
+/* 멤버 */
+.raid-manage-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.raid-members { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--white); overflow: hidden; }
+.raid-member { display: flex; align-items: center; gap: 11px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.raid-member:last-child { border-bottom: 0; }
+.raid-member.is-me { background: var(--bg); }
+.raid-member-av { flex: none; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--accent-tint); color: var(--accent-deep); font-size: 14px; font-weight: 800; }
+.raid-member-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.raid-member-name { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 14.5px; color: var(--ink); }
+.raid-member-name b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.raid-member-meta { font-size: 12px; color: var(--muted); }
+.raid-leave-btn { margin-top: 10px; }
+
+/* 조과 피드 */
+.raid-feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.raid-feed-card { display: flex; align-items: center; gap: 11px; padding: 9px 11px 9px 9px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); min-width: 0; }
+.raid-feed-art { flex: none; width: 62px; height: 62px; border-radius: 11px; background: var(--wash); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.raid-feed-art img { width: 100%; height: 100%; object-fit: cover; }
+.raid-feed-art .sil { width: 86%; height: 86%; }
+.raid-feed-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.raid-feed-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.raid-feed-species { font-size: 14.5px; font-weight: 800; color: var(--ink); letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.raid-feed-len { flex: none; font-size: 13px; font-weight: 800; color: var(--accent-deep); }
+.raid-feed-meta { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.raid-feed-meta b { font-weight: 700; color: var(--ink-2); }
+.raid-feed-empty { border: 1px dashed var(--line-strong); border-radius: 14px; background: var(--bg); }
+
+/* 로그인 화면 초대 안내 */
+.login-invite-hint { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--accent-tint); color: var(--accent-deep); font-size: 12.5px; font-weight: 600; line-height: 1.5; }
+
+@media (max-width: 720px) {
+  .raids-top { align-items: stretch; }
+  .raids-actions { width: 100%; }
+  .raids-actions .btn { flex: 1 1 0; min-height: 42px; padding: 0 10px; font-size: 13.5px; }
+  .raid-cards { grid-template-columns: 1fr; }
+  .raid-hero { padding: 16px 14px 13px; border-radius: 16px; }
+  .raid-hero-title { font-size: 21px; }
+  .raid-hero-actions { width: 100%; }
+  .raid-hero-actions .btn { flex: 1 1 auto; min-height: 42px; font-size: 13.5px; padding: 0 12px; }
+  .raid-code-box { margin-right: 0; width: 100%; justify-content: space-between; }
+  .raid-invite-row .btn { flex: 1 1 auto; }
+  .raid-feed { grid-template-columns: 1fr; }
+  .raid-modal, .raid-create-modal { padding: 20px 16px 16px; }
+  .rc-metric-grid { gap: 6px; }
+  .rc-metric-opt { padding: 8px 8px; }
+  .rc-metric-desc { font-size: 10.5px; }
+  .raid-invite-card { padding: 20px 16px 16px; }
+  .raid-invite-title { font-size: 20px; }
 }

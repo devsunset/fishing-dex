@@ -145,13 +145,13 @@ def run_all(R, B):
     r = anon.get(f'{B}/app.js')
     R.check('app.js 200 (rankings + share card)', r.status_code == 200 and 'renderSilhouette' in r.text
             and 'mountRankings' in r.text and 'buildShareCardCanvas' in r.text)
-    app_js_e = anon.get(f'{B}/app.js?v=20261228f')
+    app_js_e = anon.get(f'{B}/app.js?v=20261228g')
     app_js = app_js_e.text
-    R.check('app.js?v=20261228f 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
+    R.check('app.js?v=20261228g 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
     html_root = anon.get(f'{B}/').text
-    R.check('index.html ?v=20261228f 통일 (styles/app/아이콘/manifest)',
-            all(q in html_root for q in ['/styles.css?v=20261228f', '/app.js?v=20261228f', '/favicon.ico?v=20261228f',
-                                         '/apple-touch-icon.png?v=20261228f', '/manifest.webmanifest?v=20261228f']),
+    R.check('index.html ?v=20261228g 통일 (styles/app/아이콘/manifest)',
+            all(q in html_root for q in ['/styles.css?v=20261228g', '/app.js?v=20261228g', '/favicon.ico?v=20261228g',
+                                         '/apple-touch-icon.png?v=20261228g', '/manifest.webmanifest?v=20261228g']),
             html_root[:120])
     R.check('app.js 회귀: 단일 메모리 읽기(file.arrayBuffer 1회) → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in app_js
@@ -1240,7 +1240,325 @@ def run_all(R, B):
     R.check('lock is per-IP: other account also 429 during lock', r.status_code == 429, str(r.status_code))
     R.check('successful login before lock is unaffected (fresh session works)', sb.get(f'{B}/api/auth/me').json().get('authenticated') is True)
 
+    # ── 10. 레이드(프라이빗 낚시 내기방) v1 ────────────────────────
+    run_raid_checks(R, B)
 
+
+
+
+def run_raid_checks(R, B):
+    """레이드 생성·코드·참가·권한/격리·조과 자동 연계·3기준 리더보드·삭제 재계산·종료·강퇴/나가기."""
+    import re as _re
+    anon = requests.Session()
+
+    # (0) 미인증 401
+    R.check('raid: 미인증 GET /api/raids → 401', anon.get(f'{B}/api/raids').status_code == 401)
+    R.check('raid: 미인증 POST /api/raids → 401', anon.post(f'{B}/api/raids', json={'title': 'x'}).status_code == 401)
+    R.check('raid: 미인증 POST /api/raids/join → 401', anon.post(f'{B}/api/raids/join', json={'code': 'A1B2C3'}).status_code == 401)
+    R.check('raid: 미인증 GET /api/raids/join?code= → 401', anon.get(f'{B}/api/raids/join', params={'code': 'A1B2C3'}).status_code == 401)
+    R.check('raid: 미인증 GET /api/raids/999 → 401', anon.get(f'{B}/api/raids/999').status_code == 401)
+    R.check('raid: 미인증 PATCH /api/raids/999 → 401', anon.patch(f'{B}/api/raids/999', json={'action': 'end'}).status_code == 401)
+    R.check('raid: 미인증 POST /api/raids/999/catches → 401', anon.post(f'{B}/api/raids/999/catches', json={'catch_id': 1}).status_code == 401)
+    R.check('raid: 미인증 DELETE 멤버 → 401', anon.delete(f'{B}/api/raids/999/members/1').status_code == 401)
+
+    # 사용자: 방장 H · 멤버 M · 외부 O · 멤버2 N
+    H = requests.Session(); M = requests.Session(); O = requests.Session(); N = requests.Session()
+    ids = {}
+    for sess, uname, disp in [(H, 'raid_host', '대장낚시'), (M, 'raid_mate', '메이트'), (O, 'raid_out', '외부인'), (N, 'raid_mate2', '세컨드')]:
+        rr = register(sess, B, uname, 'raidpass1', disp)
+        assert rr.status_code == 201, (uname, rr.status_code, rr.text[:160])
+        ids[uname] = rr.json()['user']['id']
+    HID, MID, NID = ids['raid_host'], ids['raid_mate'], ids['raid_mate2']
+    sp_items = H.get(f'{B}/api/species').json()['items']
+    base135 = [x for x in sp_items if not x.get('is_custom')]
+    sea_sp = [x for x in base135 if x['water_type'] == 'sea']
+    fresh_sp = [x for x in base135 if x['water_type'] == 'fresh']
+    S1, S2, S3 = sea_sp[0], sea_sp[1], sea_sp[2]
+    F1 = fresh_sp[0]
+
+    # (1) 생성 검증
+    r = H.post(f'{B}/api/raids', data='not-json', headers={'content-type': 'application/json'})
+    R.check('raid: 생성 잘못된 JSON → 400', r.status_code == 400, str(r.status_code))
+    base_payload = {'title': '주말 우럭 대전', 'spot_name': '시화방조제', 'water_type': 'all', 'metric': 'species',
+                    'starts_at': '2026-12-01T00:00', 'ends_at': '2027-01-31T23:59'}
+    bad_cases = [
+        ('제목 누락', {**base_payload, 'title': ''}, 'title'),
+        ('제목 41자', {**base_payload, 'title': '가' * 41}, 'title'),
+        ('포인트명 41자', {**base_payload, 'spot_name': '나' * 41}, 'spot_name'),
+        ('수역 잘못', {**base_payload, 'water_type': 'lake'}, 'water_type'),
+        ('기준 잘못', {**base_payload, 'metric': 'weight'}, 'metric'),
+        ('시작 누락', {**base_payload, 'starts_at': ''}, 'starts_at'),
+        ('시작 형식', {**base_payload, 'starts_at': '2026/12/01'}, 'starts_at'),
+        ('존재하지 않는 날짜', {**base_payload, 'starts_at': '2026-02-31T00:00'}, 'starts_at'),
+        ('시간 범위', {**base_payload, 'starts_at': '2026-12-01T25:00'}, 'starts_at'),
+        ('종료 누락', {**base_payload, 'ends_at': ''}, 'ends_at'),
+        ('종료 <= 시작', {**base_payload, 'ends_at': '2026-12-01T00:00'}, 'ends_at'),
+        ('종료 < 시작', {**base_payload, 'ends_at': '2026-11-30T23:59'}, 'ends_at'),
+    ]
+    for label, payload, field in bad_cases:
+        r = H.post(f'{B}/api/raids', json=payload)
+        j = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+        R.check(f'raid: 생성 검증 — {label} → 400 field={field}', r.status_code == 400 and j.get('ok') is False and j.get('field') == field, f'{r.status_code} {str(j)[:160]}')
+
+    # (2) 생성 성공 + 6자리 코드 형식 + 날짜 전용 정규화
+    r = H.post(f'{B}/api/raids', json={**base_payload, 'title': '  주말   우럭 대전  ', 'starts_at': '2026-12-01', 'ends_at': '2027-01-31'})
+    j = r.json()
+    raid = j.get('raid') or {}
+    code = raid.get('code', '')
+    RID = raid.get('id')
+    R.check('raid: 생성 201 · 제목 공백 정리 · 날짜 전용 → 시작 00:00 / 종료 23:59',
+            r.status_code == 201 and j.get('ok') is True and raid.get('title') == '주말 우럭 대전'
+            and raid.get('starts_at') == '2026-12-01T00:00' and raid.get('ends_at') == '2027-01-31T23:59', str(j)[:240])
+    R.check('raid: 6자리 초대 코드(영대문자+숫자, 최소 1글자·1숫자) UNIQUE 형식',
+            bool(_re.fullmatch(r'[A-Z0-9]{6}', code)) and bool(_re.search('[A-Z]', code)) and bool(_re.search('[0-9]', code)), code)
+    R.check('raid: 생성자 자동 host 참가 (is_host · member_count 1 · status active · accepting)',
+            raid.get('is_host') is True and raid.get('member_count') == 1 and raid.get('status') == 'active'
+            and raid.get('ended') is False and raid.get('accepting') is True and raid.get('my_role') == 'host', str(raid)[:240])
+
+    # 코드 중복 방지 — 여러 방을 연달아 만들어도 모두 다른 유효 코드
+    codes = [code]
+    for i in range(10):
+        rr = H.post(f'{B}/api/raids', json={**base_payload, 'title': f'중복검사 {i}'})
+        assert rr.status_code == 201, rr.text[:160]
+        codes.append(rr.json()['raid']['code'])
+    R.check('raid: 레이드 11개 연속 생성 — 모든 코드 6자리 유효 + 중복 0건',
+            len(set(codes)) == 11 and all(_re.fullmatch(r'[A-Z0-9]{6}', c) for c in codes), str(codes))
+
+    # (3) 목록
+    lst = H.get(f'{B}/api/raids').json()
+    R.check('raid: 내 목록 — 방장 11개 · 진행 중 active_count 11 · 각 항목에 내 순위/마릿수/종수/멤버 수',
+            lst.get('ok') is True and len(lst.get('items', [])) == 11 and lst.get('active_count') == 11
+            and all(all(k in it for k in ['my_rank', 'my_value', 'my_unit', 'my_catches', 'my_species', 'my_biggest_cm', 'member_count', 'is_host']) for it in lst['items']),
+            str(lst)[:240])
+    R.check('raid: 다른 사용자 목록은 빈 배열', O.get(f'{B}/api/raids').json().get('items') == [])
+
+    # (4) 초대 코드 미리보기 & 참가
+    r = O.get(f'{B}/api/raids/join', params={'code': code.lower()})
+    pj = r.json().get('raid') or {}
+    R.check('raid: 미리보기 200 — 방 제목·방장 이름·멤버 수·already_member false (멤버 명단/피드 없음)',
+            r.status_code == 200 and pj.get('title') == '주말 우럭 대전' and pj.get('host_name') == '대장낚시'
+            and pj.get('member_count') == 1 and pj.get('already_member') is False and 'members' not in r.json() and 'feed' not in r.json(),
+            str(r.json())[:240])
+    R.check('raid: 미리보기 없는 코드 → 404', O.get(f'{B}/api/raids/join', params={'code': 'Z9Z9Z9'}).status_code == 404)
+    R.check('raid: 미리보기 코드 누락 → 400', O.get(f'{B}/api/raids/join').status_code == 400)
+    R.check('raid: 미리보기 잘못된 형식 → 400', O.get(f'{B}/api/raids/join', params={'code': 'ABC'}).status_code == 400)
+
+    R.check('raid: 참가 잘못된 코드 형식 → 400', O.post(f'{B}/api/raids/join', json={'code': 'ABC'}).status_code == 400)
+    r = O.post(f'{B}/api/raids/join', json={'code': 'Z9Z9Z9'})
+    R.check('raid: 없는 코드(형식은 유효) 참가 → 404', r.status_code == 404 and r.json().get('ok') is False, f'{r.status_code} {r.text[:120]}')
+    r = M.post(f'{B}/api/raids/join', json={'code': code.lower()})
+    R.check('raid: 소문자 코드 참가 → 201 신규 멤버', r.status_code == 201 and r.json().get('already_member') is False and r.json().get('raid_id') == RID, f'{r.status_code} {r.text[:160]}')
+    r = M.post(f'{B}/api/raids/join', json={'code': code})
+    R.check('raid: 이미 멤버 재참가 → 200 idempotent (already_member true)', r.status_code == 200 and r.json().get('already_member') is True, f'{r.status_code} {r.text[:160]}')
+    pj2 = M.get(f'{B}/api/raids/join', params={'code': code}).json().get('raid') or {}
+    R.check('raid: 참가 후 미리보기 member_count 2 · already_member true', pj2.get('member_count') == 2 and pj2.get('already_member') is True, str(pj2)[:200])
+
+    # (5) 비멤버 격리 (403) · 없는 레이드 404
+    R.check('raid: 비멤버 GET 상세 → 403', O.get(f'{B}/api/raids/{RID}').status_code == 403)
+    R.check('raid: 없는 레이드 GET → 404', O.get(f'{B}/api/raids/999999').status_code == 404)
+    R.check('raid: 잘못된 레이드 번호 → 400', O.get(f'{B}/api/raids/abc').status_code == 400)
+    R.check('raid: 비멤버 PATCH → 403', O.patch(f'{B}/api/raids/{RID}', json={'title': '해킹'}).status_code == 403)
+    R.check('raid: 비멤버 DELETE 레이드 → 403', O.delete(f'{B}/api/raids/{RID}').status_code == 403)
+    R.check('raid: 비멤버 POST 연결 → 403', O.post(f'{B}/api/raids/{RID}/catches', json={'catch_id': 1}).status_code == 403)
+    R.check('raid: 비멤버 DELETE 멤버 → 403', O.delete(f'{B}/api/raids/{RID}/members/{HID}').status_code == 403)
+    r = O.post(f'{B}/api/catches', json={'species_id': S1['id'], 'caught_at': '2026-12-28T09:00', 'raid_id': RID})
+    R.check('raid: 비멤버 POST /api/catches + raid_id → 403 (조과 미생성)', r.status_code == 403 and len(O.get(f'{B}/api/catches').json()['items']) == 0, f'{r.status_code} {r.text[:120]}')
+    r = O.post(f'{B}/api/catches', json={'species_id': S1['id'], 'caught_at': '2026-12-28T09:00', 'raid_id': 999999})
+    R.check('raid: 없는 레이드로 POST /api/catches → 404 (조과 미생성)', r.status_code == 404 and len(O.get(f'{B}/api/catches').json()['items']) == 0, f'{r.status_code} {r.text[:120]}')
+    r = M.post(f'{B}/api/catches', json={'species_id': S1['id'], 'caught_at': '2026-12-28T09:00', 'raid_id': 'abc'})
+    R.check('raid: 잘못된 raid_id → 400', r.status_code == 400 and r.json().get('field') == 'raid_id', f'{r.status_code} {r.text[:120]}')
+
+    # (6) POST /api/catches + raid_id 자동 연계 + 좌표/포인트/메모 비노출
+    r = H.post(f'{B}/api/catches', json={'species_id': S1['id'], 'caught_at': '2026-12-28T10:00', 'length_cm': 20.0,
+                                         'spot_name': '비밀포인트', 'lat': 37.123456, 'lng': 126.654321, 'memo': '비밀메모', 'raid_id': RID})
+    hj = r.json()
+    HC1 = hj['item']['id']
+    R.check('raid: POST /api/catches + raid_id → 201 + 개인 도감 등록 + raid 연계 정보 반환',
+            r.status_code == 201 and hj.get('raid', {}).get('id') == RID and hj['raid'].get('linked') is True
+            and hj['raid'].get('code') == code and hj['item'].get('species_id') == S1['id'], str(hj.get('raid'))[:160])
+    r = H.post(f'{B}/api/catches', json={'species_id': S2['id'], 'caught_at': '2026-12-28T11:00', 'length_cm': 45.0, 'raid_id': RID})
+    HC2 = r.json()['item']['id']
+    R.check('raid: 두 번째 자동 연계 201', r.status_code == 201 and r.json().get('raid', {}).get('linked') is True)
+    R.check('raid: 자동 연계 조과가 개인 도감(기록 2건)에 그대로 등록', H.get(f'{B}/api/catches').json().get('total') == 2)
+
+    r = H.get(f'{B}/api/raids/{RID}')
+    d = r.json()
+    d_text = r.text
+    R.check('raid: 상세 200 · boards 3기준(species/bigfish/count) · members 2 · feed 2',
+            r.status_code == 200 and set(d.get('boards', {}).keys()) == {'species', 'bigfish', 'count'}
+            and len(d.get('members', [])) == 2 and len(d.get('feed', [])) == 2, str(list(d.keys())))
+    R.check('raid: 피드에 좌표·포인트명·메모 비노출 (lat/lng/spot_name/bait/memo 없음 · 비밀포인트/비밀메모 문자열 0건)',
+            all(not any(k in f for k in ['lat', 'lng', 'spot_name', 'memo', 'bait']) for f in d['feed'])
+            and '비밀포인트' not in d_text and '비밀메모' not in d_text and '37.123456' not in d_text, str(d['feed'][:1])[:200])
+    R.check('raid: 멤버 응답에 비밀번호 해시·좌표 없음 + 방장/멤버 역할·통계',
+            all(not any(k in m for k in ['password_hash', 'lat', 'lng', 'spot_name']) for m in d['members'])
+            and {m['display_name']: (m['role'], m['catches_count'], m['species_count'], m['biggest_cm']) for m in d['members']}
+            == {'대장낚시': ('host', 2, 2, 45.0), '메이트': ('member', 0, 0, None)}, str(d['members']))
+
+    # (7) 3기준 리더보드 계산 (M 은 아직 0 · H 만 2종/45cm/2마리)
+    b = d['boards']
+    R.check('raid: 리더보드 3기준 단위(종·cm·마리)와 H 기록(2종 · 45.0cm · 2마리)',
+            b['species']['unit'] == '종' and b['bigfish']['unit'] == 'cm' and b['count']['unit'] == '마리'
+            and b['species']['entries'][0]['value'] == 2 and b['bigfish']['entries'][0]['value'] == 45.0
+            and b['count']['entries'][0]['value'] == 2, str({k: b[k]['entries'] for k in b})[:260])
+    R.check('raid: 기록 없는 멤버는 보드에서 제외 + 각 보드 me(내 순위 1위·값)',
+            len(b['species']['entries']) == 1 and b['species']['entries'][0]['display_name'] == '대장낚시'
+            and b['species']['me'] == {'rank': 1, 'value': 2, 'unit': '종'}
+            and b['bigfish']['me'] == {'rank': 1, 'value': 45.0, 'unit': 'cm'}
+            and b['count']['me'] == {'rank': 1, 'value': 2, 'unit': '마리'}, str(b['species']['me']))
+    rep = b['bigfish']['entries'][0]['detail']['rep']
+    R.check('raid: 대물왕 대표 기록 = 우럭 45.0cm · 사진 없음 · 대표 레코드에 좌표 없음',
+            rep['species_name'] == S2['name_ko'] and rep['length_cm'] == 45.0 and rep['photo_url'] is None and 'lat' not in rep, str(rep))
+
+    # (8) M 조과 등록(자동 연계) → 동점 공동 순위 확인
+    r = M.post(f'{B}/api/catches', json={'species_id': F1['id'], 'caught_at': '2026-12-28T12:00', 'length_cm': 52.0, 'raid_id': RID})
+    MC1 = r.json()['item']['id']
+    r = M.post(f'{B}/api/catches', json={'species_id': S2['id'], 'caught_at': '2026-12-28T12:30', 'length_cm': 10.0, 'raid_id': RID})
+    MC2 = r.json()['item']['id']
+    b = M.get(f'{B}/api/raids/{RID}').json()['boards']
+    sp_entries = b['species']['entries']
+    cnt_entries = b['count']['entries']
+    bf_entries = b['bigfish']['entries']
+    R.check('raid: 다종왕 동점(2종=2종) → 공동 1위 2명',
+            [(e['rank'], e['value']) for e in sp_entries] == [(1, 2), (1, 2)], str([(e['rank'], e['display_name'], e['value']) for e in sp_entries]))
+    R.check('raid: 조과왕 동점(2마리=2마리) → 공동 1위 2명',
+            [(e['rank'], e['value']) for e in cnt_entries] == [(1, 2), (1, 2)], str([(e['rank'], e['display_name'], e['value']) for e in cnt_entries]))
+    R.check('raid: 대물왕은 메이트 52.0cm 1위 · 대장낚시 45.0cm 2위',
+            [(e['rank'], e['display_name'], e['value']) for e in bf_entries] == [(1, '메이트', 52.0), (2, '대장낚시', 45.0)], str([(e['rank'], e['display_name'], e['value']) for e in bf_entries]))
+    R.check('raid: 내 순위(me) — 메이트 시점 species 1위 · bigfish 1위 · count 1위',
+            b['species']['me']['rank'] == 1 and b['bigfish']['me']['rank'] == 1 and b['count']['me']['rank'] == 1, str(b['bigfish']['me']))
+    R.check('raid: 동점 정렬 — 먼저 잡은 기록이 앞(대장낚시 → 메이트)',
+            sp_entries[0]['display_name'] == '대장낚시' and sp_entries[1]['display_name'] == '메이트', str([e['display_name'] for e in sp_entries]))
+
+    # (9) M 세 번째(새 어종) → 단독 1위 + 기존 조과 연결 + 중복 연결 idempotent
+    r = M.post(f'{B}/api/catches', json={'species_id': S3['id'], 'caught_at': '2026-12-28T13:00', 'length_cm': 15.0})
+    MC3 = r.json()['item']['id']
+    R.check('raid: raid_id 없이 등록한 조과는 레이드에 들어가지 않는다', r.status_code == 201 and r.json().get('raid') is None)
+    r = M.post(f'{B}/api/raids/{RID}/catches', json={'catch_id': HC1})
+    R.check('raid: 남의 조과를 레이드에 연결 시도 → 404', r.status_code == 404, f'{r.status_code} {r.text[:120]}')
+    r = M.post(f'{B}/api/raids/{RID}/catches', json={'catch_id': MC3})
+    R.check('raid: 기존 조과 연결 → 201 linked true', r.status_code == 201 and r.json().get('linked') is True, f'{r.status_code} {r.text[:120]}')
+    r = M.post(f'{B}/api/raids/{RID}/catches', json={'catch_id': MC3})
+    R.check('raid: 같은 조과 중복 연결 → 200 already_linked', r.status_code == 200 and r.json().get('already_linked') is True)
+    R.check('raid: 연결 없는 catch_id → 400', M.post(f'{B}/api/raids/{RID}/catches', json={}).status_code == 400)
+    b = M.get(f'{B}/api/raids/{RID}').json()['boards']
+    R.check('raid: 3번째 어종 연결 후 — 다종왕 메이트 3종 1위 · 조과왕 메이트 3마리 1위',
+            [(e['rank'], e['display_name'], e['value']) for e in b['species']['entries']] == [(1, '메이트', 3), (2, '대장낚시', 2)]
+            and [(e['rank'], e['display_name'], e['value']) for e in b['count']['entries']] == [(1, '메이트', 3), (2, '대장낚시', 2)]
+            and b['species']['me']['rank'] == 1 and b['count']['me']['rank'] == 1, str([(e['rank'], e['display_name'], e['value']) for e in b['species']['entries']]))
+
+    # (10) 조과 삭제 → ON DELETE CASCADE 로 레이드 피드·리더보드 즉시 재계산
+    r = H.delete(f'{B}/api/catches/{HC2}')
+    d = H.get(f'{B}/api/raids/{RID}').json()
+    h_cnt = next(e for e in d['boards']['count']['entries'] if e['display_name'] == '대장낚시')
+    h_bf = next(e for e in d['boards']['bigfish']['entries'] if e['display_name'] == '대장낚시')
+    R.check('raid: 조과 삭제 200 → 레이드에서 즉시 제거 (피드 4건 · 대장낚시 1마리 · 대물 20.0cm)',
+            r.status_code == 200 and len(d['feed']) == 4
+            and next(m for m in d['members'] if m['display_name'] == '대장낚시')['catches_count'] == 1
+            and h_cnt['value'] == 1 and h_bf['value'] == 20.0, str(d['boards']['bigfish']['entries'])[:200])
+    R.check('raid: 삭제된 조과는 피드에 없음', all(f['catch_id'] != HC2 for f in d['feed']))
+    R.check('raid: 대물왕 재계산 — 메이트 52.0 1위 · 대장낚시 20.0 2위',
+            [(e['rank'], e['display_name'], e['value']) for e in d['boards']['bigfish']['entries']] == [(1, '메이트', 52.0), (2, '대장낚시', 20.0)])
+
+    # (11) 수역 제한 레이드 (바다 전용)
+    r = H.post(f'{B}/api/raids', json={**base_payload, 'title': '바다 전용 레이드', 'water_type': 'sea', 'metric': 'count'})
+    SEA_RID = r.json()['raid']['id']
+    r = H.post(f'{B}/api/catches', json={'species_id': F1['id'], 'caught_at': '2026-12-28T14:00', 'length_cm': 30.0, 'raid_id': SEA_RID})
+    R.check('raid: 바다 전용 레이드에 민물 어종 등록 → 400 (조과 미생성)', r.status_code == 400 and r.json().get('field') == 'species_id' and len([c for c in H.get(f'{B}/api/catches').json()['items'] if c['caught_at'] == '2026-12-28T14:00']) == 0, f'{r.status_code} {r.text[:160]}')
+    r = H.post(f'{B}/api/catches', json={'species_id': S1['id'], 'caught_at': '2026-12-28T15:00', 'length_cm': 25.0, 'raid_id': SEA_RID})
+    sea_catch = r.json().get('item', {}).get('id')
+    R.check('raid: 바다 전용 레이드에 바다 어종 등록 → 201', r.status_code == 201 and r.json().get('raid', {}).get('linked') is True)
+    fr_c = H.post(f'{B}/api/catches', json={'species_id': F1['id'], 'caught_at': '2026-12-28T16:00', 'length_cm': 22.0}).json()['item']['id']
+    r = H.post(f'{B}/api/raids/{SEA_RID}/catches', json={'catch_id': fr_c})
+    R.check('raid: 바다 전용 레이드에 민물 조과 연결 → 400', r.status_code == 400, f'{r.status_code} {r.text[:120]}')
+    d0 = H.get(f'{B}/api/raids/{SEA_RID}').json()
+    R.check('raid: 바다 전용 레이드 다종왕 1종 · 조과왕 1마리', d0['boards']['species']['entries'][0]['value'] == 1 and d0['boards']['count']['entries'][0]['value'] == 1)
+    r = H.put(f'{B}/api/catches/{sea_catch}', json={'species_id': F1['id'], 'caught_at': '2026-12-28T15:00', 'length_cm': 25.0})
+    d1 = H.get(f'{B}/api/raids/{SEA_RID}').json()
+    R.check('raid: 조과 수역이 바뀌면(바다→민물) 해당 레이드 연결 자동 해제 · 보드 비움',
+            r.status_code == 200 and d1['boards']['species']['entries'] == [] and d1['feed'] == [], str(d1['feed'])[:120])
+
+    # (12) 시작 전 · 기간 만료 레이드
+    future = H.post(f'{B}/api/raids', json={**base_payload, 'title': '미래 레이드', 'starts_at': '2027-06-01T00:00', 'ends_at': '2027-06-07T23:59'}).json()['raid']
+    R.check('raid: 시작 전 레이드 — started false · accepting false', future.get('started') is False and future.get('accepting') is False)
+    r = H.post(f'{B}/api/catches', json={'species_id': S1['id'], 'caught_at': '2026-12-28T17:00', 'raid_id': future['id']})
+    R.check('raid: 시작 전 레이드에 조과 등록 → 409 (조과 미생성)', r.status_code == 409 and len([c for c in H.get(f'{B}/api/catches').json()['items'] if c['caught_at'] == '2026-12-28T17:00']) == 0, f'{r.status_code} {r.text[:120]}')
+    R.check('raid: 시작 전 레이드도 미리 참가(join)는 가능', M.post(f'{B}/api/raids/join', json={'code': future['code']}).status_code == 201)
+    past = H.post(f'{B}/api/raids', json={**base_payload, 'title': '지난 레이드', 'starts_at': '2026-01-01T00:00', 'ends_at': '2026-01-07T23:59'}).json()['raid']
+    R.check('raid: 기간 만료 레이드 — ended true · accepting false', past.get('ended') is True and past.get('accepting') is False, str(past)[:200])
+    r = H.post(f'{B}/api/catches', json={'species_id': S1['id'], 'caught_at': '2026-12-28T18:00', 'raid_id': past['id']})
+    R.check('raid: 기간 만료 레이드에 조과 등록 → 409', r.status_code == 409)
+    R.check('raid: 기간 만료 레이드 신규 참가 → 409', N.post(f'{B}/api/raids/join', json={'code': past['code']}).status_code == 409)
+    lst2 = H.get(f'{B}/api/raids').json()
+    R.check('raid: 목록에서 진행 중이 종료됨보다 앞 · ended_count 정확',
+            lst2['items'][0]['ended'] is False and lst2['items'][-1]['ended'] is True and lst2.get('ended_count') == 1, str((lst2.get('active_count'), lst2.get('ended_count'))))
+
+    # (13) 방장 수정 권한 · 방장 관리 (강퇴 · 종료 · 삭제) / 멤버 나가기
+    R.check('raid: 멤버(비방장) PATCH → 403', M.patch(f'{B}/api/raids/{RID}', json={'title': '내가 바꿈'}).status_code == 403)
+    R.check('raid: 멤버(비방장) 종료 요청 → 403', M.patch(f'{B}/api/raids/{RID}', json={'action': 'end'}).status_code == 403)
+    r = H.patch(f'{B}/api/raids/{RID}', json={'title': '주말 우럭 대전 (수정)', 'metric': 'bigfish'})
+    R.check('raid: 방장 PATCH — 제목·기준 수정 200 · 상세 반환', r.status_code == 200 and r.json()['raid']['title'] == '주말 우럭 대전 (수정)' and r.json()['raid']['metric'] == 'bigfish', f'{r.status_code} {r.text[:160]}')
+    R.check('raid: 방장 PATCH — 종료<=시작 → 400', H.patch(f'{B}/api/raids/{RID}', json={'ends_at': '2026-11-01T00:00'}).status_code == 400)
+    R.check('raid: 방장 PATCH — 잘못된 동작 → 400', H.patch(f'{B}/api/raids/{RID}', json={'action': 'reopen'}).status_code == 400)
+    R.check('raid: 방장 PATCH — 빈 본문 → 400', H.patch(f'{B}/api/raids/{RID}', json={}).status_code == 400)
+
+    # 나가기: 멤버 N 이 새 방에 참가해 조과 등록 후 스스로 나가기
+    quit_rid = H.post(f'{B}/api/raids', json={**base_payload, 'title': '나가기 테스트', 'metric': 'species'}).json()['raid']['id']
+    qcode = H.get(f'{B}/api/raids/{quit_rid}').json()['raid']['code']
+    R.check('raid: 멤버 N 참가 201', N.post(f'{B}/api/raids/join', json={'code': qcode}).status_code == 201)
+    nc = N.post(f'{B}/api/catches', json={'species_id': S1['id'], 'caught_at': '2026-12-28T19:00', 'length_cm': 31.0, 'raid_id': quit_rid}).json()['item']['id']
+    R.check('raid: N 이 등록한 조과가 방 보드·피드에 반영', N.get(f'{B}/api/raids/{quit_rid}').json()['boards']['species']['entries'][0]['display_name'] == '세컨드')
+    R.check('raid: 멤버가 다른 멤버 강퇴 시도 → 403', N.delete(f'{B}/api/raids/{quit_rid}/members/{HID}').status_code == 403)
+    R.check('raid: 방장 본인 나가기 → 400 (종료/삭제 안내)', H.delete(f'{B}/api/raids/{quit_rid}/members/{HID}').status_code == 400)
+    r = N.delete(f'{B}/api/raids/{quit_rid}/members/{NID}')
+    R.check('raid: 멤버 본인 나가기 → 200 left true', r.status_code == 200 and r.json().get('left') is True, f'{r.status_code} {r.text[:120]}')
+    R.check('raid: 나가면 방 접근 403 · 보드/피드에서 제거 · 개인 조과는 유지',
+            N.get(f'{B}/api/raids/{quit_rid}').status_code == 403
+            and H.get(f'{B}/api/raids/{quit_rid}').json()['feed'] == []
+            and N.get(f'{B}/api/catches/{nc}').status_code == 200)
+
+    # 강퇴: 방장 H 가 새 방에서 M 을 강퇴
+    kick_rid = H.post(f'{B}/api/raids', json={**base_payload, 'title': '강퇴 테스트', 'metric': 'count'}).json()['raid']['id']
+    kcode = H.get(f'{B}/api/raids/{kick_rid}').json()['raid']['code']
+    M.post(f'{B}/api/raids/join', json={'code': kcode})
+    M.post(f'{B}/api/catches', json={'species_id': S1['id'], 'caught_at': '2026-12-28T20:00', 'length_cm': 28.0, 'raid_id': kick_rid})
+    R.check('raid: 방장이 없는 멤버 강퇴 → 404', H.delete(f'{B}/api/raids/{kick_rid}/members/999999').status_code == 404)
+    r = H.delete(f'{B}/api/raids/{kick_rid}/members/{MID}')
+    R.check('raid: 방장 강퇴 → 200 removed · 멤버 접근 403 · 보드/피드 제거 · 개인 조과 유지',
+            r.status_code == 200 and r.json().get('removed') == MID and M.get(f'{B}/api/raids/{kick_rid}').status_code == 403
+            and H.get(f'{B}/api/raids/{kick_rid}').json()['boards']['count']['entries'] == []
+            and len(M.get(f'{B}/api/catches').json()['items']) >= 1, f'{r.status_code} {r.text[:120]}')
+
+    # 종료: 방장 종료 → 상태 ended · ended_at · 추가 등록/연결/참가 차단
+    r = H.patch(f'{B}/api/raids/{RID}', json={'action': 'end'})
+    R.check('raid: 방장 종료 200 · status ended · ended true · ended_at 기록',
+            r.status_code == 200 and r.json()['raid']['status'] == 'ended' and r.json()['raid']['ended'] is True and r.json()['raid']['ended_at'], f'{r.status_code} {r.text[:160]}')
+    R.check('raid: 종료 idempotent (다시 종료 200)', H.patch(f'{B}/api/raids/{RID}', json={'action': 'end'}).status_code == 200)
+    R.check('raid: 종료된 방에 신규 참가 → 409', N.post(f'{B}/api/raids/join', json={'code': code}).status_code == 409)
+    r = M.post(f'{B}/api/raids/{RID}/catches', json={'catch_id': MC1})
+    R.check('raid: 종료된 방에 기존 조과 연결 → 409', r.status_code == 409, f'{r.status_code} {r.text[:120]}')
+    r = M.post(f'{B}/api/catches', json={'species_id': S3['id'], 'caught_at': '2026-12-28T21:00', 'raid_id': RID})
+    R.check('raid: 종료된 방에 POST /api/catches + raid_id → 409 (조과 미생성)', r.status_code == 409 and len([c for c in M.get(f'{B}/api/catches').json()['items'] if c['caught_at'] == '2026-12-28T21:00']) == 0, f'{r.status_code} {r.text[:120]}')
+
+    R.check('raid: 방장 DELETE 레이드 → 200', H.delete(f'{B}/api/raids/{RID}').status_code == 200)
+    R.check('raid: 삭제된 레이드 GET → 404 · 목록에서 제거 · 개인 조과는 유지',
+            H.get(f'{B}/api/raids/{RID}').status_code == 404
+            and all(it['id'] != RID for it in H.get(f'{B}/api/raids').json()['items'])
+            and H.get(f'{B}/api/catches/{HC1}').status_code == 200)
+
+    # (14) 소스/정적 검증 — 레이드 UI · 커스텀 컨트롤 0건
+    js = requests.get(f'{B}/app.js?v=20261228g').text
+    css = requests.get(f'{B}/styles.css?v=20261228g').text
+    html = requests.get(f'{B}/').text
+    R.check('raid: 프런트 소스에 레이드 라우트·화면·결과 카드·API 연계 포함',
+            all(k in js for k in ['mountRaids', 'mountRaidDetail', 'mountRaidJoin', 'openRaidCreateModal', 'openRaidJoinModal',
+                                  'buildRaidShareCardCanvas', 'downloadRaidShareCard', 'rankSubnav', "api('/api/raids'", '/api/raids/join', '#/raids/join/',
+                                  '#/add?raid=', 'updateAddSummary', 'raid-link-banner'])
+            and all(k in css for k in ['.rank-subnav', '.raid-card', '.raid-hero', '.raid-feed', '.add-summary', '.raid-invite-card', '.raid-create-modal']))
+    R.check('raid: 네이티브 컨트롤 0건 규칙 유지 (<select·datetime-local·date·time·datalist·alert/confirm/prompt)',
+            all(p not in (html + '\n' + js) for p in ['<select', 'type="datetime-local"', 'type="date"', 'type="time"', '<datalist', 'alert(', 'confirm(', 'prompt(']))
+    R.check('raid: index.html 캐시 버스팅 ?v=20261228g · 이전 f 잔존 0건',
+            '/app.js?v=20261228g' in html and '/styles.css?v=20261228g' in html and '20261228f' not in html)
 
 
 def run_identify_checks(R, port_a=8792, port_b=8793):
@@ -1279,13 +1597,13 @@ def run_identify_checks(R, port_a=8792, port_b=8793):
 
         # 정적: 스킨 · AI 카드 · 2열 등록 · CSP 해시
         html = requests.get(f'{B}/').text
-        css = requests.get(f'{B}/styles.css?v=20261228f').text
-        js = requests.get(f'{B}/app.js?v=20261228f').text
-        exif_js = requests.get(f'{B}/exif.js?v=20261228f').text
+        css = requests.get(f'{B}/styles.css?v=20261228g').text
+        js = requests.get(f'{B}/app.js?v=20261228g').text
+        exif_js = requests.get(f'{B}/exif.js?v=20261228g').text
         csp = requests.get(f'{B}/').headers.get('content-security-policy', '')
-        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261228f',
+        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261228g',
                 "localStorage.getItem('fdx_theme')" in html and 'id="login-theme-btn"' in html
-                and '/styles.css?v=20261228f' in html and '/app.js?v=20261228f' in html and '20261228e' not in html)
+                and '/styles.css?v=20261228g' in html and '/app.js?v=20261228g' in html and '20261228e' not in html)
         R.check('theme: CSP script-src 에 인라인 테마 스크립트 sha256 해시 포함',
                 "script-src 'self' 'sha256-" in csp, csp[:160])
         R.check('theme: CSS 스킨 4종 토큰(light·ivory·dark·ocean 배경/포인트)',

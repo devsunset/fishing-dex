@@ -1,7 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261228f';
-import { readExifFromFile } from './exif.js?v=20261228f';
-import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228f';
+import { renderSilhouette } from './silhouettes.js?v=20261228g';
+import { readExifFromFile } from './exif.js?v=20261228g';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228g';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -13,6 +13,15 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
 ));
 
 const WATER_LABEL = { sea: '바다', fresh: '민물' };
+
+/* 레이드(프라이빗 낚시 내기방) 3기준 */
+const RAID_METRICS = [
+  { id: 'species', label: '다종왕', unit: '종', short: '가장 많은 어종 수', desc: '잡은 어종 수가 많은 사람이 이깁니다' },
+  { id: 'bigfish', label: '대물왕', unit: 'cm', short: '가장 큰 한 마리', desc: '가장 큰 체장 한 마리로 이깁니다' },
+  { id: 'count', label: '조과왕', unit: '마리', short: '가장 많은 마릿수', desc: '총 마릿수가 많은 사람이 이깁니다' },
+];
+const RAID_WATER_LABEL = { all: '전체 수역', sea: '바다', fresh: '민물' };
+function raidMetricMeta(id) { return RAID_METRICS.find((m) => m.id === id) || RAID_METRICS[0]; }
 
 /* ───────────────────────── 화면 스킨 (라이트·아이보리·다크·딥 오션) ───────────────────────── */
 
@@ -269,6 +278,8 @@ const state = {
   dex: { water: 'sea', status: 'all', category: '', q: '', seasonOnly: false },
   records: { water: '', disposition: '', spot: '' },
   rank: { type: 'collection', water: 'all', period: 'all', speciesId: '' },
+  raids: { detail: null, board: null, list: null },
+  raidDraft: null,
   catches: [],
   catchSpots: [],
   statsDirty: true,
@@ -460,6 +471,10 @@ function openResultModal(res, species, photoUrl) {
       </div>`
     : '';
 
+  const raidLinkNote = res.raid && res.raid.id
+    ? `<p class="result-raid-note">레이드 <b>${esc(res.raid.title || '')}</b>에 자동으로 반영되었습니다. <button type="button" class="link-btn" data-result="raid">레이드 보기</button></p>`
+    : '';
+
   const root = $('#modal-root');
   const art = photoUrl
     ? `<img src="${esc(photoUrl)}" alt="">`
@@ -470,6 +485,7 @@ function openResultModal(res, species, photoUrl) {
       <div class="result-art">${art}</div>
       <h2 class="result-title">${esc(title)}</h2>
       <p class="result-detail">${detail}</p>
+      ${raidLinkNote}
       ${badgeShowcase}
       <div class="result-actions">
         <button type="button" class="btn btn-primary btn-block" data-result="records">기록 보기</button>
@@ -540,6 +556,11 @@ function openResultModal(res, species, photoUrl) {
         location.hash = `#/add?edit=${item.id}`;
         return;
       }
+      if (action === 'raid') {
+        closeModal();
+        location.hash = `#/raids/${res.raid.id}`;
+        return;
+      }
       closeModal();
       if (action === 'records') location.hash = '#/records';
       else if (action === 'dex') {
@@ -591,6 +612,19 @@ function setAuthTab(tab) {
   clearAuthErrors();
 }
 
+function pendingRaidInviteCode() {
+  const m = /^#\/raids\/join\/([A-Za-z0-9]{6})/.exec(location.hash || '');
+  return m ? m[1].toUpperCase() : '';
+}
+
+function updateLoginInviteHint() {
+  const el = document.getElementById('login-invite-hint');
+  if (!el) return;
+  const code = pendingRaidInviteCode();
+  el.hidden = !code;
+  el.textContent = code ? `레이드 초대 링크로 들어왔습니다 (초대 코드 ${code}) · 로그인하거나 가입하면 참가 확인 화면으로 이동합니다.` : '';
+}
+
 function showLogin() {
   state.authed = false;
   state.me = null;
@@ -601,6 +635,7 @@ function showLogin() {
   $('#login-view').hidden = false;
   document.body.classList.remove('no-scroll');
   setAuthTab('login');
+  updateLoginInviteHint();
 }
 
 function updateProfileHeader() {
@@ -752,6 +787,8 @@ async function onLogout() {
   state.rankSummary = null;
   state.statsDirty = true;
   state.me = null;
+  state.raids = { detail: null, board: null, list: null };
+  state.raidDraft = null;
   state.badges = null;
   state.badgeFilter = 'all';
   history.replaceState(null, '', location.pathname);
@@ -774,16 +811,24 @@ function parseRoute() {
   const [path, qs] = raw.split('?');
   const params = new URLSearchParams(qs || '');
   let tab = 'dex';
+  let raidRoute = null;
   if (path.startsWith('/add')) tab = 'add';
   else if (path.startsWith('/records')) tab = 'records';
   else if (path.startsWith('/rankings')) tab = 'rankings';
   else if (path.startsWith('/stats')) tab = 'stats';
-  return { tab, params };
+  else if (path === '/raids' || path.startsWith('/raids/')) {
+    tab = 'rankings';
+    const segs = path.split('/').filter(Boolean);
+    if (segs.length <= 1) raidRoute = { kind: 'list' };
+    else if (segs[1] === 'join') raidRoute = { kind: 'join', code: String(segs[2] || '').toUpperCase() };
+    else raidRoute = { kind: 'detail', id: Number(segs[1]) };
+  }
+  return { tab, params, path, raidRoute };
 }
 
 function route() {
   if (!state.authed) return;
-  const { tab, params } = parseRoute();
+  const { tab, params, raidRoute } = parseRoute();
   setActiveTab(tab);
   const views = { dex: '#view-dex', add: '#view-add', records: '#view-records', rankings: '#view-rankings', stats: '#view-stats' };
   Object.entries(views).forEach(([k, sel]) => { $(sel).hidden = k !== tab; });
@@ -792,8 +837,13 @@ function route() {
   if (tab === 'dex') mountDex();
   else if (tab === 'add') mountAdd(params);
   else if (tab === 'records') mountRecords();
-  else if (tab === 'rankings') mountRankings();
   else if (tab === 'stats') mountStats();
+  else if (tab === 'rankings') {
+    if (!raidRoute) mountRankings();
+    else if (raidRoute.kind === 'list') mountRaids();
+    else if (raidRoute.kind === 'detail') mountRaidDetail(raidRoute.id);
+    else if (raidRoute.kind === 'join') mountRaidJoin(raidRoute.code);
+  }
 }
 
 /* ───────────────────────── 도감 탭 ───────────────────────── */
@@ -1598,7 +1648,7 @@ function updateCaughtAtDisplay() {
   btn.title = text;
 }
 
-function openDateTimePicker({ initial = '', onApply = null } = {}) {
+function openDateTimePicker({ initial = '', onApply = null, onCancel = null } = {}) {
   const root = $('#modal-root');
   if (!root) return;
   const base = parseCaughtAt(initial || nowLocalDatetime());
@@ -1735,7 +1785,7 @@ function openDateTimePicker({ initial = '', onApply = null } = {}) {
     paintAll();
     scrollSelectedTime();
   });
-  const cancel = () => closeModal();
+  const cancel = () => { closeModal(); if (onCancel) onCancel(); };
   $('#dt-close', root).addEventListener('click', cancel);
   $('#dt-cancel', root).addEventListener('click', cancel);
   root.onclick = (e) => { if (e.target === root) cancel(); };
@@ -1758,6 +1808,8 @@ function openDateTimePicker({ initial = '', onApply = null } = {}) {
 function newFormState({ species = null, water = null, editId = null } = {}) {
   const w = species ? species.water_type : (water || state.lastWater || 'sea');
   return {
+    raid: null,
+    raidError: '',
     mode: editId ? 'edit' : 'create',
     editId: editId || null,
     water: w,
@@ -1866,13 +1918,21 @@ function renderAiIdentifyCard() {
   const form = state.form;
   const box = $('#ai-identify');
   if (!box) return;
+  const tip = $('#ai-identify-tip');
   if (!form || !form.photoBlob) {
     box.hidden = true;
     box.innerHTML = '';
+    if (tip) tip.hidden = false;
     return;
   }
   const ai = form.ai || initialAiState();
   box.hidden = false;
+  if (tip) tip.hidden = true;
+
+  if (ai.status === 'idle') {
+    box.innerHTML = `<div class="ai-card is-muted" id="ai-card"><p class="ai-note">사진에서 어종을 분석할 준비를 하는 중…</p></div>`;
+    return;
+  }
 
   if (ai.status === 'loading') {
     box.innerHTML = `<div class="ai-card is-loading" id="ai-card" aria-live="polite">
@@ -1955,6 +2015,7 @@ function renderAiIdentifyCard() {
 
   box.hidden = true;
   box.innerHTML = '';
+  if (tip) tip.hidden = false;
 }
 
 async function startAiIdentify() {
@@ -2041,6 +2102,7 @@ function renderSelectedSpecies() {
     renderSelectedSpecies();
     renderAiIdentifyCard();
     updateLegalBanner();
+    updateAddSummary();
     const input = $('#species-search');
     if (input) { input.value = ''; input.focus(); }
     renderFormSpeciesResults();
@@ -2106,6 +2168,7 @@ function selectFormSpeciesById(id) {
   renderSelectedSpecies();
   renderAiIdentifyCard();
   updateLegalBanner();
+  updateAddSummary();
 }
 
 function pbHintForForm(sp, len) {
@@ -2171,7 +2234,7 @@ function addViewSkeleton() {
 
     <div class="add-layout">
       <aside class="add-col add-col-media">
-        <section class="add-card photo-card" aria-label="사진과 AI 어종 판별">
+        <section class="add-card photo-card" aria-label="사진">
           <div class="add-card-head">
             <span class="section-label">사진</span>
             <span class="add-step">01</span>
@@ -2189,8 +2252,30 @@ function addViewSkeleton() {
               <button type="button" id="photo-remove" class="btn btn-quiet btn-sm">사진 빼기</button>
             </div>
           </div>
-          <div id="ai-identify" class="ai-identify" hidden></div>
           <p id="photo-status" class="photo-status" hidden></p>
+        </section>
+
+        <section class="add-card ai-card-wrap" aria-label="AI 어종 판별">
+          <div class="add-card-head">
+            <span class="section-label">AI 어종 판별</span>
+            <span class="add-step">AI</span>
+          </div>
+          <div id="ai-identify" class="ai-identify" hidden></div>
+          <p id="ai-identify-tip" class="ai-tip">사진을 올리면 촬영일시·위치와 AI 어종 후보를 자동으로 채워 드립니다.</p>
+        </section>
+
+        <section class="add-card add-summary-card" aria-label="등록 요약">
+          <div class="add-card-head">
+            <span class="section-label">등록 요약</span>
+            <span class="add-step">${isEdit ? 'EDIT' : 'SUMMARY'}</span>
+          </div>
+          <div id="raid-link-banner" class="raid-link-banner" hidden></div>
+          <dl class="add-summary" id="add-summary"></dl>
+          <p id="form-error" class="form-error" role="alert" hidden></p>
+          <div class="form-actions add-actions">
+            <button type="submit" id="catch-submit" class="btn btn-primary btn-block btn-lg">${isEdit ? '수정 저장하기' : '도감에 등록하기'}</button>
+            ${isEdit ? '<button type="button" id="catch-cancel" class="btn btn-quiet btn-block">수정 취소</button>' : ''}
+          </div>
         </section>
       </aside>
 
@@ -2285,14 +2370,59 @@ function addViewSkeleton() {
           </div>
         </section>
 
-        <p id="form-error" class="form-error" role="alert" hidden></p>
-        <div class="form-actions add-actions">
-          <button type="submit" id="catch-submit" class="btn btn-primary btn-block btn-lg">${isEdit ? '수정 저장하기' : '도감에 등록하기'}</button>
-          ${isEdit ? '<button type="button" id="catch-cancel" class="btn btn-quiet btn-block">수정 취소</button>' : ''}
-        </div>
       </div>
     </div>
   </form>`;
+}
+
+function addSummaryRowHtml(label, valueHtml) {
+  return `<div class="sum-row"><dt>${label}</dt><dd>${valueHtml}</dd></div>`;
+}
+
+// 좌측(데스크톱)/하단(모바일) ‘등록 요약’ 카드 — 입력 즉시 실시간 반영
+function updateAddSummary() {
+  const form = state.form;
+  const dl = $('#add-summary');
+  if (!form || !dl) return;
+  const waterTxt = form.water === 'fresh' ? '민물' : '바다';
+  const sp = form.species;
+  const spTxt = sp ? esc(sp.name_ko) : '<span class="sum-empty">선택 전</span>';
+  const caughtRaw = String(form.caughtAt || '').slice(0, 16);
+  const atTxt = CAUGHT_AT_RE.test(caughtRaw) ? formatCaughtAtDisplay(caughtRaw) : '';
+  const lenRaw = ($('#f-length') && $('#f-length').value !== undefined) ? $('#f-length').value : form.lengthCm;
+  const weightRaw = ($('#f-weight') && $('#f-weight').value !== undefined) ? $('#f-weight').value : form.weightKg;
+  const spotRaw = ($('#f-spot') && $('#f-spot').value !== undefined) ? $('#f-spot').value : form.spotName;
+  const lenNum = lenRaw === '' || lenRaw == null ? null : Number(lenRaw);
+  const wtNum = weightRaw === '' || weightRaw == null ? null : Number(weightRaw);
+  const lenTxt = lenNum != null && Number.isFinite(lenNum) && lenNum > 0 ? `${fmtCm(lenNum)}cm` : '<span class="sum-empty">—</span>';
+  const wtTxt = wtNum != null && Number.isFinite(wtNum) && wtNum > 0 ? ` · ${fmtKg(wtNum)}kg` : '';
+  const spotTxt = String(spotRaw || '').trim() ? esc(String(spotRaw).trim()) : '<span class="sum-empty">—</span>';
+  let html = '';
+  html += addSummaryRowHtml('수역', `<span class="sum-chip ${form.water}">${waterTxt}</span>`);
+  html += addSummaryRowHtml('어종', spTxt);
+  html += addSummaryRowHtml('촬영 일시', atTxt ? `<span class="num">${esc(atTxt)}</span>` : '<span class="sum-empty">선택 전</span>');
+  html += addSummaryRowHtml('체장', `<span class="num">${lenTxt}${wtTxt}</span>`);
+  html += addSummaryRowHtml('포인트', spotTxt);
+  if (form.raid) {
+    html += addSummaryRowHtml('연계 레이드', `<a class="sum-raid-link" href="#/raids/${form.raid.id}">${esc(form.raid.title)}</a>`);
+  }
+  dl.innerHTML = html;
+
+  const banner = $('#raid-link-banner');
+  if (banner) {
+    if (form.raid) {
+      banner.hidden = false;
+      banner.classList.remove('is-error');
+      banner.innerHTML = `<span class="rl-chip-label">레이드 연계</span><b class="rl-chip-title">${esc(form.raid.title)}</b><span class="rl-chip-code num">${esc(form.raid.code)}</span><span class="rl-chip-note">등록하면 개인 도감과 레이드에 동시에 반영됩니다</span>`;
+    } else if (form.raidError) {
+      banner.hidden = false;
+      banner.classList.add('is-error');
+      banner.innerHTML = `<span class="rl-chip-label">레이드 연계</span><span class="rl-chip-note">${esc(form.raidError)}</span>`;
+    } else {
+      banner.hidden = true;
+      banner.innerHTML = '';
+    }
+  }
 }
 
 function renderAddView() {
@@ -2309,6 +2439,7 @@ function renderAddView() {
   renderFormSpeciesResults();
   updateLegalBanner();
   updateGeoButtons();
+  updateAddSummary();
   setupFormSuggestions();
   if (form.photoMeta || form.photoExisting) {
     // restore photo status caption after re-render is not needed; keep clean
@@ -2419,6 +2550,7 @@ function bindAddEvents() {
       renderAiIdentifyCard();
       renderFormSpeciesResults();
       updateLegalBanner();
+      updateAddSummary();
     });
   });
 
@@ -2452,13 +2584,14 @@ function bindAddEvents() {
         form.caughtAt = val;
         updateCaughtAtDisplay();
         updateLegalBanner();
+        updateAddSummary();
       },
     });
   });
-  $('#f-length', view).addEventListener('input', (e) => { form.lengthCm = e.target.value; updateLegalBanner(); });
-  $('#f-weight', view).addEventListener('input', (e) => { form.weightKg = e.target.value; });
+  $('#f-length', view).addEventListener('input', (e) => { form.lengthCm = e.target.value; updateLegalBanner(); updateAddSummary(); });
+  $('#f-weight', view).addEventListener('input', (e) => { form.weightKg = e.target.value; updateAddSummary(); });
   $('#f-bait', view).addEventListener('input', (e) => { form.bait = e.target.value; });
-  $('#f-spot', view).addEventListener('input', (e) => { form.spotName = e.target.value; });
+  $('#f-spot', view).addEventListener('input', (e) => { form.spotName = e.target.value; updateAddSummary(); });
   $('#f-memo', view).addEventListener('input', (e) => { form.memo = e.target.value; });
 
   // 처분(포획/방생) 선택 UI 는 제거됨 — 저장 시 서버 기본값('kept')으로 저장된다.
@@ -2600,7 +2733,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228f';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228g';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
@@ -2928,6 +3061,7 @@ async function handlePhotoFile(file) {
   parts.push(`${resized.width}×${resized.height}`, kb);
   photoStatus(parts.join(' · '));
   updateLegalBanner();
+  updateAddSummary();
   renderAiIdentifyCard();
   startAiIdentify();
 }
@@ -2994,6 +3128,29 @@ async function mountAdd(params) {
   let preset = null;
   if (slug) preset = state.species.find((s) => s.slug === slug) || null;
   state.form = newFormState({ species: preset });
+
+  // #/add?raid=ID — 레이드 방에서 진입하면 개인 도감 + 레이드에 동시에 자동 반영
+  const raidParam = params.get('raid');
+  if (raidParam) {
+    const raidId = Number(raidParam);
+    try {
+      if (!Number.isInteger(raidId) || raidId <= 0) throw new Error('레이드 정보가 올바르지 않습니다.');
+      const res = await api(`/api/raids/${raidId}`);
+      const rr = res.raid;
+      if (rr.ended) {
+        state.form.raidError = '종료된 레이드에는 조과를 등록할 수 없습니다.';
+      } else if (!rr.accepting) {
+        state.form.raidError = '아직 시작되지 않은 레이드입니다. 시작 일시 이후에 등록할 수 있습니다.';
+      } else {
+        state.form.raid = { id: rr.id, code: rr.code, title: rr.title, metric: rr.metric, water_type: rr.water_type, host_user_id: rr.host_user_id };
+        if (rr.water_type === 'sea' || rr.water_type === 'fresh') state.form.water = rr.water_type;
+      }
+    } catch (err) {
+      if (err && err.status === 403) state.form.raidError = '이 레이드의 멤버만 조과를 등록할 수 있습니다.';
+      else if (err && err.status === 404) state.form.raidError = '레이드를 찾을 수 없습니다.';
+      else state.form.raidError = (err && err.message) || '레이드 연계 정보를 불러오지 못했습니다.';
+    }
+  }
   renderAddView();
 }
 
@@ -3058,6 +3215,7 @@ async function onSubmitCatch(e) {
       memo: ($('#f-memo') ? $('#f-memo').value : form.memo || '').trim(),
       photo_key: photoKey || null,
     };
+    if (form.raid && form.mode !== 'edit') payload.raid_id = form.raid.id;
 
     const res = form.mode === 'edit'
       ? await api(`/api/catches/${form.editId}`, { method: 'PUT', body: payload })
@@ -3074,8 +3232,10 @@ async function onSubmitCatch(e) {
       location.hash = '#/records';
     } else {
       const species = form.species;
+      const keepRaid = form.raid;
       state.lastWater = form.water;
       state.form = newFormState({ water: form.water });
+      state.form.raid = keepRaid;
       renderAddView();
       openResultModal(res, species, res.item && res.item.photo_url);
     }
@@ -4022,6 +4182,7 @@ async function mountRankings() {
         <h1 class="view-title">랭킹</h1>
         <p class="view-sub">공개를 켠 낚시꾼들의 기록으로 겨루는 수집왕 · 대물왕 · 조과왕</p>
       </div>
+      ${rankSubnav('all')}
       <div class="rank-tabs" role="tablist" aria-label="랭킹 종류">
         <button type="button" role="tab" class="rank-tab" data-rank-type="collection">수집왕</button>
         <button type="button" role="tab" class="rank-tab" data-rank-type="bigfish">대물왕</button>
@@ -4252,6 +4413,894 @@ function renderRankings(data) {
   </ol>` : '';
 
   board.innerHTML = `${podiumHtml}${restHtml}`;
+}
+
+/* ───────────────────────── 레이드 (프라이빗 낚시 내기방) ───────────────────────── */
+
+function rankSubnav(active) {
+  const item = (id, href, label) => `<a class="rank-subnav-item ${active === id ? 'is-active' : ''}" href="${href}" role="tab" aria-selected="${active === id ? 'true' : 'false'}" data-subnav="${id}">${label}</a>`;
+  return `<nav class="rank-subnav" role="tablist" aria-label="전체 랭킹과 레이드">${item('all', '#/rankings', '전체 랭킹')}${item('raids', '#/raids', '레이드')}</nav>`;
+}
+
+function raidDateObj(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(s || ''));
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), m[4] ? Number(m[4]) : 0, m[5] ? Number(m[5]) : 0);
+}
+function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function fmtRaidDateTime(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(s || ''));
+  if (!m) return '';
+  const dow = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay();
+  return `${m[1]}.${m[2]}.${m[3]}${m[4] ? ` (${WEEKDAYS_KO[dow]}) ${m[4]}:${m[5]}` : ''}`;
+}
+function fmtRaidPeriod(start, end) {
+  return `${fmtRaidDateTime(start)} ~ ${fmtRaidDateTime(end)}`;
+}
+function raidDday(raid) {
+  if (raid.ended) return '종료';
+  const now = new Date();
+  const start = raidDateObj(raid.starts_at);
+  const end = raidDateObj(raid.ends_at);
+  if (!start || !end) return '';
+  if (now < start) {
+    const days = Math.max(1, Math.round((startOfDay(start) - startOfDay(now)) / 86400000));
+    return days <= 1 ? '곧 시작' : `D-${days} 시작`;
+  }
+  const diff = Math.round((startOfDay(end) - startOfDay(now)) / 86400000);
+  if (diff <= 0) return 'D-DAY';
+  return `D-${diff}`;
+}
+function raidInviteUrl(code) {
+  return `${location.origin}${location.pathname}#/raids/join/${code}`;
+}
+async function copyToClipboard(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fallback below */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch { return false; }
+}
+function raidValueText(value, unit) {
+  if (unit === 'cm') return `${fmtCm(value)}cm`;
+  if (unit === '종') return `${value}종`;
+  return `${value}마리`;
+}
+function raidValueHtml(e) {
+  const v = e.unit === 'cm' ? fmtCm(e.value) : String(e.value);
+  return `<span class="rv-num num">${esc(v)}</span><small class="rv-unit">${esc(e.unit)}</small>`;
+}
+
+async function mountRaids() {
+  const view = $('#view-rankings');
+  if (!view) return;
+  view.innerHTML = `
+    <div class="wrap raids-wrap">
+      <div class="view-head rank-head">
+        <h1 class="view-title">랭킹</h1>
+        <p class="view-sub">공개 랭킹과 프라이빗 레이드</p>
+      </div>
+      ${rankSubnav('raids')}
+      <div class="raids-top">
+        <div class="raids-intro">
+          <h2 class="raids-title">레이드</h2>
+          <p class="raids-sub">친구끼리 초대 코드로 모여 겨루는 프라이빗 낚시 내기방</p>
+        </div>
+        <div class="raids-actions">
+          <button type="button" class="btn btn-primary" id="raid-create-btn">+ 레이드 만들기</button>
+          <button type="button" class="btn btn-outline" id="raid-join-btn">초대 코드로 참가</button>
+        </div>
+      </div>
+      <div id="raids-body"><div class="rank-loading">레이드를 불러오는 중…</div></div>
+    </div>`;
+  $('#raid-create-btn', view).addEventListener('click', () => openRaidCreateModal());
+  $('#raid-join-btn', view).addEventListener('click', () => openRaidJoinModal());
+  await loadRaids();
+}
+
+async function loadRaids() {
+  const body = $('#raids-body');
+  if (!body) return;
+  try {
+    const res = await api('/api/raids');
+    state.raids.list = res.items || [];
+    renderRaidsList(res);
+  } catch (err) {
+    body.innerHTML = `<div class="empty-state"><strong>레이드를 불러오지 못했습니다</strong>${esc(err.message)}</div>`;
+  }
+}
+
+function raidCardHtml(r) {
+  const meta = raidMetricMeta(r.metric);
+  return `<a class="raid-card ${r.ended ? 'is-ended' : ''}" href="#/raids/${r.id}" data-raid-card="${r.id}">
+    <div class="raid-card-top">
+      <span class="raid-metric-badge metric-${r.metric}">${esc(meta.label)}</span>
+      <span class="raid-dday ${r.ended ? 'is-ended' : ''}">${esc(raidDday(r))}</span>
+    </div>
+    <strong class="raid-card-title">${esc(r.title)}</strong>
+    <div class="raid-card-meta">
+      <span class="num">${esc(fmtRaidPeriod(r.starts_at, r.ends_at))}</span>
+      <span class="raid-meta-where">${esc(RAID_WATER_LABEL[r.water_type] || '')}${r.spot_name ? ` · ${esc(r.spot_name)}` : ''}</span>
+    </div>
+    <div class="raid-card-stats">
+      <span class="raid-stat">멤버 <b class="num">${Number(r.member_count) || 0}</b>명</span>
+      ${r.ended
+        ? `<span class="raid-stat">내 기록 <b class="num">${esc(raidValueText(r.my_value, r.my_unit))}</b></span>`
+        : `<span class="raid-stat">내 순위 <b class="num">${r.my_rank != null ? `${r.my_rank}위` : '—'}</b></span>
+           <span class="raid-stat">내 조과 <b class="num">${Number(r.my_catches) || 0}</b>마리 · <b class="num">${Number(r.my_species) || 0}</b>종</span>`}
+      <span class="raid-card-code num">#${esc(r.code)}</span>
+      ${r.is_host ? '<span class="raid-host-chip">방장</span>' : ''}
+    </div>
+  </a>`;
+}
+
+function renderRaidsList(res) {
+  const body = $('#raids-body');
+  if (!body) return;
+  const items = res.items || [];
+  if (!items.length) {
+    body.innerHTML = `<div class="empty-state raid-empty">
+      <strong>아직 참여 중인 레이드가 없습니다</strong>
+      위의 <b>+ 레이드 만들기</b>로 첫 내기방을 열거나, 친구에게 받은 6자리 초대 코드로 참가해 보세요.
+    </div>`;
+    return;
+  }
+  const active = items.filter((x) => !x.ended);
+  const ended = items.filter((x) => x.ended);
+  let html = '';
+  if (active.length) {
+    html += `<section class="raid-section" aria-label="진행 중인 레이드">
+      <div class="raid-section-head"><h3 class="raid-section-title">진행 중 <span class="num">${active.length}</span></h3></div>
+      <div class="raid-cards">${active.map(raidCardHtml).join('')}</div>
+    </section>`;
+  }
+  if (ended.length) {
+    html += `<section class="raid-section" aria-label="종료된 레이드">
+      <div class="raid-section-head"><h3 class="raid-section-title">종료됨 <span class="num">${ended.length}</span></h3></div>
+      <div class="raid-cards">${ended.map(raidCardHtml).join('')}</div>
+    </section>`;
+  }
+  body.innerHTML = html;
+}
+
+function openRaidJoinModal(prefill = '') {
+  const root = $('#modal-root');
+  if (!root) return;
+  root.innerHTML = `
+    <div class="modal-card raid-modal" id="raid-join-modal" role="dialog" aria-modal="true" aria-label="초대 코드로 참가">
+      <h2 class="raid-modal-title">초대 코드로 참가</h2>
+      <p class="raid-modal-sub">친구에게 받은 6자리 코드를 입력하면 레이드 방에 들어갑니다.</p>
+      <input id="raid-join-code" class="input input-lg raid-code-input num" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="예: K7M3P9" value="${esc(prefill)}" aria-label="6자리 초대 코드">
+      <p id="raid-join-error" class="form-error" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-quiet" id="raid-join-cancel">취소</button>
+        <button type="button" class="btn btn-primary" id="raid-join-submit">참가하기</button>
+      </div>
+    </div>`;
+  root.hidden = false;
+  document.body.classList.add('no-scroll');
+  state.closeModalFn = closeModal;
+  root.onclick = (e) => { if (e.target === root) closeModal(); };
+  const input = $('#raid-join-code', root);
+  const errEl = $('#raid-join-error', root);
+  const btn = $('#raid-join-submit', root);
+  const showErr = (m) => { errEl.textContent = m || ''; errEl.hidden = !m; };
+  input.addEventListener('input', () => {
+    const clean = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if (input.value !== clean) input.value = clean;
+    showErr('');
+  });
+  $('#raid-join-cancel', root).addEventListener('click', closeModal);
+  const submit = async () => {
+    const code = input.value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code)) { showErr('초대 코드는 영문 대문자와 숫자 6자리입니다.'); input.focus(); return; }
+    btn.disabled = true; btn.textContent = '확인 중…';
+    try {
+      const res = await api('/api/raids/join', { method: 'POST', body: { code } });
+      closeModal();
+      toast(res.already_member ? '이미 참가 중인 레이드입니다.' : `레이드 ‘${res.title}’에 참가했습니다!`);
+      const target = `#/raids/${res.raid_id}`;
+      if (location.hash === target) route(); else location.hash = target;
+    } catch (err) {
+      showErr(err.message || '참가하지 못했습니다.');
+      btn.disabled = false; btn.textContent = '참가하기';
+    }
+  };
+  btn.addEventListener('click', submit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  setTimeout(() => input.focus(), 30);
+}
+
+function newRaidDraft() {
+  const p2 = (n) => String(n).padStart(2, '0');
+  const now = new Date();
+  const start = new Date(now.getTime() + 10 * 60000);
+  start.setMinutes(Math.ceil(start.getMinutes() / 10) * 10, 0, 0);
+  const end = new Date(start.getTime() + 7 * 24 * 3600 * 1000);
+  end.setHours(21, 0, 0, 0);
+  const fmt = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  return { title: '', spot_name: '', water_type: 'all', metric: 'species', starts_at: fmt(start), ends_at: fmt(end) };
+}
+
+function openRaidCreateModal(draft = null) {
+  const root = $('#modal-root');
+  if (!root) return;
+  if (!draft) state.raidDraft = newRaidDraft();
+  else state.raidDraft = draft;
+  draft = state.raidDraft;
+  const waterBtn = (id, label) => `<button type="button" class="water-btn ${draft.water_type === id ? 'is-active' : ''}" data-rc-water="${id}" aria-pressed="${draft.water_type === id}">${label}</button>`;
+  const metricBtn = (m) => `<button type="button" class="rc-metric-opt ${draft.metric === m.id ? 'is-active' : ''}" data-rc-metric="${m.id}" aria-pressed="${draft.metric === m.id}">
+      <span class="rc-metric-name">${esc(m.label)}</span>
+      <span class="rc-metric-desc">${esc(m.short)}</span>
+    </button>`;
+  root.innerHTML = `
+    <div class="modal-card raid-create-modal" id="raid-create-modal" role="dialog" aria-modal="true" aria-label="레이드 만들기">
+      <h2 class="raid-modal-title">레이드 만들기</h2>
+      <p class="raid-modal-sub">6자리 초대 코드가 자동으로 만들어집니다. 방을 만든 사람이 방장이 됩니다.</p>
+      <div class="field">
+        <label class="field-label" for="rc-title">방 제목</label>
+        <input id="rc-title" class="input" type="text" maxlength="40" placeholder="예: 주말 시화방조제 우럭 대전" value="${esc(draft.title)}" autocomplete="off">
+      </div>
+      <div class="field">
+        <label class="field-label" for="rc-spot">포인트·지역 <span class="optional">선택</span></label>
+        <input id="rc-spot" class="input" type="text" maxlength="40" placeholder="예: 시화방조제, 제주 서귀포" value="${esc(draft.spot_name)}" autocomplete="off">
+      </div>
+      <div class="field">
+        <span class="field-label">수역</span>
+        <div class="water-switch compact rc-water" role="group" aria-label="레이드 수역">
+          ${waterBtn('all', '전체')}${waterBtn('sea', '바다')}${waterBtn('fresh', '민물')}
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label">주력 승부 기준</span>
+        <div class="rc-metric-grid" role="group" aria-label="주력 승부 기준">
+          ${RAID_METRICS.map(metricBtn).join('')}
+        </div>
+        <p class="field-hint">리더보드는 세 기준 모두 실시간으로 열리며, 방 카드에는 주력 기준이 표시됩니다.</p>
+      </div>
+      <div class="field">
+        <span class="field-label">레이드 기간</span>
+        <div class="rc-period">
+          <div class="rc-period-col">
+            <span class="sub-label">시작</span>
+            <button type="button" id="rc-starts" class="input cdrop-trigger datetime-trigger num" aria-haspopup="dialog" aria-label="레이드 시작 일시 선택">
+              <span class="cdrop-label">${esc(fmtRaidDateTime(draft.starts_at))}</span>
+              <svg class="cdrop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
+          <div class="rc-period-col">
+            <span class="sub-label">종료</span>
+            <button type="button" id="rc-ends" class="input cdrop-trigger datetime-trigger num" aria-haspopup="dialog" aria-label="레이드 종료 일시 선택">
+              <span class="cdrop-label">${esc(fmtRaidDateTime(draft.ends_at))}</span>
+              <svg class="cdrop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <p id="rc-error" class="form-error" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-quiet" id="rc-cancel">취소</button>
+        <button type="button" class="btn btn-primary" id="rc-submit">레이드 만들기</button>
+      </div>
+    </div>`;
+  root.hidden = false;
+  document.body.classList.add('no-scroll');
+  state.closeModalFn = closeModal;
+  root.onclick = (e) => { if (e.target === root) closeModal(); };
+  const errEl = $('#rc-error', root);
+  const showErr = (m) => { errEl.textContent = m || ''; errEl.hidden = !m; };
+  $('#rc-title', root).addEventListener('input', (e) => { draft.title = e.target.value; showErr(''); });
+  $('#rc-spot', root).addEventListener('input', (e) => { draft.spot_name = e.target.value; });
+  $$('[data-rc-water]', root).forEach((b) => b.addEventListener('click', () => {
+    draft.water_type = b.dataset.rcWater;
+    $$('[data-rc-water]', root).forEach((x) => { const on = x.dataset.rcWater === draft.water_type; x.classList.toggle('is-active', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  }));
+  $$('[data-rc-metric]', root).forEach((b) => b.addEventListener('click', () => {
+    draft.metric = b.dataset.rcMetric;
+    $$('[data-rc-metric]', root).forEach((x) => { const on = x.dataset.rcMetric === draft.metric; x.classList.toggle('is-active', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  }));
+  const reopen = () => openRaidCreateModal(draft);
+  $('#rc-starts', root).addEventListener('click', () => openDateTimePicker({ initial: draft.starts_at, onApply: (val) => { draft.starts_at = val; reopen(); }, onCancel: reopen }));
+  $('#rc-ends', root).addEventListener('click', () => openDateTimePicker({ initial: draft.ends_at, onApply: (val) => { draft.ends_at = val; reopen(); }, onCancel: reopen }));
+  $('#rc-cancel', root).addEventListener('click', closeModal);
+  const submitBtn = $('#rc-submit', root);
+  submitBtn.addEventListener('click', async () => {
+    const title = (draft.title || '').trim();
+    if (!title) { showErr('레이드 제목을 입력해 주세요.'); $('#rc-title', root).focus(); return; }
+    if (draft.ends_at <= draft.starts_at) { showErr('종료 일시는 시작 일시보다 뒤여야 합니다.'); return; }
+    submitBtn.disabled = true; submitBtn.textContent = '만드는 중…';
+    try {
+      const res = await api('/api/raids', { method: 'POST', body: { ...draft, title } });
+      closeModal();
+      state.raidDraft = null;
+      state.raids.list = null;
+      toast(`레이드를 만들었습니다 · 초대 코드 ${res.raid.code}`);
+      const target = `#/raids/${res.raid.id}`;
+      if (location.hash === target) route(); else location.hash = target;
+    } catch (err) {
+      showErr(err.message || '레이드를 만들지 못했습니다.');
+      submitBtn.disabled = false; submitBtn.textContent = '레이드 만들기';
+    }
+  });
+  setTimeout(() => $('#rc-title', root).focus(), 30);
+}
+
+async function mountRaidJoin(code) {
+  const view = $('#view-rankings');
+  if (!view) return;
+  view.innerHTML = `
+    <div class="wrap raids-wrap">
+      <div class="view-head rank-head">
+        <h1 class="view-title">랭킹</h1>
+        <p class="view-sub">공개 랭킹과 프라이빗 레이드</p>
+      </div>
+      ${rankSubnav('raids')}
+      <div id="raid-join-body"><div class="rank-loading">초대 정보를 확인하는 중…</div></div>
+    </div>`;
+  const body = $('#raid-join-body', view);
+  const norm = String(code || '').toUpperCase();
+  const manualHtml = `<div class="empty-action"><button type="button" class="btn btn-outline" id="raid-invite-manual">초대 코드 직접 입력</button> <a class="btn btn-outline" href="#/raids">내 레이드 목록</a></div>`;
+  if (!/^[A-Z0-9]{6}$/.test(norm)) {
+    body.innerHTML = `<div class="empty-state"><strong>초대 코드가 올바르지 않습니다</strong>초대 링크를 다시 확인하거나 6자리 코드를 직접 입력해 주세요.${manualHtml}</div>`;
+    $('#raid-invite-manual', body)?.addEventListener('click', () => openRaidJoinModal(norm));
+    return;
+  }
+  try {
+    const res = await api(`/api/raids/join?code=${encodeURIComponent(norm)}`);
+    const r = res.raid;
+    const meta = raidMetricMeta(r.metric);
+    const actionBtn = r.already_member
+      ? '<button type="button" class="btn btn-primary btn-lg btn-block" id="raid-invite-join">레이드로 이동</button>'
+      : (r.ended ? '' : '<button type="button" class="btn btn-primary btn-lg btn-block" id="raid-invite-join">이 레이드에 참가하기</button>');
+    body.innerHTML = `<section class="raid-invite-card">
+      <span class="add-kicker">RAID INVITE</span>
+      <h2 class="raid-invite-title">${esc(r.title)}</h2>
+      <div class="raid-invite-code"><span>초대 코드</span><b class="num">${esc(r.code)}</b></div>
+      <dl class="raid-invite-meta">
+        <div><dt>방장</dt><dd>${esc(r.host_name)}</dd></div>
+        <div><dt>기간</dt><dd class="num">${esc(fmtRaidPeriod(r.starts_at, r.ends_at))}</dd></div>
+        <div><dt>수역</dt><dd>${esc(RAID_WATER_LABEL[r.water_type] || '')}${r.spot_name ? ` · ${esc(r.spot_name)}` : ''}</dd></div>
+        <div><dt>주력 기준</dt><dd>${esc(meta.label)} <span class="raid-muted">(${esc(meta.short)})</span></dd></div>
+        <div><dt>멤버</dt><dd class="num">${Number(r.member_count) || 0}명</dd></div>
+      </dl>
+      ${r.ended && !r.already_member ? '<p class="raid-invite-note">이미 종료된 레이드라 새로 참가할 수 없습니다.</p>' : ''}
+      ${r.already_member ? '<p class="raid-invite-note">이미 참가 중인 레이드입니다.</p>' : ''}
+      <p id="raid-invite-error" class="form-error" role="alert" hidden></p>
+      <div class="raid-invite-actions">
+        ${actionBtn}
+        <a class="btn btn-outline btn-block" href="#/raids">내 레이드 목록으로</a>
+      </div>
+    </section>`;
+    const btn = $('#raid-invite-join', body);
+    if (btn) btn.addEventListener('click', async () => {
+      const errEl = $('#raid-invite-error', body);
+      if (r.already_member) { location.hash = `#/raids/${r.id}`; return; }
+      btn.disabled = true; btn.textContent = '참가 중…';
+      try {
+        await api('/api/raids/join', { method: 'POST', body: { code: r.code } });
+        toast(`레이드 ‘${r.title}’에 참가했습니다!`);
+        const target = `#/raids/${r.id}`;
+        if (location.hash === target) route(); else location.hash = target;
+      } catch (err) {
+        errEl.textContent = err.message || '참가하지 못했습니다.'; errEl.hidden = false;
+        btn.disabled = false; btn.textContent = '이 레이드에 참가하기';
+      }
+    });
+  } catch (err) {
+    body.innerHTML = `<div class="empty-state"><strong>${esc((err && err.message) || '초대 정보를 불러오지 못했습니다')}</strong>초대 링크가 만료되었거나 코드가 바뀌었을 수 있습니다.${manualHtml}</div>`;
+    $('#raid-invite-manual', body)?.addEventListener('click', () => openRaidJoinModal(norm));
+  }
+}
+
+async function mountRaidDetail(id) {
+  const view = $('#view-rankings');
+  if (!view) return;
+  const rid = Number(id);
+  view.innerHTML = `
+    <div class="wrap raids-wrap">
+      <div class="view-head rank-head">
+        <h1 class="view-title">랭킹</h1>
+        <p class="view-sub">공개 랭킹과 프라이빗 레이드</p>
+      </div>
+      ${rankSubnav('raids')}
+      <div id="raid-detail-body"><div class="rank-loading">레이드를 불러오는 중…</div></div>
+    </div>`;
+  if (!Number.isInteger(rid) || rid <= 0) { renderRaidDetailError('잘못된 레이드 주소입니다.'); return; }
+  await loadRaidDetail(rid, { resetBoard: true });
+}
+
+function renderRaidDetailError(message, { locked = false } = {}) {
+  const body = $('#raid-detail-body');
+  if (!body) return;
+  body.innerHTML = `<div class="empty-state raid-error-state">
+    <strong>${esc(message)}</strong>
+    ${locked ? '초대 코드를 받았다면 코드로 참가한 뒤 볼 수 있습니다.' : '레이드가 삭제되었거나 주소가 바뀌었을 수 있습니다.'}
+    <div class="empty-action">
+      ${locked ? '<button type="button" class="btn btn-primary" id="raid-locked-join">초대 코드로 참가</button>' : ''}
+      <a class="btn btn-outline" href="#/raids">내 레이드 목록으로</a>
+    </div>
+  </div>`;
+  $('#raid-locked-join', body)?.addEventListener('click', () => openRaidJoinModal());
+}
+
+async function loadRaidDetail(rid, { resetBoard = false } = {}) {
+  try {
+    const res = await api(`/api/raids/${rid}`);
+    state.raids.detail = res;
+    if (resetBoard || !state.raids.board || !res.boards[state.raids.board]) state.raids.board = res.raid.metric;
+    renderRaidDetail();
+  } catch (err) {
+    state.raids.detail = null;
+    if (err && err.status === 403) renderRaidDetailError('이 레이드는 멤버만 볼 수 있습니다.', { locked: true });
+    else if (err && err.status === 404) renderRaidDetailError('레이드를 찾을 수 없습니다.');
+    else renderRaidDetailError((err && err.message) || '레이드를 불러오지 못했습니다.');
+  }
+}
+
+function raidEntryDetailText(e, key) {
+  const rep = e.detail && e.detail.rep;
+  if (!rep) return '';
+  const len = rep.length_cm != null ? ` ${fmtCm(rep.length_cm)}cm` : '';
+  const d = dateParts(rep.caught_at);
+  if (key === 'bigfish') return `${rep.species_name}${len}${d.date ? ` · ${d.date}` : ''}`;
+  if (key === 'species') return `대표 ${rep.species_name}${len} · ${e.value}종`;
+  return `대표 ${rep.species_name}${len} · 총 ${e.value}마리`;
+}
+
+function raidBoardCaption(key, r) {
+  if (key === 'species') return `다른 어종을 많이 잡은 멤버가 이깁니다${r.water_type === 'all' ? '' : ` — ${RAID_WATER_LABEL[r.water_type]} 어종만 집계`}`;
+  if (key === 'bigfish') return '가장 큰 체장 한 마리로 겨룹니다 — 동률이면 먼저 잡은 기록이 앞섭니다';
+  return `레이드에 연결된 총 마릿수 순${r.water_type === 'all' ? '' : ` — ${RAID_WATER_LABEL[r.water_type]} 어종만 집계`}`;
+}
+
+function raidBoardHtml(d, key) {
+  const raid = d.raid;
+  const board = d.boards[key];
+  const entries = board.entries || [];
+  if (!entries.length) {
+    return `<div class="empty-state rank-empty raid-board-empty">
+      <strong>아직 ${esc(board.label)} 기록이 없습니다</strong>
+      ${raid.accepting ? `<div class="empty-action"><a class="btn btn-primary" href="#/add?raid=${raid.id}">첫 조과 등록하기</a></div>` : '레이드 기간에 조과를 등록하면 여기에 순위가 쌓입니다.'}
+    </div>`;
+  }
+  const podium = entries.slice(0, 3);
+  const rest = entries.slice(3);
+  const medalName = ['gold', 'silver', 'bronze'];
+  const podiumHtml = `<section class="podium raid-podium" aria-label="상위 3위">
+    ${podium.map((e, i) => `
+      <article class="podium-card ${medalName[i]} ${e.is_me ? 'is-me' : ''}" data-rank="${e.rank}">
+        <div class="podium-top">
+          <span class="podium-place num">${e.rank}위</span>
+          ${e.is_me ? '<span class="podium-me">내 기록</span>' : ''}
+        </div>
+        ${key === 'bigfish' ? `<div class="podium-art">${e.detail && e.detail.rep && e.detail.rep.photo_url ? `<img src="${esc(e.detail.rep.photo_url)}" alt="" loading="lazy">` : renderSilhouette((e.detail && e.detail.rep && e.detail.rep.silhouette_key) || 'fusiform', (e.detail && e.detail.rep && e.detail.rep.species_slug) || '')}</div>` : ''}
+        <div class="podium-nameline"><span class="podium-name">${esc(e.display_name)}</span></div>
+        <span class="podium-value">${raidValueHtml(e)}</span>
+        <span class="podium-detail">${esc(raidEntryDetailText(e, key))}</span>
+      </article>`).join('')}
+  </section>`;
+  const restHtml = rest.length ? `<ol class="rank-rows" aria-label="4위 이하 순위">
+    ${rest.map((e) => `
+      <li class="rank-row ${e.is_me ? 'is-me' : ''}" data-rank="${e.rank}">
+        <span class="rank-row-no num">${e.rank}</span>
+        <span class="rank-row-main">
+          <span class="rank-row-top"><b class="rank-row-name">${esc(e.display_name)}${e.is_me ? '<span class="rank-row-me">나</span>' : ''}</b></span>
+          <span class="rank-row-detail">${esc(raidEntryDetailText(e, key))}</span>
+        </span>
+        <span class="rank-row-val num">${esc(raidValueText(e.value, e.unit))}</span>
+      </li>`).join('')}
+  </ol>` : '';
+  return podiumHtml + restHtml;
+}
+
+function raidMemberHtml(m, r) {
+  const av = esc(String(m.display_name || '?').trim().charAt(0) || '?');
+  return `<li class="raid-member ${m.is_me ? 'is-me' : ''}" data-member-id="${m.user_id}">
+    <span class="raid-member-av" aria-hidden="true">${av}</span>
+    <span class="raid-member-main">
+      <span class="raid-member-name"><b>${esc(m.display_name)}</b>${m.is_me ? '<span class="rank-row-me">나</span>' : ''}${m.role === 'host' ? '<span class="raid-host-chip">방장</span>' : ''}</span>
+      <span class="raid-member-meta">조과 <span class="num">${m.catches_count}</span>마리 · <span class="num">${m.species_count}</span>종${m.biggest_cm != null ? ` · 최대 <span class="num">${fmtCm(m.biggest_cm)}cm</span>` : ''}</span>
+    </span>
+    ${r.is_host && m.role !== 'host' ? `<button type="button" class="btn btn-danger-quiet btn-sm" data-raid-kick="${m.user_id}" data-raid-name="${esc(m.display_name)}">강퇴</button>` : ''}
+  </li>`;
+}
+
+function raidFeedCardHtml(f) {
+  const d = dateParts(f.caught_at);
+  const lenTxt = f.length_cm != null ? `${fmtCm(f.length_cm)}cm` : '';
+  const wTxt = f.weight_kg != null ? `${fmtKg(f.weight_kg)}kg` : '';
+  const big = lenTxt || wTxt || '—';
+  const sub = [lenTxt && wTxt ? wTxt : '', d.date ? `${d.date}${d.time ? ` ${d.time}` : ''}` : ''].filter(Boolean).join(' · ');
+  const art = f.photo_url
+    ? `<img src="${esc(f.photo_url)}" alt="${esc(f.species_name)} 조과 사진" loading="lazy">`
+    : renderSilhouette(f.silhouette_key || 'fusiform', f.species_slug || '');
+  return `<article class="raid-feed-card" data-catch-id="${f.catch_id}">
+    <div class="raid-feed-art ${f.photo_url ? 'has-photo' : ''}">${art}</div>
+    <div class="raid-feed-main">
+      <div class="raid-feed-top">
+        <b class="raid-feed-species">${esc(f.species_name)}</b>
+        <span class="raid-feed-len num">${esc(big)}</span>
+      </div>
+      <span class="raid-feed-meta"><b>${esc(f.display_name)}</b>${sub ? ` · ${esc(sub)}` : ''}</span>
+    </div>
+  </article>`;
+}
+
+function renderRaidDetail() {
+  const d = state.raids.detail;
+  const body = $('#raid-detail-body');
+  if (!d || !body) return;
+  const r = d.raid;
+  const meta = raidMetricMeta(r.metric);
+  const key = state.raids.board;
+  const board = d.boards[key];
+  const meB = board.me || { rank: null, value: 0 };
+  const canAdd = !!r.accepting && !r.ended;
+  const statusChip = r.ended
+    ? '<span class="raid-status-chip is-ended">종료됨</span>'
+    : (r.started ? '<span class="raid-status-chip is-live">진행 중</span>' : '<span class="raid-status-chip">시작 전</span>');
+  let meHtml = '';
+  if (!meB.value) {
+    meHtml = `<div class="rank-me is-empty">
+      <div class="rm-main"><span class="rm-label">내 ${esc(board.label)} 순위</span><strong class="rm-title">아직 기록이 없어요</strong><span class="rm-sub">${canAdd ? '이 레이드에 조과를 등록하면 순위에 바로 올라갑니다.' : '이 기준에 등록된 조과가 없습니다.'}</span></div>
+      ${canAdd ? `<a class="btn btn-primary btn-sm" href="#/add?raid=${r.id}">조과 등록</a>` : ''}
+    </div>`;
+  } else {
+    meHtml = `<div class="rank-me is-ranked">
+      <div class="rm-rank"><span class="rm-rank-num num">${meB.rank != null ? meB.rank : '—'}</span><span class="rm-rank-unit">위</span></div>
+      <div class="rm-main"><span class="rm-label">내 ${esc(board.label)} 순위</span><strong class="rm-title"><span class="num">${esc(raidValueText(meB.value, board.unit))}</span></strong><span class="rm-sub">${d.members.length}명 중${meB.rank && meB.rank <= 3 ? ' · TOP 3' : ''}</span></div>
+      ${meB.rank && meB.rank <= 3 ? '<span class="rm-badge">TOP 3</span>' : ''}
+    </div>`;
+  }
+  const boardTabs = RAID_METRICS.map((m) => `<button type="button" role="tab" class="rank-tab ${key === m.id ? 'is-active' : ''}" data-raid-board="${m.id}" aria-selected="${key === m.id ? 'true' : 'false'}">${esc(m.label)}${r.metric === m.id ? '<span class="raid-main-star" aria-label="주력 기준">★</span>' : ''}</button>`).join('');
+  const feedHtml = d.feed.length
+    ? `<div class="raid-feed">${d.feed.map(raidFeedCardHtml).join('')}</div>`
+    : `<div class="empty-state raid-feed-empty"><strong>아직 등록된 조과가 없습니다</strong>${canAdd ? '첫 조과를 등록하면 이 피드에 사진과 함께 바로 올라옵니다.' : ''}</div>`;
+  body.innerHTML = `
+    <a class="raid-back" href="#/raids">← 내 레이드</a>
+    <section class="raid-hero" aria-label="레이드 요약">
+      <div class="raid-hero-top">
+        <div class="raid-hero-titles">
+          <div class="raid-hero-badges">
+            <span class="raid-metric-badge metric-${r.metric}">주력 · ${esc(meta.label)}</span>
+            <span class="raid-dday ${r.ended ? 'is-ended' : ''}">${esc(raidDday(r))}</span>
+            ${statusChip}
+          </div>
+          <h2 class="raid-hero-title">${esc(r.title)}</h2>
+          <p class="raid-hero-meta"><span class="num">${esc(fmtRaidPeriod(r.starts_at, r.ends_at))}</span> · ${esc(RAID_WATER_LABEL[r.water_type] || '')}${r.spot_name ? ` · ${esc(r.spot_name)}` : ''} · 멤버 <span class="num">${d.members.length}</span>명</p>
+        </div>
+        <div class="raid-hero-actions">
+          ${canAdd ? `<a class="btn btn-primary" id="raid-add-catch" href="#/add?raid=${r.id}">+ 이 레이드에 조과 등록</a>` : `<span class="raid-closed-note">${r.ended ? '종료된 레이드입니다' : '시작 일시 이후 조과를 등록할 수 있습니다'}</span>`}
+          <button type="button" class="btn btn-outline" id="raid-share-card-btn">결과 인증 카드 저장</button>
+        </div>
+      </div>
+      <div class="raid-invite-row">
+        <div class="raid-code-box"><span class="rc-label">초대 코드</span><b class="num" id="raid-code">${esc(r.code)}</b></div>
+        <button type="button" class="btn btn-outline btn-sm" id="raid-copy-link">초대 링크 복사</button>
+        <button type="button" class="btn btn-quiet btn-sm" id="raid-copy-code">코드만 복사</button>
+        <button type="button" class="btn btn-quiet btn-sm" id="raid-refresh">↻ 새로고침</button>
+      </div>
+    </section>
+
+    <section class="raid-board-section" aria-label="리더보드">
+      <div class="raid-section-head">
+        <h3 class="raid-section-title">리더보드</h3>
+        <span class="raid-section-sub">${r.ended ? '최종 결과' : '실시간 — 조과 등록 즉시 반영'}</span>
+      </div>
+      <div class="rank-tabs" role="tablist" aria-label="레이드 리더보드 기준">${boardTabs}</div>
+      <p class="rank-caption">${esc(raidBoardCaption(key, r))}</p>
+      <div class="raid-me-wrap">${meHtml}</div>
+      <div id="raid-board">${raidBoardHtml(d, key)}</div>
+    </section>
+
+    <section class="raid-members-section" aria-label="멤버">
+      <div class="raid-section-head">
+        <h3 class="raid-section-title">멤버 <span class="num">${d.members.length}</span></h3>
+        <div class="raid-manage-actions">
+          ${r.is_host && !r.ended ? '<button type="button" class="btn btn-danger-soft btn-sm" id="raid-end-btn">레이드 종료</button>' : ''}
+          ${r.is_host ? '<button type="button" class="btn btn-danger-quiet btn-sm" id="raid-delete-btn">레이드 삭제</button>' : ''}
+        </div>
+      </div>
+      <ul class="raid-members">${d.members.map((m) => raidMemberHtml(m, r)).join('')}</ul>
+      ${!r.is_host ? '<button type="button" class="btn btn-outline btn-sm raid-leave-btn" id="raid-leave-btn">레이드 나가기</button>' : ''}
+    </section>
+
+    <section class="raid-feed-section" aria-label="조과 피드">
+      <div class="raid-section-head">
+        <h3 class="raid-section-title">조과 피드</h3>
+        <span class="raid-section-sub">${d.feed.length}건</span>
+      </div>
+      ${feedHtml}
+    </section>`;
+  bindRaidDetailEvents(r);
+}
+
+function bindRaidDetailEvents(r) {
+  const body = $('#raid-detail-body');
+  if (!body) return;
+  $$('[data-raid-board]', body).forEach((btn) => btn.addEventListener('click', () => {
+    state.raids.board = btn.dataset.raidBoard;
+    renderRaidDetail();
+  }));
+  $('#raid-copy-link', body)?.addEventListener('click', async () => {
+    const ok = await copyToClipboard(raidInviteUrl(r.code));
+    toast(ok ? '초대 링크를 복사했습니다.' : '복사하지 못했습니다. 주소를 길게 눌러 복사해 주세요.');
+  });
+  $('#raid-copy-code', body)?.addEventListener('click', async () => {
+    const ok = await copyToClipboard(r.code);
+    toast(ok ? `초대 코드 ${r.code}를 복사했습니다.` : '복사하지 못했습니다.');
+  });
+  $('#raid-refresh', body)?.addEventListener('click', async () => {
+    await loadRaidDetail(r.id);
+    toast('레이드를 새로고침했습니다.');
+  });
+  $('#raid-share-card-btn', body)?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = '카드 만드는 중…';
+    try {
+      await downloadRaidShareCard(state.raids.detail);
+      toast('레이드 결과 인증 카드를 PNG로 저장했습니다.');
+    } catch (err) {
+      toast(err.message || '결과 카드를 저장하지 못했습니다.');
+    } finally { btn.disabled = false; btn.textContent = orig; }
+  });
+  $('#raid-end-btn', body)?.addEventListener('click', async () => {
+    const ok = await openConfirm({ title: '레이드를 종료할까요?', targetName: r.title, targetMeta: fmtRaidPeriod(r.starts_at, r.ends_at), message: '종료하면 더 이상 조과를 등록할 수 없습니다. 리더보드와 결과 인증 카드는 그대로 남습니다.', confirmLabel: '레이드 종료' });
+    if (!ok) return;
+    try {
+      const res = await api(`/api/raids/${r.id}`, { method: 'PATCH', body: { action: 'end' } });
+      state.raids.detail = res;
+      toast('레이드를 종료했습니다.');
+      renderRaidDetail();
+    } catch (err) { toast(err.message || '종료하지 못했습니다.'); }
+  });
+  $('#raid-delete-btn', body)?.addEventListener('click', async () => {
+    const ok = await openConfirm({ title: '레이드를 삭제할까요?', targetName: r.title, targetMeta: `초대 코드 ${r.code}`, message: '방과 연결된 조과 목록이 모두 사라지며 되돌릴 수 없습니다. 개인 도감의 조과 기록은 그대로 남습니다.', confirmLabel: '삭제', danger: true });
+    if (!ok) return;
+    try {
+      await api(`/api/raids/${r.id}`, { method: 'DELETE' });
+      state.raids.detail = null;
+      toast('레이드를 삭제했습니다.');
+      location.hash = '#/raids';
+    } catch (err) { toast(err.message || '삭제하지 못했습니다.'); }
+  });
+  $('#raid-leave-btn', body)?.addEventListener('click', async () => {
+    const me = state.me;
+    const ok = await openConfirm({ title: '레이드에서 나갈까요?', targetName: r.title, message: '이 레이드에 연결했던 조과는 방에서 빠지고 리더보드에서 제외됩니다. 개인 도감 기록은 그대로 남습니다.', confirmLabel: '나가기', danger: true });
+    if (!ok) return;
+    try {
+      await api(`/api/raids/${r.id}/members/${me.id}`, { method: 'DELETE' });
+      state.raids.detail = null;
+      toast('레이드에서 나왔습니다.');
+      location.hash = '#/raids';
+    } catch (err) { toast(err.message || '나가지 못했습니다.'); }
+  });
+  $$('[data-raid-kick]', body).forEach((btn) => btn.addEventListener('click', async () => {
+    const uid = Number(btn.dataset.raidKick);
+    const name = btn.dataset.raidName || '멤버';
+    const ok = await openConfirm({ title: `${name} 님을 내보낼까요?`, targetName: name, message: '내보내면 이 멤버의 레이드 연결 조과가 방에서 빠지고 리더보드에서 제외됩니다.', confirmLabel: '강퇴', danger: true });
+    if (!ok) return;
+    try {
+      await api(`/api/raids/${r.id}/members/${uid}`, { method: 'DELETE' });
+      toast(`${name} 님을 내보냈습니다.`);
+      await loadRaidDetail(r.id);
+    } catch (err) { toast(err.message || '내보내지 못했습니다.'); }
+  }));
+}
+
+/* 레이드 결과 인증 카드 (Canvas 1080×1350 PNG) */
+
+async function buildRaidShareCardCanvas(detail) {
+  try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch { /* ignore */ }
+  const W = 1080;
+  const H = 1350;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const FONT = '"Pretendard Variable", Pretendard, sans-serif';
+  const INK = '#111318';
+  const MUTED = '#6B7280';
+  const LINE = '#E8EAEE';
+  const SURFACE = '#F4F5F7';
+  const r = detail.raid;
+  const meta = raidMetricMeta(r.metric);
+  const ACCENT = r.water_type === 'fresh' ? '#1B6148' : '#0B5A7A';
+  const setSpacing = (v) => { if ('letterSpacing' in ctx) ctx.letterSpacing = v; };
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = INK;
+  ctx.font = `800 30px ${FONT}`;
+  ctx.fillText('낚시도감', 64, 92);
+  setSpacing('3px');
+  ctx.textAlign = 'right';
+  ctx.fillStyle = ACCENT;
+  ctx.font = `800 20px ${FONT}`;
+  ctx.fillText('RAID RESULT', 1016, 90);
+  setSpacing('0px');
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(64, 122); ctx.lineTo(1016, 122); ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = ACCENT;
+  ctx.font = `800 22px ${FONT}`;
+  ctx.fillText(`레이드 결과 · 주력 ${meta.label}`, 64, 178);
+  fitFontSize(ctx, r.title, 800, 62, 38, FONT, 952);
+  ctx.fillStyle = INK;
+  ctx.fillText(truncateToWidth(ctx, r.title, 952), 62, 252);
+  const periodStr = `${fmtRaidDateTime(r.starts_at).replace(/ \([^)]*\)/, '')} ~ ${fmtRaidDateTime(r.ends_at).replace(/ \([^)]*\)/, '')}`;
+  ctx.fillStyle = MUTED;
+  ctx.font = `500 24px ${FONT}`;
+  ctx.fillText(truncateToWidth(ctx, `${periodStr} · ${RAID_WATER_LABEL[r.water_type]}${r.spot_name ? ` · ${r.spot_name}` : ''} · 참가 ${detail.members.length}명`, 760), 64, 300);
+  const codeTxt = `#${r.code}`;
+  ctx.font = `800 26px ${FONT}`;
+  const cw = ctx.measureText(codeTxt).width + 36;
+  ctx.fillStyle = SURFACE;
+  roundRectPath(ctx, 1016 - cw, 268, cw, 44, 10);
+  ctx.fill();
+  ctx.fillStyle = INK;
+  ctx.textAlign = 'center';
+  ctx.fillText(codeTxt, 1016 - cw / 2, 298);
+  ctx.textAlign = 'left';
+
+  const main = detail.boards[r.metric];
+  const win = main.entries[0] || null;
+  const hx = 64; const hy = 344; const hw = 952; const hh = 292;
+  ctx.fillStyle = SURFACE;
+  roundRectPath(ctx, hx, hy, hw, hh, 22);
+  ctx.fill();
+  ctx.fillStyle = ACCENT;
+  ctx.font = `800 26px ${FONT}`;
+  ctx.fillText(`1위 · ${meta.label}`, hx + 36, hy + 58);
+  if (win) {
+    fitFontSize(ctx, win.display_name, 800, 64, 40, FONT, 560);
+    ctx.fillStyle = INK;
+    ctx.fillText(truncateToWidth(ctx, win.display_name, 560), hx + 34, hy + 136);
+    const valNum = win.unit === 'cm' ? fmtCm(win.value) : String(win.value);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = ACCENT;
+    fitFontSize(ctx, valNum, 850, 104, 64, FONT, 260);
+    ctx.fillText(valNum, 1016 - 96, hy + 150);
+    ctx.font = `800 34px ${FONT}`;
+    ctx.fillStyle = MUTED;
+    ctx.textAlign = 'left';
+    ctx.fillText(win.unit, 1016 - 88, hy + 148);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = MUTED;
+    ctx.font = `600 26px ${FONT}`;
+    ctx.fillText(truncateToWidth(ctx, raidEntryDetailText(win, r.metric), 860), hx + 36, hy + 194);
+    const runners = main.entries.slice(1, 3).map((e, i) => `${i + 2}위 ${e.display_name} ${raidValueText(e.value, e.unit)}`).join('  ·  ');
+    ctx.fillStyle = MUTED;
+    ctx.font = `500 24px ${FONT}`;
+    ctx.fillText(truncateToWidth(ctx, runners || '참가 멤버 모두 기록을 남겼습니다', 860), hx + 36, hy + 250);
+  } else {
+    ctx.fillStyle = MUTED;
+    ctx.font = `600 34px ${FONT}`;
+    ctx.fillText('아직 등록된 조과가 없습니다', hx + 36, hy + 140);
+  }
+
+  const otherKeys = RAID_METRICS.map((m) => m.id).filter((k) => k !== r.metric);
+  otherKeys.forEach((k, i) => {
+    const b = detail.boards[k];
+    const top = b.entries[0];
+    const bx = 64 + i * (464 + 24);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = LINE;
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, bx, 664, 464, 176, 20);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ACCENT;
+    ctx.font = `800 22px ${FONT}`;
+    ctx.fillText(b.label, bx + 26, 706);
+    ctx.fillStyle = MUTED;
+    ctx.font = `600 20px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(b.unit === 'cm' ? '최대 체장' : b.unit === '종' ? '어종 수' : '총 마릿수', bx + 438, 706);
+    ctx.textAlign = 'left';
+    if (top) {
+      fitFontSize(ctx, top.display_name, 800, 40, 28, FONT, 260);
+      ctx.fillStyle = INK;
+      ctx.fillText(truncateToWidth(ctx, top.display_name, 260), bx + 24, 764);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = ACCENT;
+      ctx.font = `850 44px ${FONT}`;
+      ctx.fillText(raidValueText(top.value, top.unit), bx + 440, 766);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = MUTED;
+      ctx.font = `500 20px ${FONT}`;
+      ctx.fillText(truncateToWidth(ctx, raidEntryDetailText(top, k), 410), bx + 26, 806);
+    } else {
+      ctx.fillStyle = MUTED;
+      ctx.font = `600 26px ${FONT}`;
+      ctx.fillText('기록 없음', bx + 26, 770);
+    }
+  });
+
+  ctx.fillStyle = INK;
+  ctx.font = `800 24px ${FONT}`;
+  ctx.fillText('최종 순위', 64, 900);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = MUTED;
+  ctx.font = `500 20px ${FONT}`;
+  ctx.fillText(`참가 ${detail.members.length}명 · 등록 조과 ${detail.members.reduce((n, m) => n + m.catches_count, 0)}건`, 1016, 900);
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(64, 922); ctx.lineTo(1016, 922); ctx.stroke();
+  const rows = main.entries.slice(0, 5);
+  if (!rows.length) {
+    ctx.fillStyle = MUTED;
+    ctx.font = `500 24px ${FONT}`;
+    ctx.fillText('아직 순위가 없습니다.', 64, 970);
+  }
+  rows.forEach((e, i) => {
+    const y = 968 + i * 56;
+    ctx.fillStyle = e.rank <= 3 ? ACCENT : MUTED;
+    ctx.font = `800 28px ${FONT}`;
+    ctx.fillText(String(e.rank), 68, y);
+    ctx.fillStyle = INK;
+    ctx.font = `700 28px ${FONT}`;
+    ctx.fillText(truncateToWidth(ctx, e.display_name, 360), 120, y);
+    ctx.fillStyle = MUTED;
+    ctx.font = `500 21px ${FONT}`;
+    ctx.fillText(truncateToWidth(ctx, raidEntryDetailText(e, r.metric), 430), 500, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = INK;
+    ctx.font = `800 28px ${FONT}`;
+    ctx.fillText(raidValueText(e.value, e.unit), 1016, y);
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = LINE;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(64, y + 18); ctx.lineTo(1016, y + 18); ctx.stroke();
+  });
+
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(64, 1262); ctx.lineTo(1016, 1262); ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.font = `800 26px ${FONT}`;
+  ctx.fillText('낚시도감', 64, 1306);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = MUTED;
+  ctx.font = `500 20px ${FONT}`;
+  const angler = (state.me && state.me.display_name) || '';
+  ctx.fillText(angler ? `by ${angler} · fishing-dex.pages.dev` : 'fishing-dex.pages.dev', 1016, 1305);
+  return canvas;
+}
+
+async function downloadRaidShareCard(detail) {
+  if (!detail || !detail.raid) throw new Error('레이드 정보가 없습니다.');
+  const canvas = await buildRaidShareCardCanvas(detail);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('결과 카드를 만들지 못했습니다.');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `fishing-dex-raid-${detail.raid.code}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return blob;
 }
 
 /* ───────────────────────── 프로필 모달 ───────────────────────── */

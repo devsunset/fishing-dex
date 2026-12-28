@@ -49,7 +49,7 @@ async function handleUpdate(context) {
     const v = p.value;
 
     const species = await env.DB.prepare(
-      'SELECT id FROM species WHERE id = ? AND (is_custom = 0 OR created_by = ?)'
+      'SELECT id, water_type FROM species WHERE id = ? AND (is_custom = 0 OR created_by = ?)'
     ).bind(v.species_id, me.id).first();
     if (!species) return fail(400, '존재하지 않는 어종입니다.', { field: 'species_id' });
 
@@ -80,6 +80,13 @@ async function handleUpdate(context) {
     if (old.photo_key && old.photo_key !== v.photo_key) {
       await deletePhotoIfOrphan(env, old.photo_key);
     }
+
+    // 바다/민물 전용 레이드와 수역이 달라진 조과는 레이드 연결만 해제한다 (개인 기록은 유지)
+    await env.DB.prepare(`
+      DELETE FROM raid_catches
+      WHERE catch_id = ?
+        AND raid_id IN (SELECT id FROM raids WHERE water_type <> 'all' AND water_type <> ?)
+    `).bind(id, species.water_type).run();
 
     const row = await env.DB.prepare(`${CATCH_SELECT_BASE} WHERE c.id = ? AND c.user_id = ?`).bind(id, me.id).first();
 
