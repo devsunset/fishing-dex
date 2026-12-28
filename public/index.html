@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0D2F45">
   <meta name="description" content="실제 낚시로 잡은 고기를 바다·민물로 나눠 모으는 멀티유저 낚시도감 — 도감·조과 인증 카드·수집왕/대물왕/조과왕 랭킹">
-  <title>낚시도감 · FISHING ARCHIVE</title>
+  <title>낚시도감</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
@@ -14,31 +14,9 @@
   <!-- ───────────── 로그인 / 회원가입 화면: 매거진 커버 + 크림 폼 ───────────── -->
   <main id="login-view" class="login-view" hidden>
     <div class="login-shell">
-      <section class="login-cover" aria-label="낚시도감 소개">
-        <div class="cover-bg" aria-hidden="true">
-          <svg class="hero-pattern" viewBox="0 0 900 900" preserveAspectRatio="xMidYMid slice" focusable="false">
-            <g fill="none" stroke="#FFFFFF" stroke-opacity=".09" stroke-width="1.4">
-              <path d="M-40 170 C 120 120, 240 220, 420 168 C 600 116, 720 210, 940 150"/>
-              <path d="M-40 212 C 120 162, 240 262, 420 210 C 600 158, 720 252, 940 192"/>
-              <path d="M-40 256 C 120 206, 240 306, 420 254 C 600 202, 720 296, 940 236"/>
-              <path d="M-40 620 C 140 560, 300 660, 480 604 C 660 548, 780 640, 940 590"/>
-              <path d="M-40 664 C 140 604, 300 704, 480 648 C 660 592, 780 684, 940 634"/>
-              <path d="M-40 708 C 140 648, 300 748, 480 692 C 660 636, 780 728, 940 678"/>
-              <path d="M520 -40 C 470 120, 560 250, 520 420 C 480 590, 560 730, 500 940"/>
-              <path d="M566 -40 C 516 120, 606 250, 566 420 C 526 590, 606 730, 546 940"/>
-            </g>
-            <g fill="none" stroke="#E3B45C" stroke-opacity=".22" stroke-width="1.2">
-              <circle cx="700" cy="210" r="120"/>
-              <circle cx="700" cy="210" r="168"/>
-              <circle cx="700" cy="210" r="216"/>
-            </g>
-          </svg>
-        </div>
-        <div class="cover-top">
-          <p class="cover-eyebrow">FISHING DEX · FIELD ARCHIVE</p>
-          <h1 class="cover-title">낚시도감</h1>
-          <p class="cover-sub">바다와 민물에서 만난 물고기를 한 권의 필드 가이드에 기록하고, 수집왕·대물왕·조과왕으로 겨룹니다.</p>
-        </div>
+      <section class="login-brand" aria-label="낚시도감 소개">
+        <h1 class="cover-title">낚시도감</h1>
+        <p class="cover-sub">잡은 물고기를 기록하고, 바다와 민물의 도감을 채워 보세요.</p>
         <div id="login-collage" class="cover-collage" aria-hidden="true"></div>
       </section>
 
@@ -50,7 +28,6 @@
           </div>
 
           <form id="login-form" class="auth-form" novalidate>
-            <p class="login-kicker">FIELD GUIDE LOGIN</p>
             <h2 class="login-title">다시 만났네요</h2>
             <p class="login-desc">아이디와 비밀번호로 내 낚시도감을 엽니다.</p>
 
@@ -75,7 +52,6 @@
           </form>
 
           <form id="register-form" class="auth-form" hidden novalidate>
-            <p class="login-kicker">CREATE ACCOUNT</p>
             <h2 class="login-title">새 도감 시작</h2>
             <p class="login-desc">이메일·소셜 로그인 없이 아이디와 비밀번호만으로 가입합니다.</p>
 
@@ -124,7 +100,6 @@
             </svg>
           </span>
           <span class="brand-text">
-            <span class="brand-sub">FISHING ARCHIVE</span>
             <span class="brand-name">낚시도감</span>
           </span>
         </a>
