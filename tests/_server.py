@@ -67,16 +67,20 @@ def ensure_migrated():
 
 
 class DevServer:
-    def __init__(self, port=8788):
+    def __init__(self, port=8788, bindings=None):
         self.port = port
         self.base = f'http://127.0.0.1:{port}'
+        self.bindings = dict(bindings or {})
         self.proc = None
         self.log = None
 
     def __enter__(self):
         self.log = open(LOG_PATH, 'w')
+        cmd = [find_wrangler(), 'pages', 'dev', 'public', '--ip', '127.0.0.1', '--port', str(self.port)]
+        for k, v in self.bindings.items():
+            cmd += ['--binding', f'{k}={v}']
         self.proc = subprocess.Popen(
-            [find_wrangler(), 'pages', 'dev', 'public', '--ip', '127.0.0.1', '--port', str(self.port)],
+            cmd,
             cwd=ROOT, env=base_env(), stdout=self.log, stderr=subprocess.STDOUT,
             start_new_session=True,
         )

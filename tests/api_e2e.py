@@ -59,6 +59,7 @@ def main():
     with DevServer(args.port) as srv:
         B = srv.base
         run_all(R, B)
+    run_identify_checks(R, port_a=args.port + 2, port_b=args.port + 3)
 
     print('\n────────────────────────────────────────')
     print(f'API E2E 결과: {R.passed} PASS / {len(R.failed)} FAIL')
@@ -144,13 +145,13 @@ def run_all(R, B):
     r = anon.get(f'{B}/app.js')
     R.check('app.js 200 (rankings + share card)', r.status_code == 200 and 'renderSilhouette' in r.text
             and 'mountRankings' in r.text and 'buildShareCardCanvas' in r.text)
-    app_js_e = anon.get(f'{B}/app.js?v=20261228e')
+    app_js_e = anon.get(f'{B}/app.js?v=20261228f')
     app_js = app_js_e.text
-    R.check('app.js?v=20261228e 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
+    R.check('app.js?v=20261228f 200 + 캐시 버스팅', app_js_e.status_code == 200 and 'mountRankings' in app_js)
     html_root = anon.get(f'{B}/').text
-    R.check('index.html ?v=20261228e 통일 (styles/app/아이콘/manifest)',
-            all(q in html_root for q in ['/styles.css?v=20261228e', '/app.js?v=20261228e', '/favicon.ico?v=20261228e',
-                                         '/apple-touch-icon.png?v=20261228e', '/manifest.webmanifest?v=20261228e']),
+    R.check('index.html ?v=20261228f 통일 (styles/app/아이콘/manifest)',
+            all(q in html_root for q in ['/styles.css?v=20261228f', '/app.js?v=20261228f', '/favicon.ico?v=20261228f',
+                                         '/apple-touch-icon.png?v=20261228f', '/manifest.webmanifest?v=20261228f']),
             html_root[:120])
     R.check('app.js 회귀: 단일 메모리 읽기(file.arrayBuffer 1회) → rawBlob·exifBlob 만 사용',
             'rawBuf = await file.arrayBuffer()' in app_js
@@ -1238,6 +1239,254 @@ def run_all(R, B):
     r = login(rl, B, 'rival_b', 'secret123')
     R.check('lock is per-IP: other account also 429 during lock', r.status_code == 429, str(r.status_code))
     R.check('successful login before lock is unaffected (fresh session works)', sb.get(f'{B}/api/auth/me').json().get('authenticated') is True)
+
+
+
+
+def run_identify_checks(R, port_a=8792, port_b=8793):
+    """POST /api/identify + 화면 스킨 4종 · 등록 리디자인 정적 검증 (목업 Gemini 서버 사용)."""
+    from _gemini_mock import GeminiMock
+
+    jpg = (FIXTURES / 'catch_plain.jpg').read_bytes()
+    png = (FIXTURES / 'sample.png').read_bytes()
+    jpg_b64 = base64.b64encode(jpg).decode()
+    png_b64 = base64.b64encode(png).decode()
+    KEY = 'test-gemini-key-should-not-leak'
+
+    # ── 서버 A: GEMINI_API_KEY 미설정 (.dev.vars 기본) ─────────────────
+    with DevServer(port_a) as srv:
+        B = srv.base
+        h = requests.get(f'{B}/api/health').json()
+        R.check('identify: /api/health ai_identify=false · ai_model=null (키 미설정)',
+                h.get('ai_identify') is False and h.get('ai_model') is None, str(h))
+        anon = requests.Session()
+        r = anon.post(f'{B}/api/identify', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+        R.check('identify: 미인증 multipart → 401', r.status_code == 401 and r.json().get('ok') is False, f'{r.status_code} {r.text[:120]}')
+        r = anon.post(f'{B}/api/identify', json={'imageBase64': jpg_b64, 'mimeType': 'image/jpeg'})
+        R.check('identify: 미인증 JSON → 401', r.status_code == 401, str(r.status_code))
+        ai0 = requests.Session()
+        reg = register(ai0, B, 'ai_nokey', 'aipass12', 'AI노키')
+        R.check('identify: 임시 사용자 가입 201', reg.status_code == 201, reg.text[:120])
+        r = ai0.post(f'{B}/api/identify', files={'file': ('catch.jpg', jpg, 'image/jpeg')})
+        j = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+        R.check('identify: 키 미설정 → 503 + 친절 안내(code AI_NOT_CONFIGURED)',
+                r.status_code == 503 and j.get('code') == 'AI_NOT_CONFIGURED' and '준비' in j.get('error', '')
+                and 'GEMINI' not in r.text and 'detail' not in j, str(j))
+        gr = ai0.get(f'{B}/api/identify')
+        R.check('identify: GET /api/identify — POST 전용 핸들러 없음 (405 또는 비-JSON 폴백 · 판별 결과 아님)',
+                gr.status_code == 405 or (gr.status_code == 200 and 'application/json' not in (gr.headers.get('content-type') or '') and 'candidates' not in gr.text),
+                f'{gr.status_code} {gr.headers.get("content-type")}')
+
+        # 정적: 스킨 · AI 카드 · 2열 등록 · CSP 해시
+        html = requests.get(f'{B}/').text
+        css = requests.get(f'{B}/styles.css?v=20261228f').text
+        js = requests.get(f'{B}/app.js?v=20261228f').text
+        exif_js = requests.get(f'{B}/exif.js?v=20261228f').text
+        csp = requests.get(f'{B}/').headers.get('content-security-policy', '')
+        R.check('theme: HTML 에 인라인 스킨 초기화(fdx_theme) + 로그인 스킨 버튼 + ?v=20261228f',
+                "localStorage.getItem('fdx_theme')" in html and 'id="login-theme-btn"' in html
+                and '/styles.css?v=20261228f' in html and '/app.js?v=20261228f' in html and '20261228e' not in html)
+        R.check('theme: CSP script-src 에 인라인 테마 스크립트 sha256 해시 포함',
+                "script-src 'self' 'sha256-" in csp, csp[:160])
+        R.check('theme: CSS 스킨 4종 토큰(light·ivory·dark·ocean 배경/포인트)',
+                all(k in css for k in ['html[data-theme="ivory"]', 'html[data-theme="dark"]', 'html[data-theme="ocean"]',
+                                       '--page: #FAF6EE', '--page: #0F1318', '--page: #0B1822',
+                                       '--sea: #4DA8C9', '--fresh: #4FB084', '--sea: #38BDF8', '--fresh: #34D399',
+                                       '--sea: #0D5C6E', '--fresh: #235D43']))
+        R.check('theme: CSS 스킨 선택 UI(.theme-grid/.theme-swatch/.login-theme-btn) + 다크 대비 시맨틱 토큰',
+                all(k in css for k in ['.theme-grid', '.theme-swatch', '.login-theme-btn', '--on-ink', '--primary-bg', '--podium-silver-bg']))
+        R.check('add: CSS 2열 등록(.add-layout/.add-card) + AI 카드(.ai-card/.ai-cand/.ai-skeleton)',
+                all(k in css for k in ['.add-layout', '.add-card', '.ai-card', '.ai-cand', '.ai-skeleton', 'grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr)']))
+        R.check('app: 스킨 적용/순환 · AI 판별 호출/후보 탭/새 어종 · HEIC EXIF 는 항상 exifBlob 에서',
+                all(k in js for k in ['fdx_theme', 'applyTheme', 'cycleTheme', 'data-theme-opt', 'startAiIdentify',
+                                      'renderAiIdentifyCard', 'data-ai-cand', "api('/api/identify'", 'defaultName',
+                                      'await readExifFromFile(exifBlob)'])
+                and 'if (!convertedFromHeic)' not in js)
+        R.check('exif: exif.js HEIC 컨테이너(meta/iinf/infe Exif/iloc/idat) 파서 포함',
+                all(k in exif_js for k in ['parseHeicExif', "'Exif'", "b.type === 'meta'", "b.type === 'iloc'", "b.type === 'idat'", 'isHeicHeader']))
+
+    # ── 서버 B: 목업 Gemini 연결 ───────────────────────────────────────
+    mock = GeminiMock()
+    try:
+        bindings = {'GEMINI_API_KEY': KEY, 'GEMINI_API_BASE': mock.base, 'GEMINI_MODEL': 'mock-flash-1'}
+        with DevServer(port_a, bindings=bindings) as srv:
+            B = srv.base
+            h = requests.get(f'{B}/api/health').json()
+            R.check('identify: /api/health ai_identify=true · ai_model=mock-flash-1',
+                    h.get('ai_identify') is True and h.get('ai_model') == 'mock-flash-1', str(h))
+            ai = requests.Session()
+            r = register(ai, B, 'ai_tester', 'aipass12', 'AI테스터')
+            R.check('identify: 목업 서버용 임시 사용자 가입 201', r.status_code == 201, r.text[:120])
+            sp_items = ai.get(f'{B}/api/species').json()['items']
+            base135 = [x for x in sp_items if not x.get('is_custom')]
+            by_name = {x['name_ko']: x for x in base135}
+            R.check('identify: 도감 기본 135종 조회', len(base135) == 135, str(len(base135)))
+
+            def call_identify(mode, **kw):
+                mock.mode = mode
+                return ai.post(f'{B}/api/identify', **kw)
+
+            # (1) multipart 정상 응답 + 프롬프트·요청 본문 검사
+            mock.requests.clear(); mock.models_seen.clear()
+            r = call_identify('ok', files={'file': ('catch.jpg', jpg, 'image/jpeg')}, data={'water': 'sea'})
+            j = r.json()
+            R.check('identify: multipart JPEG 200 · model= mock-flash-1 · detected_fish true',
+                    r.status_code == 200 and j.get('ok') is True and j.get('model') == 'mock-flash-1' and j.get('detected_fish') is True,
+                    f'{r.status_code} {str(j)[:200]}')
+            cands = j.get('candidates') or []
+            R.check('identify: 환각 species_id(9999) 제거 + confidence 내림차순 + 상위 3개 이하',
+                    [c['species_id'] for c in cands] == [2, 1] and [c['confidence'] for c in cands] == [88, 41],
+                    str(cands))
+            R.check('identify: 후보 name_ko·water_type 은 DB 실제 값 · reason 유지 · not_in_dex_name null',
+                    cands[0]['name_ko'] == by_name['우럭']['name_ko'] and cands[0]['water_type'] == by_name['우럭']['water_type']
+                    and cands[0]['reason'] == '등지느러미 가시와 검은 체측 무늬' and j.get('not_in_dex_name') is None, str(cands[:1]))
+            R.check('identify: 응답에 API 키·업스트림 원문 누출 0건', KEY not in r.text and 'SHOULD-NOT-LEAK' not in r.text)
+            req = mock.requests[-1] if mock.requests else {}
+            body = req.get('body') or {}
+            prompt_text = ((body.get('contents') or [{}])[0].get('parts') or [{}])[0].get('text', '')
+            import re as _re
+            species_lines = _re.findall(r'(?m)^\d+: ', prompt_text)
+            inline = ((body.get('contents') or [{}])[0].get('parts') or [{}, {}])[1].get('inlineData') or {}
+            R.check('identify: 목업 호출 경로 /v1beta/models/mock-flash-1:generateContent · x-goog-api-key 헤더',
+                    req.get('path', '').endswith('/v1beta/models/mock-flash-1:generateContent')
+                    and req.get('headers', {}).get('x-goog-api-key') == KEY, str(req.get('path')))
+            R.check('identify: 프롬프트에 135종 목록(id: 이름 · 수역 · 분류) 전부 + 바다 힌트 포함',
+                    len(species_lines) == 135 and '135종' in prompt_text and '광어' in prompt_text and '쏘가리' in prompt_text
+                    and '바다(해수)' in prompt_text, f'lines={len(species_lines)}')
+            R.check('identify: inlineData 에 업로드 원본 JPEG base64 · mimeType image/jpeg',
+                    inline.get('mimeType') == 'image/jpeg' and inline.get('data') == jpg_b64, str(inline.get('mimeType')))
+            gc = body.get('generationConfig') or {}
+            R.check('identify: generationConfig responseMimeType=application/json + responseSchema(candidates/not_in_dex_name)',
+                    gc.get('responseMimeType') == 'application/json'
+                    and (gc.get('responseSchema') or {}).get('properties', {}).get('candidates', {}).get('type') == 'array'
+                    and 'not_in_dex_name' in (gc.get('responseSchema') or {}).get('properties', {})
+                    and 'detected_fish' in (gc.get('responseSchema') or {}).get('required', []), str(gc)[:160])
+
+            # (2) JSON imageBase64 + water=fresh + png
+            mock.requests.clear()
+            r = call_identify('ok', json={'imageBase64': png_b64, 'mimeType': 'image/png', 'water': 'fresh'})
+            req = mock.requests[-1] if mock.requests else {}
+            b2 = req.get('body') or {}
+            pt2 = ((b2.get('contents') or [{}])[0].get('parts') or [{}])[0].get('text', '')
+            in2 = ((b2.get('contents') or [{}])[0].get('parts') or [{}, {}])[1].get('inlineData') or {}
+            R.check('identify: JSON imageBase64 PNG 200 · 민물 힌트 · inlineData image/png',
+                    r.status_code == 200 and '민물(담수)' in pt2 and in2.get('mimeType') == 'image/png' and in2.get('data') == png_b64,
+                    f'{r.status_code} {in2.get("mimeType")}')
+
+            # (2b) data URL 접두어 허용
+            r = call_identify('ok', json={'imageBase64': f'data:image/jpeg;base64,{jpg_b64}', 'mimeType': 'image/jpeg'})
+            R.check('identify: data URL 접두어(imageBase64) 도 200', r.status_code == 200, f'{r.status_code} {r.text[:120]}')
+
+            # (3) 코드 펜스 JSON · 잘못된 JSON
+            r = call_identify('fenced_json', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            R.check('identify: ```json 코드 펜스 응답도 정상 파싱', r.status_code == 200 and len(r.json().get('candidates', [])) == 2, str(r.status_code))
+            r = call_identify('bad_json', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            R.check('identify: JSON 아님 → 502 AI_BAD_RESPONSE (원문·키 미노출)',
+                    r.status_code == 502 and r.json().get('code') == 'AI_BAD_RESPONSE' and '이건 JSON' not in r.text, f'{r.status_code} {r.text[:120]}')
+
+            # (4) 이름 기반 id 교정 · confidence clamp · reason 절단 · water_type DB 값 · 도감 내 이름 not_in_dex 제거
+            mock.name_fix_id = 777
+            r = call_identify('name_fix', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            j = r.json() if r.status_code == 200 else {}
+            cs = j.get('candidates') or []
+            gm_id = by_name['고등어']['id']
+            R.check('identify: 환각 id(777)+이름 고등어 → DB 실제 id 로 교정 · 정렬은 confidence 내림차순',
+                    r.status_code == 200 and len(cs) == 2 and cs[0]['name_ko'] == '광어' and cs[1]['species_id'] == gm_id
+                    and cs[1]['name_ko'] == '고등어', str(cs))
+            R.check('identify: confidence 250→100 clamp · reason 300자→120자 절단 · water_type 오표기(fresh)→DB(sea) 교정',
+                    cs[1]['confidence'] == 77 and len(cs[0]['reason']) == 120 and cs[0]['confidence'] == 100
+                    and cs[0]['water_type'] == by_name['광어']['water_type'] == 'sea', str(cs[0]))
+            R.check('identify: not_in_dex_name 이 후보와 같은 이름이면 null', j.get('not_in_dex_name') is None, str(j.get('not_in_dex_name')))
+
+            # (5) 물고기 없음 / 도감 밖 어종 / 둘 다
+            r = call_identify('not_fish', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            j = r.json()
+            R.check('identify: 물고기 아님 → 200 detected_fish false · 후보 [] · not_in_dex null',
+                    r.status_code == 200 and j.get('detected_fish') is False and j.get('candidates') == [] and j.get('not_in_dex_name') is None, str(j))
+            r = call_identify('not_in_dex', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            j = r.json()
+            R.check('identify: 도감 밖 어종 → 200 후보 [] · not_in_dex_name "돗돔"',
+                    r.status_code == 200 and j.get('candidates') == [] and j.get('not_in_dex_name') == '돗돔', str(j))
+            r = call_identify('ok_with_extra', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            j = r.json()
+            R.check('identify: 후보 + not_in_dex_name 동시 → 둘 다 내려줌',
+                    r.status_code == 200 and len(j.get('candidates', [])) == 1 and j.get('not_in_dex_name') == '돗돔', str(j))
+            r = call_identify('blocked', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            j = r.json()
+            R.check('identify: 안전 차단(빈 후보) → 200 detected_fish false 로 담백 처리',
+                    r.status_code == 200 and j.get('detected_fish') is False and j.get('candidates') == [], str(j))
+
+            # (6) 업스트림 오류 매핑 — 키·원문 미노출
+            r = call_identify('quota', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            j = r.json()
+            R.check('identify: 업스트림 429 → 429 · 무료 한도 안내 문구 · code AI_QUOTA · 원문 미노출',
+                    r.status_code == 429 and j.get('code') == 'AI_QUOTA' and j.get('error') == '오늘 무료 AI 판별 한도를 잠시 초과했습니다. 잠시 후 다시 시도하거나 직접 선택해 주세요.'
+                    and 'SHOULD-NOT-LEAK' not in r.text and KEY not in r.text, str(j))
+            mock.models_seen.clear()
+            r = call_identify('busy', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            j = r.json()
+            R.check('identify: 업스트림 503 → 503 AI_BUSY · GEMINI_MODEL 명시 시 폴백 없이 1회만 시도',
+                    r.status_code == 503 and j.get('code') == 'AI_BUSY' and len(mock.models_seen) == 1 and mock.models_seen[0] == 'mock-flash-1',
+                    f'{r.status_code} {j} {mock.models_seen}')
+            for mode in ('error', 'auth_error'):
+                r = call_identify(mode, files={'file': ('a.jpg', jpg, 'image/jpeg')})
+                j = r.json()
+                R.check(f'identify: 업스트림 오류({mode}) → 502 AI_UPSTREAM · 401/400 으로 오인 안 함 · 키·원문 미노출',
+                        r.status_code == 502 and j.get('code') == 'AI_UPSTREAM' and 'SHOULD-NOT-LEAK' not in r.text and KEY not in r.text
+                        and 'detail' not in j, f'{r.status_code} {j}')
+
+            # (7) 입력 검증
+            mock.mode = 'ok'
+            r = ai.post(f'{B}/api/identify', files={'other': ('a.jpg', jpg, 'image/jpeg')})
+            R.check('identify: file 필드 없음 → 400', r.status_code == 400 and r.json().get('ok') is False, f'{r.status_code} {r.text[:120]}')
+            r = ai.post(f'{B}/api/identify', files={'file': ('a.txt', b'hello world, not an image', 'text/plain')})
+            R.check('identify: 이미지가 아닌 파일(text/plain) → 400', r.status_code == 400, f'{r.status_code} {r.text[:120]}')
+            r = ai.post(f'{B}/api/identify', files={'file': ('a.png', b'\x89PNG\r\n\x1a\n' + b'\x00' * 40, 'image/gif')})
+            R.check('identify: 매직이 PNG 인데 선언 image/gif → 실제 바이트 우선 200', r.status_code == 200, f'{r.status_code} {r.text[:120]}')
+            r = ai.post(f'{B}/api/identify', files={'file': ('a.heic', b'\x00\x00\x00\x18ftypheic' + b'\x00' * 40, 'image/heic')})
+            R.check('identify: HEIC/기타 image/* 는 415 (JPG·PNG·WebP 만)',
+                    r.status_code == 415 and 'JPG' in r.json().get('error', ''), f'{r.status_code} {r.text[:120]}')
+            r = ai.post(f'{B}/api/identify', files={'file': ('empty.jpg', b'', 'image/jpeg')})
+            R.check('identify: 빈 파일 → 400', r.status_code == 400, f'{r.status_code} {r.text[:120]}')
+            big = (FIXTURES / 'catch_large.jpg').read_bytes()
+            r = ai.post(f'{B}/api/identify', files={'file': ('big.jpg', big, 'image/jpeg')})
+            R.check('identify: 1.5MB 초과(5.4MB) → 413', r.status_code == 413, f'{r.status_code} {r.text[:120]}')
+            r = ai.post(f'{B}/api/identify', json={'mimeType': 'image/jpeg'})
+            R.check('identify: JSON imageBase64 누락 → 400', r.status_code == 400, f'{r.status_code} {r.text[:120]}')
+            r = ai.post(f'{B}/api/identify', json={'imageBase64': '!!!not-base64!!!', 'mimeType': 'image/jpeg'})
+            R.check('identify: JSON 잘못된 base64 → 400', r.status_code == 400, f'{r.status_code} {r.text[:120]}')
+            r = ai.post(f'{B}/api/identify', json={'imageBase64': 'A' * 2_200_000, 'mimeType': 'image/jpeg'})
+            R.check('identify: JSON base64 2.2MB → 413 (디코드 전 선검사)', r.status_code == 413, f'{r.status_code} {r.text[:120]}')
+            r = ai.post(f'{B}/api/identify', data='hello', headers={'content-type': 'text/plain'})
+            R.check('identify: 지원하지 않는 content-type → 415', r.status_code == 415, f'{r.status_code} {r.text[:120]}')
+            r = ai.post(f'{B}/api/identify', data='{bad json', headers={'content-type': 'application/json'})
+            R.check('identify: 깨진 JSON 본문 → 400', r.status_code == 400, f'{r.status_code} {r.text[:120]}')
+
+        # ── 서버 C: GEMINI_MODEL 미설정 → 기본 모델 + 503 폴백 ────────────
+        mock.mode = 'busy_once'
+        mock.busy_count = 0
+        mock.models_seen.clear()
+        with DevServer(port_b, bindings={'GEMINI_API_KEY': KEY, 'GEMINI_API_BASE': mock.base}) as srv:
+            B3 = srv.base
+            h3 = requests.get(f'{B3}/api/health').json()
+            R.check('identify: 기본 모델 = gemini-3.5-flash-lite (GEMINI_MODEL 미설정 시)',
+                    h3.get('ai_identify') is True and h3.get('ai_model') == 'gemini-3.5-flash-lite', str(h3))
+            ai3 = requests.Session()
+            reg = register(ai3, B3, 'ai_default', 'aipass12', 'AI기본')
+            assert reg.status_code == 201, reg.text[:120]
+            r = ai3.post(f'{B3}/api/identify', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            j = r.json()
+            R.check('identify: 기본 모델 503(UNAVAILABLE) → gemini-3.1-flash-lite 폴백으로 200',
+                    r.status_code == 200 and j.get('model') == 'gemini-3.1-flash-lite' and len(j.get('candidates', [])) == 2,
+                    f'{r.status_code} {str(j)[:160]}')
+            R.check('identify: 폴백 호출 순서 = gemini-3.5-flash-lite → gemini-3.1-flash-lite',
+                    mock.models_seen == ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'], str(mock.models_seen))
+            mock.mode = 'quota'
+            r = ai3.post(f'{B3}/api/identify', files={'file': ('a.jpg', jpg, 'image/jpeg')})
+            R.check('identify: 429 는 폴백하지 않음', r.status_code == 429, str(r.status_code))
+    finally:
+        mock.close()
+
 
 
 if __name__ == '__main__':

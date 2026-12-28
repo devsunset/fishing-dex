@@ -6,17 +6,22 @@
   <meta name="theme-color" content="#0E1B26">
   <meta name="description" content="실제 낚시로 잡은 고기를 바다·민물로 나눠 모으는 멀티유저 낚시도감 — 도감·조과 인증 카드·수집왕/대물왕/조과왕 랭킹">
   <title>낚시도감</title>
-  <link rel="icon" href="/favicon.ico?v=20261228e" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261228e">
-  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=20261228e">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261228e">
-  <link rel="manifest" href="/manifest.webmanifest?v=20261228e">
+  <script>(function(){try{var t=localStorage.getItem('fdx_theme');if(!['light','ivory','dark','ocean'].includes(t))t='light';var d=document.documentElement;d.dataset.theme=t;d.style.colorScheme=(t==='dark'||t==='ocean')?'dark':'light';var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',{light:'#FFFFFF',ivory:'#FAF6EE',dark:'#0F1318',ocean:'#0B1822'}[t]);}catch(e){}})();</script>
+  <link rel="icon" href="/favicon.ico?v=20261228f" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261228f">
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=20261228f">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261228f">
+  <link rel="manifest" href="/manifest.webmanifest?v=20261228f">
   <link rel="preload" href="/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=20261228e">
+  <link rel="stylesheet" href="/styles.css?v=20261228f">
 </head>
 <body>
   <!-- ───────────── 로그인 / 회원가입 화면: 매거진 커버 + 크림 폼 ───────────── -->
   <main id="login-view" class="login-view" hidden>
+    <button type="button" id="login-theme-btn" class="login-theme-btn" aria-label="화면 스킨 바꾸기" title="화면 스킨 바꾸기">
+      <span class="login-theme-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span id="login-theme-label">라이트</span>
+    </button>
     <div class="login-shell">
       <section class="login-brand" aria-label="낚시도감 소개">
         <h1 class="cover-title">낚시도감</h1>
@@ -95,7 +100,7 @@
       <div class="topbar-inner">
         <a class="brand" href="#/dex" aria-label="낚시도감 도감 탭">
           <span class="brand-mark" aria-hidden="true">
-            <img src="/icons/icon-192.png?v=20261228e" alt="" width="28" height="28">
+            <img src="/icons/icon-192.png?v=20261228f" alt="" width="28" height="28">
           </span>
           <span class="brand-text">
             <span class="brand-name">낚시도감</span>
@@ -160,6 +165,6 @@
     <div class="noscript">낚시도감을 사용하려면 브라우저의 JavaScript를 켜 주세요.</div>
   </noscript>
 
-  <script type="module" src="/app.js?v=20261228e"></script>
+  <script type="module" src="/app.js?v=20261228f"></script>
 </body>
 </html>

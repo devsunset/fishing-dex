@@ -1,7 +1,7 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js?v=20261228e';
-import { readExifFromFile } from './exif.js?v=20261228e';
-import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228e';
+import { renderSilhouette } from './silhouettes.js?v=20261228f';
+import { readExifFromFile } from './exif.js?v=20261228f';
+import { renderBadgeEmblem, TIER_LABEL, TIER_ORDER } from './badges.js?v=20261228f';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -13,6 +13,51 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
 ));
 
 const WATER_LABEL = { sea: '바다', fresh: '민물' };
+
+/* ───────────────────────── 화면 스킨 (라이트·아이보리·다크·딥 오션) ───────────────────────── */
+
+const THEMES = [
+  { id: 'light', label: '라이트', color: '#FFFFFF' },
+  { id: 'ivory', label: '아이보리', color: '#FAF6EE' },
+  { id: 'dark', label: '다크', color: '#0F1318' },
+  { id: 'ocean', label: '딥 오션', color: '#0B1822' },
+];
+const THEME_STORAGE_KEY = 'fdx_theme';
+function normalizeTheme(v) {
+  return THEMES.some((t) => t.id === v) ? v : 'light';
+}
+function readStoredTheme() {
+  try { return localStorage.getItem(THEME_STORAGE_KEY); } catch { return null; }
+}
+function currentTheme() {
+  return normalizeTheme(document.documentElement.dataset.theme || readStoredTheme());
+}
+function themeMeta(id) {
+  return THEMES.find((t) => t.id === id) || THEMES[0];
+}
+function applyTheme(id, { persist = true } = {}) {
+  const t = normalizeTheme(id);
+  const meta = themeMeta(t);
+  document.documentElement.dataset.theme = t;
+  document.documentElement.style.colorScheme = (t === 'dark' || t === 'ocean') ? 'dark' : 'light';
+  if (persist) { try { localStorage.setItem(THEME_STORAGE_KEY, t); } catch { /* ignore */ } }
+  const mc = document.querySelector('meta[name="theme-color"]');
+  if (mc) mc.setAttribute('content', meta.color);
+  const lbl = document.getElementById('login-theme-label');
+  if (lbl) lbl.textContent = meta.label;
+  const ltBtn = document.getElementById('login-theme-btn');
+  if (ltBtn) ltBtn.setAttribute('aria-label', `화면 스킨 바꾸기 (지금: ${meta.label})`);
+  $$('[data-theme-opt]').forEach((btn) => {
+    const on = btn.dataset.themeOpt === t;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  return t;
+}
+function cycleTheme() {
+  const idx = THEMES.findIndex((t) => t.id === currentTheme());
+  return applyTheme(THEMES[(idx + 1) % THEMES.length].id);
+}
 
 /* 한국어 받침 판별 조사 (은/는, 이/가, 을/를, 과/와) */
 function hasBatchim(word) {
@@ -1733,6 +1778,7 @@ function newFormState({ species = null, water = null, editId = null } = {}) {
     photoExisting: false,
     photoMeta: null,
     pbContext: null,
+    ai: initialAiState(),
   };
 }
 
@@ -1779,6 +1825,178 @@ function renderPhotoPreview() {
   }
 }
 
+/* ───────────────────────── AI 어종 판별 ───────────────────────── */
+
+function initialAiState() {
+  return { status: 'idle', result: null, error: '', code: '' };
+}
+let aiRequestSeq = 0;
+let aiAvailableCache = null; // null: 미확인 · true/false
+
+async function ensureAiAvailable() {
+  if (aiAvailableCache != null) return aiAvailableCache;
+  try {
+    const res = await fetch('/api/health', { credentials: 'same-origin' });
+    const j = await res.json();
+    aiAvailableCache = !!(j && j.ai_identify);
+  } catch {
+    aiAvailableCache = false;
+  }
+  return aiAvailableCache;
+}
+
+function resetAiIdentify() {
+  aiRequestSeq += 1;
+  if (state.form) state.form.ai = initialAiState();
+  renderAiIdentifyCard();
+}
+
+function aiNotInDexRow(name, { primary = false } = {}) {
+  if (!name) return '';
+  if (primary) {
+    return `<button type="button" class="ai-new-species" data-ai-action="new-species" data-ai-name="${esc(name)}">
+      <span class="ai-new-plus" aria-hidden="true">+</span>
+      <span>도감에 없는 어종 같네요 · <b>‘${esc(name)}’</b> 새 어종으로 추가</span>
+    </button>`;
+  }
+  return `<button type="button" class="ai-new-link" data-ai-action="new-species" data-ai-name="${esc(name)}">도감에 없는 ‘${esc(name)}’ · 새 어종으로 추가</button>`;
+}
+
+function renderAiIdentifyCard() {
+  const form = state.form;
+  const box = $('#ai-identify');
+  if (!box) return;
+  if (!form || !form.photoBlob) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  const ai = form.ai || initialAiState();
+  box.hidden = false;
+
+  if (ai.status === 'loading') {
+    box.innerHTML = `<div class="ai-card is-loading" id="ai-card" aria-live="polite">
+      <div class="ai-card-head">
+        <span class="ai-card-title"><span class="ai-spinner" aria-hidden="true"></span>AI 어종 판별</span>
+        <span class="ai-card-meta">사진을 분석하는 중…</span>
+      </div>
+      <div class="ai-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+    </div>`;
+    return;
+  }
+
+  if (ai.status === 'off') {
+    box.innerHTML = `<div class="ai-card is-muted" id="ai-card">
+      <p class="ai-note">AI 어종 판별은 아직 준비 중입니다. 사진의 특징을 보고 직접 어종을 선택해 주세요.</p>
+    </div>`;
+    return;
+  }
+
+  if (ai.status === 'error') {
+    box.innerHTML = `<div class="ai-card is-error" id="ai-card" aria-live="polite">
+      <div class="ai-card-head">
+        <span class="ai-card-title">AI 어종 판별</span>
+        <button type="button" class="ai-retry" data-ai-action="retry">다시 판별</button>
+      </div>
+      <p class="ai-note">${esc(ai.error || '지금은 AI 판별을 사용할 수 없습니다. 잠시 후 다시 시도하거나 직접 어종을 선택해 주세요.')}</p>
+    </div>`;
+    return;
+  }
+
+  if (ai.status === 'done') {
+    const res = ai.result || {};
+    const cands = Array.isArray(res.candidates) ? res.candidates : [];
+    const notInDex = res.not_in_dex_name || '';
+    if (cands.length) {
+      const cards = cands.map((c) => {
+        const on = form.species && Number(form.species.id) === Number(c.species_id);
+        const conf = Math.max(0, Math.min(100, Number(c.confidence) || 0));
+        return `<button type="button" class="ai-cand${on ? ' is-active' : ''}" role="option" aria-selected="${on ? 'true' : 'false'}" data-ai-cand="${Number(c.species_id)}">
+          <span class="ai-cand-top">
+            <span class="ai-cand-name">${esc(c.name_ko)}</span>
+            <span class="ai-cand-water">${esc(WATER_LABEL[c.water_type] || '')}</span>
+            <span class="ai-cand-conf num">${conf}%</span>
+          </span>
+          <span class="ai-cand-bar" aria-hidden="true"><i style="width:${Math.max(4, conf)}%"></i></span>
+          ${c.reason ? `<span class="ai-cand-reason">${esc(c.reason)}</span>` : ''}
+        </button>`;
+      }).join('');
+      box.innerHTML = `<div class="ai-card is-done" id="ai-card" aria-live="polite">
+        <div class="ai-card-head">
+          <span class="ai-card-title">AI 어종 판별</span>
+          <button type="button" class="ai-retry" data-ai-action="retry">다시 판별</button>
+        </div>
+        <p class="ai-card-lead">가장 비슷한 어종이에요. 탭 한 번으로 바다/민물과 어종이 자동 선택됩니다.</p>
+        <div class="ai-cands" role="listbox" aria-label="AI 어종 후보">${cards}</div>
+        ${notInDex ? aiNotInDexRow(notInDex) : ''}
+      </div>`;
+      return;
+    }
+    if (notInDex) {
+      box.innerHTML = `<div class="ai-card is-done" id="ai-card" aria-live="polite">
+        <div class="ai-card-head">
+          <span class="ai-card-title">AI 어종 판별</span>
+          <button type="button" class="ai-retry" data-ai-action="retry">다시 판별</button>
+        </div>
+        <p class="ai-card-lead">도감 135종 밖의 어종으로 보여요.</p>
+        ${aiNotInDexRow(notInDex, { primary: true })}
+      </div>`;
+      return;
+    }
+    box.innerHTML = `<div class="ai-card is-done" id="ai-card" aria-live="polite">
+      <div class="ai-card-head">
+        <span class="ai-card-title">AI 어종 판별</span>
+        <button type="button" class="ai-retry" data-ai-action="retry">다시 판별</button>
+      </div>
+      <p class="ai-note">사진에서 물고기를 또렷하게 찾지 못했어요. 물고기가 크게 보이는 다른 사진으로 다시 시도하거나 직접 어종을 선택해 주세요.</p>
+    </div>`;
+    return;
+  }
+
+  box.hidden = true;
+  box.innerHTML = '';
+}
+
+async function startAiIdentify() {
+  const form = state.form;
+  if (!form || !form.photoBlob) return;
+  const seq = ++aiRequestSeq;
+  form.ai = { status: 'loading', result: null, error: '', code: '' };
+  renderAiIdentifyCard();
+
+  const available = await ensureAiAvailable();
+  if (seq !== aiRequestSeq || state.form !== form) return;
+  if (!available) {
+    form.ai = { status: 'off', result: null, error: '', code: 'AI_NOT_CONFIGURED' };
+    renderAiIdentifyCard();
+    return;
+  }
+
+  const fd = new FormData();
+  const ext = form.photoBlob.type === 'image/webp' ? 'webp' : form.photoBlob.type === 'image/png' ? 'png' : 'jpg';
+  fd.append('file', form.photoBlob, `identify.${ext}`);
+  if (form.water === 'sea' || form.water === 'fresh') fd.append('water', form.water);
+  try {
+    const res = await api('/api/identify', { method: 'POST', body: fd });
+    if (seq !== aiRequestSeq || state.form !== form) return;
+    form.ai = { status: 'done', result: res, error: '', code: '' };
+    renderAiIdentifyCard();
+  } catch (err) {
+    if (seq !== aiRequestSeq || state.form !== form) return;
+    const status = err && err.status;
+    const serverMsg = err && err.data && typeof err.data.error === 'string' ? err.data.error : '';
+    let msg = serverMsg;
+    if (status === 429 && !serverMsg) msg = '오늘 무료 AI 판별 한도를 잠시 초과했습니다. 잠시 후 다시 시도하거나 직접 선택해 주세요.';
+    else if (!serverMsg) msg = '지금은 AI 판별을 사용할 수 없습니다. 잠시 후 다시 시도하거나 직접 어종을 선택해 주세요.';
+    if (status === 503 && err.data && err.data.code === 'AI_NOT_CONFIGURED') {
+      form.ai = { status: 'off', result: null, error: '', code: 'AI_NOT_CONFIGURED' };
+    } else {
+      form.ai = { status: 'error', result: null, error: msg, code: (err && err.data && err.data.code) || '' };
+    }
+    renderAiIdentifyCard();
+  }
+}
+
 function renderSelectedSpecies() {
   const form = state.form;
   const view = $('#view-add');
@@ -1821,6 +2039,7 @@ function renderSelectedSpecies() {
     form.species = null;
     form.speciesQuery = '';
     renderSelectedSpecies();
+    renderAiIdentifyCard();
     updateLegalBanner();
     const input = $('#species-search');
     if (input) { input.value = ''; input.focus(); }
@@ -1885,6 +2104,7 @@ function selectFormSpeciesById(id) {
   const input = $('#species-search');
   if (input) input.value = '';
   renderSelectedSpecies();
+  renderAiIdentifyCard();
   updateLegalBanner();
 }
 
@@ -1940,113 +2160,137 @@ function addViewSkeleton() {
   const form = state.form;
   const isEdit = form.mode === 'edit';
   return `
-  <form id="catch-form" class="form-card accent-${form.water}" novalidate>
-    <div class="view-head">
-      <h1 class="view-title">${isEdit ? '기록 수정' : '조과 등록'}</h1>
-      <p class="view-sub">${isEdit ? '내용을 고친 뒤 저장해 주세요.' : '사진을 고르면 촬영일시·위치를 자동으로 채워 드립니다.'}</p>
+  <form id="catch-form" class="form-card add-form accent-${form.water}" novalidate>
+    <div class="view-head add-head">
+      <div class="add-head-text">
+        <span class="add-kicker">${isEdit ? 'FIELD NOTE · EDIT' : 'FIELD NOTE · NEW CATCH'}</span>
+        <h1 class="view-title">${isEdit ? '기록 수정' : '조과 등록'}</h1>
+        <p class="view-sub">${isEdit ? '내용을 고친 뒤 저장해 주세요.' : '사진을 고르면 촬영일시·위치를 자동으로 채우고, AI가 어종 후보를 찾아 드립니다.'}</p>
+      </div>
     </div>
 
-    <section class="form-section">
-      <div>
-        <span class="section-label">사진</span>
-        <input id="photo-input" class="visually-hidden" type="file" accept="image/*,.heic,.heif">
-        <label for="photo-input" id="photo-drop" class="photo-drop">
-          <span class="vf" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span class="photo-drop-icon">${ICONS.camera}</span>
-          <span class="photo-drop-title">사진 선택</span>
-          <span class="photo-drop-hint">EXIF 촬영일시·위치 자동 입력 · 고효율(HEIC) 사진 자동 변환</span>
-        </label>
-        <div id="photo-preview-box" class="photo-preview" hidden>
-          <img id="photo-preview-img" alt="선택한 사진 미리보기">
-          <div class="photo-preview-actions">
-            <label for="photo-input" class="btn btn-outline btn-sm">사진 바꾸기</label>
-            <button type="button" id="photo-remove" class="btn btn-quiet btn-sm">사진 빼기</button>
+    <div class="add-layout">
+      <aside class="add-col add-col-media">
+        <section class="add-card photo-card" aria-label="사진과 AI 어종 판별">
+          <div class="add-card-head">
+            <span class="section-label">사진</span>
+            <span class="add-step">01</span>
           </div>
-        </div>
-        <p id="photo-status" class="photo-status" hidden></p>
-      </div>
-    </section>
+          <input id="photo-input" class="visually-hidden" type="file" accept="image/*,.heic,.heif">
+          <label for="photo-input" id="photo-drop" class="photo-drop">
+            <span class="photo-drop-icon">${ICONS.camera}</span>
+            <span class="photo-drop-title">사진 선택</span>
+            <span class="photo-drop-hint">EXIF 촬영일시·위치 자동 입력 · 고효율(HEIC) 자동 변환</span>
+          </label>
+          <div id="photo-preview-box" class="photo-preview" hidden>
+            <img id="photo-preview-img" alt="선택한 사진 미리보기">
+            <div class="photo-preview-actions">
+              <label for="photo-input" class="btn btn-outline btn-sm">사진 바꾸기</label>
+              <button type="button" id="photo-remove" class="btn btn-quiet btn-sm">사진 빼기</button>
+            </div>
+          </div>
+          <div id="ai-identify" class="ai-identify" hidden></div>
+          <p id="photo-status" class="photo-status" hidden></p>
+        </section>
+      </aside>
 
-    <section class="form-section">
-      <div>
-        <span class="section-label">바다 / 민물</span>
-        <div class="water-switch compact" role="group" aria-label="바다/민물 선택">
-          <button type="button" class="water-btn ${form.water === 'sea' ? 'is-active' : ''}" data-water="sea">바다</button>
-          <button type="button" class="water-btn ${form.water === 'fresh' ? 'is-active' : ''}" data-water="fresh">민물</button>
-        </div>
-      </div>
-      <div>
-        <label class="section-label" for="species-search">어종</label>
-        <div id="selected-species" class="selected-species" hidden></div>
-        <div id="species-search-box" class="search-box">
-          <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
-          <input id="species-search" class="input search-input" type="search" placeholder="어종명 검색 (초성 가능 · 예: ㄱㅇ)" autocomplete="off" enterkeyhint="search">
-        </div>
-        <p id="species-results-hint" class="species-results-hint" hidden></p>
-        <ul id="species-results" class="species-results" role="listbox" aria-label="어종 검색 결과"></ul>
-        <button type="button" id="species-add-custom" class="species-add-custom" hidden>찾는 어종이 없나요? <b>새 어종 직접 추가</b></button>
-      </div>
-    </section>
+      <div class="add-col add-col-fields">
+        <section class="add-card" aria-label="수역과 어종">
+          <div class="add-card-head">
+            <span class="section-label">수역 · 어종</span>
+            <span class="add-step">02</span>
+          </div>
+          <div class="add-field-block">
+            <span class="section-label sub-label">바다 / 민물</span>
+            <div class="water-switch compact" role="group" aria-label="바다/민물 선택">
+              <button type="button" class="water-btn ${form.water === 'sea' ? 'is-active' : ''}" data-water="sea">바다</button>
+              <button type="button" class="water-btn ${form.water === 'fresh' ? 'is-active' : ''}" data-water="fresh">민물</button>
+            </div>
+          </div>
+          <div class="add-field-block">
+            <label class="section-label sub-label" for="species-search">어종</label>
+            <div id="selected-species" class="selected-species" hidden></div>
+            <div id="species-search-box" class="search-box">
+              <span class="search-icon" aria-hidden="true">${ICONS.search}</span>
+              <input id="species-search" class="input search-input" type="search" placeholder="어종명 검색 (초성 가능 · 예: ㄱㅇ)" autocomplete="off" enterkeyhint="search">
+            </div>
+            <p id="species-results-hint" class="species-results-hint" hidden></p>
+            <ul id="species-results" class="species-results" role="listbox" aria-label="어종 검색 결과"></ul>
+            <button type="button" id="species-add-custom" class="species-add-custom" hidden>찾는 어종이 없나요? <b>새 어종 직접 추가</b></button>
+          </div>
+        </section>
 
-    <div id="legal-banner" class="legal-banner" hidden></div>
+        <div id="legal-banner" class="legal-banner" hidden></div>
 
-    <section class="form-section">
-      <div class="field">
-        <label class="section-label" for="f-caught-at">날짜 · 시간</label>
-        <button type="button" id="f-caught-at" class="input cdrop-trigger datetime-trigger num" aria-haspopup="dialog" aria-label="날짜 · 시간 선택">
-          <span class="cdrop-label" id="f-caught-at-label-text"></span>
-          <svg class="cdrop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-        </button>
-      </div>
-      <div class="field-grid two">
-        <div class="field">
-          <label class="section-label" for="f-length">체장 (cm)</label>
-          <input id="f-length" class="input num" type="number" inputmode="decimal" step="0.1" min="0" max="300" placeholder="예: 32.5" value="${esc(form.lengthCm)}">
-        </div>
-      <div class="field">
-        <label class="section-label" for="f-weight">무게 (kg) <span class="optional">선택</span></label>
-        <input id="f-weight" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="500" placeholder="예: 0.8" value="${esc(form.weightKg)}">
-      </div>
-      </div>
-    </section>
+        <section class="add-card" aria-label="촬영 일시와 크기">
+          <div class="add-card-head">
+            <span class="section-label">촬영 일시 · 크기</span>
+            <span class="add-step">03</span>
+          </div>
+          <div class="add-field-block">
+            <label class="section-label sub-label" for="f-caught-at">날짜 · 시간</label>
+            <button type="button" id="f-caught-at" class="input cdrop-trigger datetime-trigger num" aria-haspopup="dialog" aria-label="날짜 · 시간 선택">
+              <span class="cdrop-label" id="f-caught-at-label-text"></span>
+              <svg class="cdrop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
+          <div class="field-grid two">
+            <div class="field">
+              <label class="section-label sub-label" for="f-length">체장 (cm)</label>
+              <input id="f-length" class="input num" type="number" inputmode="decimal" step="0.1" min="0" max="300" placeholder="예: 32.5" value="${esc(form.lengthCm)}">
+            </div>
+            <div class="field">
+              <label class="section-label sub-label" for="f-weight">무게 (kg) <span class="optional">선택</span></label>
+              <input id="f-weight" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="500" placeholder="예: 0.8" value="${esc(form.weightKg)}">
+            </div>
+          </div>
+        </section>
 
-    <section class="form-section">
-      <div class="field">
-        <label class="section-label" for="f-bait">채비 · 미끼</label>
-        <div class="suggest-field">
-          <input id="f-bait" class="input" type="text" maxlength="100" placeholder="예: 생새우, 지그헤드" autocomplete="off" value="${esc(form.bait)}">
-          <div id="f-bait-suggest" class="inline-suggest" role="listbox" aria-label="미끼·채비 추천" hidden></div>
-        </div>
-      </div>
-      <div class="field">
-        <label class="section-label" for="f-spot">포인트명</label>
-        <div class="suggest-field">
-          <input id="f-spot" class="input" type="text" maxlength="80" placeholder="예: 시화방조제, 영흥도 진두항" autocomplete="off" value="${esc(form.spotName)}">
-          <div id="f-spot-suggest" class="inline-suggest" role="listbox" aria-label="포인트 추천" hidden></div>
-        </div>
-      </div>
-      <div class="field">
-        <span class="section-label">좌표 <span class="optional">선택 · EXIF 또는 현재 위치</span></span>
-        <div class="coords-row">
-          <button type="button" id="geo-btn" class="btn btn-outline">현재 위치 가져오기</button>
-          <button type="button" id="geo-clear" class="btn btn-quiet" ${form.lat != null && form.lng != null ? '' : 'hidden'}>좌표 지우기</button>
-        </div>
-        <div class="coords-inputs">
-          <input id="f-lat" class="input num" type="number" step="0.000001" min="-90" max="90" inputmode="decimal" placeholder="위도 (lat)" aria-label="위도" value="${form.lat != null ? esc(form.lat) : ''}">
-          <input id="f-lng" class="input num" type="number" step="0.000001" min="-180" max="180" inputmode="decimal" placeholder="경도 (lng)" aria-label="경도" value="${form.lng != null ? esc(form.lng) : ''}">
-        </div>
-        <p id="geo-status" class="field-hint" hidden></p>
-      </div>
-      <div class="field">
-        <label class="section-label" for="f-memo">메모 <span class="optional">선택</span></label>
-        <textarea id="f-memo" class="input textarea" rows="2" maxlength="1000" placeholder="날씨, 조황, 채비 팁 등">${esc(form.memo)}</textarea>
-      </div>
-    </section>
+        <section class="add-card" aria-label="채비와 장소">
+          <div class="add-card-head">
+            <span class="section-label">채비 · 포인트 · 메모</span>
+            <span class="add-step">04</span>
+          </div>
+          <div class="add-field-block">
+            <label class="section-label sub-label" for="f-bait">채비 · 미끼</label>
+            <div class="suggest-field">
+              <input id="f-bait" class="input" type="text" maxlength="100" placeholder="예: 생새우, 지그헤드" autocomplete="off" value="${esc(form.bait)}">
+              <div id="f-bait-suggest" class="inline-suggest" role="listbox" aria-label="미끼·채비 추천" hidden></div>
+            </div>
+          </div>
+          <div class="add-field-block">
+            <label class="section-label sub-label" for="f-spot">포인트명</label>
+            <div class="suggest-field">
+              <input id="f-spot" class="input" type="text" maxlength="80" placeholder="예: 시화방조제, 영흥도 진두항" autocomplete="off" value="${esc(form.spotName)}">
+              <div id="f-spot-suggest" class="inline-suggest" role="listbox" aria-label="포인트 추천" hidden></div>
+            </div>
+          </div>
+          <div class="add-field-block">
+            <span class="section-label sub-label">좌표 <span class="optional">선택 · EXIF 또는 현재 위치</span></span>
+            <div class="coords-block">
+              <div class="coords-inputs">
+                <input id="f-lat" class="input num" type="number" step="0.000001" min="-90" max="90" inputmode="decimal" placeholder="위도 (lat)" aria-label="위도" value="${form.lat != null ? esc(form.lat) : ''}">
+                <input id="f-lng" class="input num" type="number" step="0.000001" min="-180" max="180" inputmode="decimal" placeholder="경도 (lng)" aria-label="경도" value="${form.lng != null ? esc(form.lng) : ''}">
+              </div>
+              <div class="coords-row">
+                <button type="button" id="geo-btn" class="btn btn-outline btn-geo">현재 위치 가져오기</button>
+                <button type="button" id="geo-clear" class="btn btn-quiet" ${form.lat != null && form.lng != null ? '' : 'hidden'}>좌표 지우기</button>
+              </div>
+            </div>
+            <p id="geo-status" class="field-hint" hidden></p>
+          </div>
+          <div class="add-field-block">
+            <label class="section-label sub-label" for="f-memo">메모 <span class="optional">선택</span></label>
+            <textarea id="f-memo" class="input textarea" rows="3" maxlength="1000" placeholder="날씨, 조황, 채비 팁 등">${esc(form.memo)}</textarea>
+          </div>
+        </section>
 
-    <p id="form-error" class="form-error" role="alert" hidden></p>
-    <div class="form-actions">
-      <button type="submit" id="catch-submit" class="btn btn-primary btn-block btn-lg">${isEdit ? '수정 저장하기' : '도감에 등록하기'}</button>
-      ${isEdit ? '<button type="button" id="catch-cancel" class="btn btn-quiet btn-block">수정 취소</button>' : ''}
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+        <div class="form-actions add-actions">
+          <button type="submit" id="catch-submit" class="btn btn-primary btn-block btn-lg">${isEdit ? '수정 저장하기' : '도감에 등록하기'}</button>
+          ${isEdit ? '<button type="button" id="catch-cancel" class="btn btn-quiet btn-block">수정 취소</button>' : ''}
+        </div>
+      </div>
     </div>
   </form>`;
 }
@@ -2060,6 +2304,7 @@ function renderAddView() {
   bindAddEvents();
   updateCaughtAtDisplay();
   renderPhotoPreview();
+  renderAiIdentifyCard();
   renderSelectedSpecies();
   renderFormSpeciesResults();
   updateLegalBanner();
@@ -2134,7 +2379,29 @@ function bindAddEvents() {
     form.photoExisting = false;
     form.photoMeta = null;
     renderPhotoPreview();
+    resetAiIdentify();
     photoStatus('');
+  });
+
+  // AI 어종 판별 카드 — 후보 탭 선택 · 다시 판별 · 새 어종 추가
+  const aiBox = $('#ai-identify', view);
+  if (aiBox) aiBox.addEventListener('click', (e) => {
+    const retryBtn = e.target.closest('[data-ai-action="retry"]');
+    if (retryBtn) { if (form.photoBlob) startAiIdentify(); return; }
+    const addNew = e.target.closest('[data-ai-action="new-species"]');
+    if (addNew) {
+      openNewSpeciesModal({
+        defaultWater: form.water,
+        defaultName: addNew.dataset.aiName || '',
+        onCreated: (item) => selectFormSpeciesById(item.id),
+      });
+      return;
+    }
+    const cand = e.target.closest('[data-ai-cand]');
+    if (cand) {
+      const id = Number(cand.dataset.aiCand);
+      if (Number.isFinite(id)) selectFormSpeciesById(id);
+    }
   });
 
   // water
@@ -2149,6 +2416,7 @@ function bindAddEvents() {
       view.classList.toggle('accent-fresh', w === 'fresh');
       $$('.water-btn', view).forEach((b) => b.classList.toggle('is-active', b.dataset.water === w));
       renderSelectedSpecies();
+      renderAiIdentifyCard();
       renderFormSpeciesResults();
       updateLegalBanner();
     });
@@ -2332,7 +2600,7 @@ function withTimeout(promise, ms, message) {
 
 // heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
 // (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
-const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228e';
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228f';
 let heicToModule = null;
 function loadHeicTo() {
   if (!heicToModule) {
@@ -2608,10 +2876,13 @@ async function handlePhotoFile(file) {
     source = makeMemoryBlob(rawBuf, info.mime, file.name);
   }
 
+  form.ai = initialAiState();
+  aiRequestSeq += 1;
+  // EXIF 는 HEIC 원본도 포함해 메모리 복사본(exifBlob)에서 읽는다 — content:// 핸들 재사용 방지.
+  // JPEG 는 APP1, HEIC 는 ISO BMFF 의 Exif 아이템에서 촬영일시·GPS 를 찾는다 (exif.js).
   let exif = { found: false, dateTime: null, lat: null, lng: null };
-  if (!convertedFromHeic) {
-    // EXIF 도 원본 File 이 아닌 메모리 복사본(Blob)에서 읽는다 — content:// 핸들 재사용 방지
-    const exifBlob = rawBuf ? new Blob([rawBuf], { type: info.mime || 'image/jpeg' }) : file;
+  {
+    const exifBlob = rawBuf ? new Blob([rawBuf], { type: info.isHeic ? 'image/heic' : (info.mime || 'image/jpeg') }) : file;
     try { exif = await readExifFromFile(exifBlob); } catch { exif = { found: false, dateTime: null, lat: null, lng: null }; }
   }
 
@@ -2657,6 +2928,8 @@ async function handlePhotoFile(file) {
   parts.push(`${resized.width}×${resized.height}`, kb);
   photoStatus(parts.join(' · '));
   updateLegalBanner();
+  renderAiIdentifyCard();
+  startAiIdentify();
 }
 
 async function uploadPhotoBlob(blob) {
@@ -3279,7 +3552,7 @@ const SHAPE_OPTIONS = [
   ['catfish', '메기형', '메기·동자개·가물치'],
 ];
 
-function openNewSpeciesModal({ defaultWater = 'sea', defaultCategory = '', onCreated = null } = {}) {
+function openNewSpeciesModal({ defaultWater = 'sea', defaultCategory = '', defaultName = '', onCreated = null } = {}) {
   const root = $('#modal-root');
   if (!root) return;
   const local = { water: defaultWater === 'fresh' ? 'fresh' : 'sea', shape: 'fusiform', saving: false };
@@ -3295,7 +3568,7 @@ function openNewSpeciesModal({ defaultWater = 'sea', defaultCategory = '', onCre
       <div class="ns-preview" id="ns-preview" aria-hidden="true"></div>
       <div class="field">
         <label class="section-label" for="ns-name">어종명 <span class="req">필수</span></label>
-        <input id="ns-name" class="input" type="text" maxlength="40" placeholder="예: 만새기, 보라돌돔" autocomplete="off" required>
+        <input id="ns-name" class="input" type="text" maxlength="40" placeholder="예: 만새기, 보라돌돔" autocomplete="off" value="${esc(defaultName)}" required>
       </div>
       <div class="field-grid two">
         <div class="field">
@@ -4022,6 +4295,7 @@ async function openProfileModal() {
   const sum = state.meSummary || { total_catches: 0, species_caught: 0 };
   const rankNow = state.rankSummary;
   const rankLabel = !me.show_in_ranking ? '비공개' : (rankNow && rankNow.rank != null ? `${rankNow.rank}위` : '—');
+  const curTheme = currentTheme();
   const root = $('#modal-root');
   root.innerHTML = `
     <div class="modal-card profile-modal" role="dialog" aria-modal="true" aria-label="내 프로필">
@@ -4037,6 +4311,16 @@ async function openProfileModal() {
         <div class="pf-stat"><span class="pf-stat-num num" id="pf-stat-catches">${sum.total_catches}</span><span class="pf-stat-label">총 기록</span></div>
         <div class="pf-stat"><span class="pf-stat-num num" id="pf-stat-species">${sum.species_caught}</span><span class="pf-stat-label">등록 어종</span></div>
         <div class="pf-stat"><span class="pf-stat-num num" id="pf-stat-rank">${esc(rankLabel)}</span><span class="pf-stat-label">수집왕</span></div>
+      </div>
+
+      <div class="pf-section pf-theme" aria-label="화면 스킨">
+        <span class="section-label">화면 스킨</span>
+        <div class="theme-grid" role="radiogroup" aria-label="화면 스킨 선택">
+          ${THEMES.map((t) => `<button type="button" class="theme-opt theme-opt-${t.id}${curTheme === t.id ? ' is-active' : ''}" data-theme-opt="${t.id}" role="radio" aria-checked="${curTheme === t.id ? 'true' : 'false'}">
+            <span class="theme-swatch" aria-hidden="true"><i></i><i></i><b></b></span>
+            <span class="theme-opt-label">${esc(t.label)}</span>
+          </button>`).join('')}
+        </div>
       </div>
 
       <div class="pf-section pf-badges" aria-label="대표 뱃지">
@@ -4097,6 +4381,12 @@ async function openProfileModal() {
 
   $('#pf-close', root).addEventListener('click', closeModal);
   bindPwToggles(root);
+  $$('[data-theme-opt]', root).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = applyTheme(btn.dataset.themeOpt);
+      toast(`화면 스킨을 ${withJosa(themeMeta(next).label, '으로/로')} 바꿨습니다.`, 1800);
+    });
+  });
 
   root.querySelectorAll('[data-pf-badge]').forEach((el) => {
     el.addEventListener('click', () => {
@@ -4207,6 +4497,8 @@ function bindStaticEvents() {
     if (el) el.addEventListener('input', () => setFieldError(id, errId, ''));
   });
   $('#profile-btn').addEventListener('click', openProfileModal);
+  const loginThemeBtn = $('#login-theme-btn');
+  if (loginThemeBtn) loginThemeBtn.addEventListener('click', () => cycleTheme());
   $('#drawer-backdrop').addEventListener('click', closeDrawer);
   window.addEventListener('hashchange', () => { closeActiveDropdown(); route(); });
   document.addEventListener('keydown', (e) => {
@@ -4217,6 +4509,7 @@ function bindStaticEvents() {
 }
 
 async function boot() {
+  applyTheme(currentTheme(), { persist: false });
   bindStaticEvents();
   fillLoginCollage();
   try {
