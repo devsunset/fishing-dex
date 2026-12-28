@@ -1,6 +1,6 @@
 // fishing-dex — 낚시도감 프런트엔드 (바닐라 ES 모듈)
-import { renderSilhouette } from './silhouettes.js';
-import { readExifFromFile } from './exif.js';
+import { renderSilhouette } from './silhouettes.js?v=20261228b';
+import { readExifFromFile } from './exif.js?v=20261228b';
 
 /* ───────────────────────── 기본 유틸 ───────────────────────── */
 
@@ -1085,11 +1085,12 @@ function newFormState({ species = null, water = null, editId = null } = {}) {
 function photoStatus(text, isError = false) {
   const el = $('#photo-status');
   if (!el) return;
-  if (!text) { el.hidden = true; el.textContent = ''; return; }
+  el.classList.add('photo-status');
+  el.classList.remove('form-error');
+  if (!text) { el.hidden = true; el.textContent = ''; el.classList.remove('is-error'); return; }
   el.hidden = false;
   el.textContent = text;
-  el.classList.toggle('form-error', isError);
-  el.classList.toggle('photo-status', !isError);
+  el.classList.toggle('is-error', !!isError);
 }
 
 function geoStatus(text) {
@@ -1194,7 +1195,7 @@ function renderFormSpeciesResults() {
         <span class="sr-name">${esc(s.name_ko)}</span>
         <span class="sr-meta">${esc(s.category)}${s.name_en ? ` · ${esc(s.name_en)}` : ''}</span>
       </span>
-      <span class="sr-pb num">${s.caught ? (s.pb_cm != null ? `PB ${fmtCm(s.pb_cm)}cm` : `${s.catch_count}마리`) : '미등록'}</span>
+      ${s.caught ? `<span class="sr-pb num">${s.pb_cm != null ? `PB ${fmtCm(s.pb_cm)}cm` : `${s.catch_count}마리`}</span>` : ''}
     </button></li>`;
   }).join('');
 }
@@ -1279,13 +1280,13 @@ function addViewSkeleton() {
 
     <section class="form-section">
       <div>
-        <span class="section-label">사진 <span class="optional">선택</span></span>
-        <input id="photo-input" class="visually-hidden" type="file" accept="image/*">
+        <span class="section-label">사진</span>
+        <input id="photo-input" class="visually-hidden" type="file" accept="image/*,.heic,.heif">
         <label for="photo-input" id="photo-drop" class="photo-drop">
           <span class="vf" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <span class="photo-drop-icon">${ICONS.camera}</span>
           <span class="photo-drop-title">사진 선택</span>
-          <span class="photo-drop-hint">EXIF 촬영일시·GPS 자동 입력 · 긴 변 1200px로 자동 축소</span>
+          <span class="photo-drop-hint">EXIF 촬영일시·위치 자동 입력 · 고효율(HEIC) 사진 자동 변환</span>
         </label>
         <div id="photo-preview-box" class="photo-preview" hidden>
           <img id="photo-preview-img" alt="선택한 사진 미리보기">
@@ -1542,25 +1543,143 @@ function requestGeolocation() {
   );
 }
 
-/* 사진: EXIF 파싱 → 리사이즈(1200px, 0.82 WebP/JPEG, 700KB 가드) */
+/* 사진: HEIC 감지·자동 변환 → EXIF 파싱 → 리사이즈(1200px, 0.82 WebP/JPEG, 700KB 가드) */
 
-function loadImageSource(file) {
-  if ('createImageBitmap' in window) {
-    return createImageBitmap(file, { imageOrientation: 'from-image' })
-      .catch(() => createImageBitmap(file))
-      .catch(() => loadImageElement(file));
-  }
-  return loadImageElement(file);
+// 삼성 갤럭시 '고효율 사진' 등 HEIC/HEIF — 안드로이드 크롬은 네이티브 디코딩을 못 한다.
+const HEIC_MIME_RE = /^image\/hei[cf]/i;
+const HEIC_EXT_RE = /\.(?:heic|heif)$/i;
+const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1']);
+const HEIC_FAIL_MESSAGE = 'HEIC(고효율) 사진 변환에 실패했습니다. 다른 사진(JPG/PNG)을 선택하거나 카메라 설정 → 고효율 사진 끄기를 이용해 주세요.';
+
+function asciiAt(bytes, start, len) {
+  let out = '';
+  const end = Math.min(bytes.length, start + len);
+  for (let i = start; i < end; i++) out += String.fromCharCode(bytes[i]);
+  return out;
 }
-function loadImageElement(file) {
+
+// 매직 바이트로 실제 이미지 형식 추정 — 안드로이드 파일 선택기는 file.type 이 빈 문자열("")인 경우가 잦다.
+function sniffImageBytes(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return { kind: 'jpeg', mime: 'image/jpeg' };
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) return { kind: 'png', mime: 'image/png' };
+  if (bytes.length >= 12 && asciiAt(bytes, 0, 4) === 'RIFF' && asciiAt(bytes, 8, 4) === 'WEBP') return { kind: 'webp', mime: 'image/webp' };
+  if (bytes.length >= 6 && asciiAt(bytes, 0, 4) === 'GIF8') return { kind: 'gif', mime: 'image/gif' };
+  if (bytes.length >= 12 && asciiAt(bytes, 4, 4) === 'ftyp') {
+    const brand = asciiAt(bytes, 8, 4).toLowerCase();
+    if (HEIC_BRANDS.has(brand)) return { kind: 'heic', mime: 'image/heic', brand };
+  }
+  return null;
+}
+
+// MIME(heic/heif) · 확장자(.heic/.heif) · 매직 바이트(ftyp+브랜드) 3중 HEIC 감지
+async function inspectPhotoFile(file) {
+  const name = String(file.name || '').toLowerCase();
+  const type = String(file.type || '').toLowerCase();
+  let head = null;
+  try { head = new Uint8Array(await file.slice(0, 64).arrayBuffer()); } catch { /* ignore */ }
+  const sniff = sniffImageBytes(head);
+  const isHeic = HEIC_MIME_RE.test(type) || HEIC_EXT_RE.test(name) || (sniff && sniff.kind === 'heic');
+  let mime = null;
+  if (!isHeic) {
+    if (type.startsWith('image/')) mime = type;
+    else if (sniff && sniff.kind !== 'heic') mime = sniff.mime;
+  }
+  return { isHeic, mime, sniff, type };
+}
+
+function fileSizeLabel(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+  return `${Math.max(1, Math.round(n / 1024))}KB`;
+}
+
+function describePhotoFile(file, info) {
+  const raw = (info && (info.type || info.mime)) || file.type || (info && info.sniff && info.sniff.mime) || '';
+  return `형식: ${raw || '알 수 없음'} · 크기: ${fileSizeLabel(file.size)}`;
+}
+
+function withTimeout(promise, ms, message) {
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
+    const timer = setTimeout(() => reject(new Error(message || 'timeout')), ms);
+    Promise.resolve(promise).then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (err) => { clearTimeout(timer); reject(err); },
+    );
+  });
+}
+
+// heic-to CSP 빌드(libheif asm.js, 약 3.2MB)는 HEIC 사진을 고를 때만 동적 import — 일반 사용자 로딩 영향 0
+// (eval/new Function 없이 동작하는 CSP 빌드라 script-src 'self' 를 그대로 유지한다. worker-src blob: 필요)
+const HEIC_CONVERTER_URL = '/vendor/heic-to.csp.js?v=20261228b';
+let heicToModule = null;
+function loadHeicTo() {
+  if (!heicToModule) {
+    heicToModule = import(HEIC_CONVERTER_URL).catch((err) => { heicToModule = null; throw err; });
+  }
+  return heicToModule;
+}
+
+async function convertHeicToJpeg(file) {
+  const mod = await withTimeout(loadHeicTo(), 20000, 'heic converter load timeout');
+  const out = await withTimeout(mod.heicTo({ blob: file, type: 'image/jpeg', quality: 0.92 }), 60000, 'heic conversion timeout');
+  const blob = Array.isArray(out) ? out[0] : out;
+  if (!blob || !blob.size) throw new Error('empty heic output');
+  const base = String(file.name || 'photo').replace(HEIC_EXT_RE, '') || 'photo';
+  const type = blob.type || 'image/jpeg';
+  try {
+    return new File([blob], `${base}.jpg`, { type });
+  } catch {
+    return new Blob([blob], { type });
+  }
+}
+
+function loadImageElement(blob) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이미지를 읽지 못했습니다.')); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image element decode failed')); };
     img.src = url;
   });
 }
+
+function loadImageElementFromDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('image dataurl decode failed'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error('FileReader failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
+// 4단계 폴백: 축소 디코딩 createImageBitmap → 일반 createImageBitmap → Image(objectURL) → FileReader(dataURL)
+async function loadImageSource(blob) {
+  const decodeResized = () => createImageBitmap(blob, { imageOrientation: 'from-image', resizeWidth: 1600, resizeQuality: 'high' });
+  const decodePlain = () => createImageBitmap(blob, { imageOrientation: 'from-image' })
+    .catch(() => createImageBitmap(blob));
+  const attempts = [];
+  if ('createImageBitmap' in window) {
+    // 큰 사진(≥2MB)은 50MP·200MP 원본의 OOM/디코더 한도를 피하도록 축소 디코딩을 먼저 시도한다.
+    if ((blob.size || 0) >= 2 * 1024 * 1024) attempts.push(decodeResized, decodePlain);
+    else attempts.push(decodePlain, decodeResized);
+  }
+  attempts.push(() => loadImageElement(blob), () => loadImageElementFromDataUrl(blob));
+  let lastError = null;
+  for (const attempt of attempts) {
+    try {
+      const src = await attempt();
+      if (src) return src;
+    } catch (err) { lastError = err; }
+  }
+  throw lastError || new Error('decode failed');
+}
+
 function canvasToBlob(canvas, type, quality) {
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b), type, quality));
 }
@@ -1592,19 +1711,40 @@ async function resizeImageFile(file, maxSide = 1200, quality = 0.82) {
     const next = await canvasToBlob(canvas, type, q);
     if (next) blob = next;
   }
-  if (!blob) throw new Error('사진을 변환하지 못했습니다.');
+  if (!blob) throw new Error('photo encode failed');
   return { blob, width: w, height: h, quality: q };
 }
 
 async function handlePhotoFile(file) {
-  if (!file.type || !file.type.startsWith('image/')) {
-    photoStatus('이미지 파일만 선택할 수 있습니다.', true);
-    return;
-  }
   const form = state.form;
   photoStatus('사진을 준비하는 중…');
+  let info = { isHeic: false, mime: file.type || '', sniff: null, type: String(file.type || '').toLowerCase() };
+  try { info = await inspectPhotoFile(file); } catch { /* ignore */ }
+
+  let source = file;
+  let convertedFromHeic = false;
+  if (info.isHeic) {
+    photoStatus('HEIC(고효율) 사진을 JPG로 변환하는 중…');
+    try {
+      source = await convertHeicToJpeg(file);
+      convertedFromHeic = true;
+    } catch (err) {
+      console.warn('[photo] HEIC 변환 실패', err);
+      photoStatus(HEIC_FAIL_MESSAGE, true);
+      return;
+    }
+  } else if (!info.mime || !info.mime.startsWith('image/')) {
+    photoStatus(`이미지 파일만 선택할 수 있습니다. (${describePhotoFile(file, info)})`, true);
+    return;
+  } else if (info.type !== info.mime) {
+    // file.type 이 빈 문자열("")이거나 실제 바이트와 다르면 추정 MIME 로 감싸 디코더에 넘긴다.
+    try { source = new Blob([file], { type: info.mime }); } catch { source = file; }
+  }
+
   let exif = { found: false, dateTime: null, lat: null, lng: null };
-  try { exif = await readExifFromFile(file); } catch { /* ignore */ }
+  if (!convertedFromHeic) {
+    try { exif = await readExifFromFile(file); } catch { exif = { found: false, dateTime: null, lat: null, lng: null }; }
+  }
 
   const exifParts = [];
   if (exif.dateTime) {
@@ -1625,9 +1765,10 @@ async function handlePhotoFile(file) {
 
   let resized;
   try {
-    resized = await resizeImageFile(file);
+    resized = await resizeImageFile(source);
   } catch (err) {
-    photoStatus(err.message || '사진을 변환하지 못했습니다. 다른 사진을 선택해 주세요.', true);
+    console.warn('[photo] 이미지 디코드 실패', err);
+    photoStatus(`이미지를 읽지 못했습니다. (${describePhotoFile(file, info)}) 다른 사진(JPG/PNG)을 선택하거나 사진 없이 그대로 등록할 수 있습니다.`, true);
     return;
   }
   if (form.photoPreviewUrl && !form.photoExisting) URL.revokeObjectURL(form.photoPreviewUrl);
@@ -1640,6 +1781,7 @@ async function handlePhotoFile(file) {
 
   const kb = resized.blob.size >= 1024 ? `${Math.round(resized.blob.size / 1024)}KB` : `${resized.blob.size}B`;
   const parts = [];
+  if (convertedFromHeic) parts.push('HEIC 사진을 JPG로 자동 변환');
   if (exifParts.length) parts.push(`EXIF에서 ${exifParts.join(' · ')} 불러옴`);
   parts.push(`${resized.width}×${resized.height}`, kb);
   photoStatus(parts.join(' · '));

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""테스트용 사진 픽스처 생성 (EXIF 촬영일시 + GPS 포함 JPEG, 일반 JPEG, PNG).
+"""테스트용 사진 픽스처 생성 (EXIF 촬영일시 + GPS 포함 JPEG, 일반 JPEG, PNG, 대형 4000×3000 JPEG).
+
+catch_heic.heic 은 libheif 예제 샘플(https://github.com/strukturag/libheif/blob/master/examples/example.heic)로,
+안드로이드·아이폰 HEIC 의 'ftyp + mif1' 매직 바이트와 실제 HEIC 디코딩을 검증하는 데 쓴다.
 
 실행: python3 tests/make_fixtures.py
 """
@@ -74,6 +77,12 @@ def main():
     img.save(OUT / 'catch_exif.jpg', quality=86, exif=exif)
     img.resize((800, 600)).save(OUT / 'catch_plain.jpg', quality=82)
     Image.new('RGB', (64, 48), (29, 78, 107)).save(OUT / 'sample.png')
+
+    # 4000×3000 대형 사진(약 5MB) — 안드로이드 12MP·고화소 사진과 유사한 축소 디코딩 경로 검증
+    base = Image.effect_noise((4000, 3000), 36).convert('RGB')
+    r, g, b = base.split()
+    b = b.point(lambda v: min(255, v + 40))
+    Image.merge('RGB', (r, g, b)).save(OUT / 'catch_large.jpg', quality=78)
     print('fixtures written to', OUT)
 
 

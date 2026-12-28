@@ -17,7 +17,7 @@ Cloudflare **Pages + Pages Functions + D1** 무료 환경에서 동작하며, �
 | 탭 | 내용 |
 | --- | --- |
 | **도감** | 화이트 슬림 헤드 — **`바다 90` / `민물 45` 언더라인 탭**(바다 활성 `#0B5A7A` · 민물 활성 `#1B6148`) + 우측 `0 / 90` · `%` · 2px 진행 바 · **수집왕 랭킹 요약 링크**(`수집왕 4위 · 2종 →`). 검색창(연회색 면 입력) + **`+ 추가`**, 시즌 한 줄 요약(`12월 제철 33종 · 금어기 3종`), 상태·카테고리 칩(모바일은 `전체 · 지금 제철 · 잡은 어종 · 미등록` + 카테고리를 한 줄로 통합, 카테고리 칩 재탭으로 해제), 29CM/무신사식 **테두리 없는 4:3 연회색 썸네일 + 어종명·분류(+기록 시 `PB 28.5cm · 1마리`)** 카드 — 미등록은 저채도 일러스트, `제철`은 포인트 컬러 텍스트, `금어기`는 레드 텍스트만, 어종 상세 드로어(제철·희귀도 3점·금어기 `지금 금어기`·금지체장·내 PB·히스토리·`이 어종으로 등록`) |
-| **등록** | 사진 선택/촬영 → 클라이언트 EXIF 촬영일시·GPS 자동 입력 → Canvas 리사이즈(긴 변 1200px·품질 0.82 WebP/JPEG·700KB 가드) → 바다/민물 → 어종 초성 검색/선택(+`새 어종 직접 추가`) → **금어기·금지체장 자동 경고 배너 + PB 힌트**(한국어 받침 조사: `쥐노래미는`·`우럭은`) → 체장·무게·미끼·포인트·좌표·포획/방생·메모 → 저장 시 서버가 첫 포획/신기록(+X.Xcm) 판정 → 결과 모달(**`인증 카드 저장`** 포함) |
+| **등록** | 사진 선택/촬영 → **HEIC(삼성 고효율 사진) 자동 감지·JPG 변환**(MIME·확장자·매직바이트 3중 감지 → HEIC일 때만 `heic-to` CSP 빌드 지연 로드, 실패 시 구체 안내) → 클라이언트 EXIF 촬영일시·GPS 자동 입력 → **4단계 디코드 폴백**(축소 `createImageBitmap` → 일반 `createImageBitmap` → `Image` objectURL → `FileReader` dataURL, 빈 MIME·대형 고화소 대응) → Canvas 리사이즈(긴 변 1200px·품질 0.82 WebP/JPEG·700KB 가드) → 바다/민물 → 어종 초성 검색/선택(+`새 어종 직접 추가`) → **금어기·금지체장 자동 경고 배너 + PB 힌트**(한국어 받침 조사: `쥐노래미는`·`우럭은`) → 체장·무게·미끼·포인트·좌표·포획/방생·메모 → 저장 시 서버가 첫 포획/신기록(+X.Xcm) 판정 → 결과 모달(**`인증 카드 저장`** 포함) |
 | **기록** | 최신순 타임라인, 바다/민물·포획/방생·포인트 필터, 사진·체장·PB·방생 배지·미끼·무게·메모, 외부 지도 링크(카카오맵/네이버지도/어항 지도), **`인증 카드 저장`**, 수정·삭제 |
 | **랭킹** | 3보드 — **수집왕**(등록 어종 수, `전체/바다/민물`), **대물왕**(최고 체장 — 전체 또는 **어종별 PB 랭킹 드롭다운** `광어·감성돔·우럭·참돔·배스…`), **조과왕**(누적 마릿수, `전체/올해/이번 달` + 수역). **1~3위 오션(`#0B5A7A`)/실버/차콜 미니멀 포디엄 카드**(영문 메달 라벨 없이 `1위`~`3위` 타이포, 내 카드는 `내 기록` 표시), 4위~ 헤어라인 리스트 로우(내 계정은 연회색 `is-me` 하이라이트), **내 순위 카드**(순위·수치·상위 %·참가 인원, 30위 밖이나 기록 0이어도 표시), 공개 OFF 시 `랭킹 비공개 중` 안내, 빈 상태 CTA `첫 조과 등록하고 랭킹 도전하기` |
 | **통계** | 바다/민물 수집률, 총 조과·비율, 최근 12개월 월별 막대, 체장 TOP 5, 자주 잡은 포인트/미끼 TOP 5 (본인 기준) |
@@ -60,10 +60,11 @@ fishing-dex/
 ├── public/                        # 정적 프런트 (빌드 없음)
 │   ├── index.html · styles.css · app.js  # 해시 라우팅 (#/dex, #/add, #/records, #/rankings, #/stats)
 │   ├── exif.js · silhouettes.js · favicon.svg · _headers
+│   ├── vendor/heic-to.csp.js      # heic-to 1.6.7 CSP 빌드(LGPL-3.0, libheif asm.js) — HEIC 선택 시에만 지연 import
 │   └── fonts/PretendardVariable.woff2
 ├── scripts/build_seed.py · dev.sh
 ├── tests/
-│   ├── _server.py · api_e2e.py (321 checks) · browser_qa.py (217 checks) · make_fixtures.py · fixtures/
+│   ├── _server.py · api_e2e.py (321 checks) · browser_qa.py (252 checks) · make_fixtures.py · fixtures/
 ├── wrangler.toml · .dev.vars.example · .gitignore
 ```
 
@@ -175,11 +176,11 @@ wrangler pages deploy public --project-name fishing-dex --branch main
 python3 tests/api_e2e.py        # 321 PASS / 0 FAIL
 
 # 2) 실브라우저 QA (Playwright Chromium, 1440×900 · 390×844 · 360×740)
-python3 tests/browser_qa.py     # 217 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
+python3 tests/browser_qa.py     # 252 PASS / 0 FAIL, 스크린샷 → /workspace/downloads/fishing-dex
 ```
 
 - API E2E가 검증하는 것: health·정적 파일, 비로그인 401, 회원가입 검증 12종(400+field)/중복 409/소문자 정규화/display_name 기본값/첫 사용자 admin/즉시 세션 쿠키(HttpOnly·SameSite=Lax·Path·Max-Age 400일), 세션 페이로드(uid·username·exp), 로그인 검증·401·쿠키, 위조/쓰레기 쿠키, **세션 슬라이딩 갱신(신규 400일 쿠키는 재발급 안 함 · 기존 30일 토큰은 `me` 호출 시 400일로 즉시 승격 · 남은 351일/349일 경계 · 없는 사용자/만료/위조 토큰은 갱신 안 함 · 승격 후 로그아웃 `Max-Age=0`)**, CSRF, `me` GET/PATCH(닉네임·랭킹 공개), 비밀번호 변경(현재 비밀번호 검증·옛 비밀번호 차단), 어종 135종·초성 검색·필터·금어기/금지체장 시드·tier 매핑, 사진 업로드 3방식·D1 라운드트립·ETag 304·삭제 규칙, 조과 CRUD·PB 판정·검증 17종, 통계, 커스텀 어종 CRUD·삭제 보호, **랭킹 3보드·수역/기간/어종별 필터·공동 순위·`me` 순위·`show_in_ranking=0` 제외·민감정보 미노출**, **멀티유저 격리(조과·커스텀 어종·사진·통계·타인 사진 연결 차단)**, 로그아웃, 브루트포스 8회→429(IP 기준)
-- 브라우저 QA가 검증하는 것: 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, 기록 필터·수정·삭제, **랭킹(포디엄 3장·골드/실버/브론즈·4위 내 계정 하이라이트·내 순위 카드·수역/어종별 대물/기간 필터·내가 3위 포디엄인 경우·기록 없음/비공개 상태)**, 통계, 프로필 모달(닉네임 변경·랭킹 공개 OFF→비공개 카드→ON 복원·비밀번호 오류/변경·모달 로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
+- 브라우저 QA가 검증하는 것: 로그인/회원가입 탭·인라인 오류·눈 아이콘 토글, 회원가입→즉시 로그인, 도감(시즌 요약·지금 제철·제철/금어기 배지·난이도 3점·타인 커스텀 비노출·초성 검색·카테고리·수역), 어종 드로어, 사진 EXIF 자동 입력·1200×900 리사이즈, 금어기·금지체장 경고와 한국어 받침 조사(`쥐노래미는`·`우럭은`), 첫 포획/신기록/PB 유지 모달, **결과 모달·기록 카드 인증 카드 PNG(파일명 .png·1080×1350·30KB↑, 사진판·일러스트판)**, 기록 필터·수정·삭제, **랭킹(포디엄 3장·골드/실버/브론즈·4위 내 계정 하이라이트·내 순위 카드·수역/어종별 대물/기간 필터·내가 3위 포디엄인 경우·기록 없음/비공개 상태)**, 통계, 프로필 모달(닉네임 변경·랭킹 공개 OFF→비공개 카드→ON 복원·비밀번호 오류/변경·모달 로그아웃·재로그인), 모바일 5탭 균등 배치·글자 잘림 0, **모바일 사진 디코드(JPEG·PNG·WebP·빈 MIME JPEG·4000×3000 대형 JPEG·실제 HEIC 변환)·가짜 HEIC 매직바이트 감지·손상 JPEG 진단 메시지·사진 없이 등록·캐시 버스팅(`?v=`)·`_headers` Cache-Control·새 파비콘/헤더 엠블럼**, 콘솔 오류·`pageerror` 0건, 가로 넘침 0건
 - 의도한 네트워크 오류(틀린 로그인 401, 비밀번호 변경 401, 중복 어종 409)만 분리 집계하고, 그 외 콘솔 오류·`pageerror`는 0건이어야 통과합니다.
 - 헤드리스 환경에서 Chromium 라이브러리가 필요하면 `LD_LIBRARY_PATH` 를 지정하세요. (예: `/workspace/.cache/chromium-libs/usr/lib/x86_64-linux-gnu`)
 
@@ -192,6 +193,8 @@ python3 tests/browser_qa.py     # 217 PASS / 0 FAIL, 스크린샷 → /workspace
 | `desktop-rankings.png` | 랭킹 탭(대물왕) — 1~3위 포디엄 + 어종별 대물 드롭다운 + 4위 내 계정 하이라이트 |
 | `mobile-dex-sea.png` | 모바일 390 도감 + 하단 5탭 |
 | `mobile-rankings.png` | 모바일 390 랭킹 — 포디엄·내 순위·is-me 로우 |
+| `mobile-add-fixed.png` | 390×660 조과 등록 — HEIC 실제 변환 미리보기·상태 안내·새 헤더 엠블럼 |
+| `mobile-dex-sea-above-fold-live.png` | 라이브(https://fishing-dex.pages.dev) 390×660 첫 화면 |
 | `catch-share-card.png` | Canvas 로 생성된 실제 1080×1350 인증 카드 샘플 |
 | `extras/` | 프로필 모달·어종 드로어·등록 폼·결과 모달·통계 등 추가 캡처 |
 
@@ -203,5 +206,6 @@ python3 tests/browser_qa.py     # 217 PASS / 0 FAIL, 스크린샷 → /workspace
 - 브루트포스: 로그인 실패 IP당 10분 8회 → 429. 회원가입에는 별도 rate limit 이 없습니다.
 - 랭킹은 `show_in_ranking=1` 사용자의 표시 이름과 집계 수치만 공개하며, 아이디(`username`)·좌표·포인트명·메모·비밀번호는 반환하지 않습니다. 포인트명은 랭킹 응답에 포함하지 않았습니다(옵션 미사용).
 - 타인의 사진은 랭킹 공개 사용자의 해당 어종 PB 사진만 볼 수 있습니다(비공개 전환 시 즉시 403). 사진 응답은 `Cache-Control: private`.
-- `_headers` 로 CSP(`default-src 'self'`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin` 을 설정합니다. 외부 지도 링크는 새 탭(`rel="noopener noreferrer"`)으로 엽니다.
+- `_headers` 로 CSP(`default-src 'self'`, `script-src 'self'` — `unsafe-eval` 없음 · HEIC 변환 워커용 `worker-src 'self' blob:`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin` 을 설정합니다. 외부 지도 링크는 새 탭(`rel="noopener noreferrer"`)으로 엽니다.
+- 정적 자산 캐시: HTML(`/`·`/*.html`)은 `no-cache`, CSS/JS/파비콘/HEIC 변환기는 `public, max-age=0, must-revalidate`, 폰트만 1년 immutable. `index.html` 은 `styles.css?v=`, `app.js?v=`, `favicon.svg?v=` 쿼리 스트링으로 배포 즉시 새 자산을 받습니다.
 - 금어기·금지체장은 **참고용**입니다. 법적 판단은 지자체·해양수산부 최신 고시를 확인하세요.
